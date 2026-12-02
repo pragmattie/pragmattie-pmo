@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import {
   type ExecutiveReport,
   milestonesNotShown,
@@ -56,6 +57,7 @@ function print() {
 
 <template>
   <v-container class="py-6 executive-page print-one-page" data-test="executive">
+    <BackButton />
     <div class="d-flex flex-wrap align-center ga-2 mb-4 no-print">
       <v-btn variant="text" :to="detailed" data-test="executive-detailed">Detailed report</v-btn>
       <v-spacer />

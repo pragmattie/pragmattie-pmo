@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import { label } from '../lib/projects'
 import {
   approvedCopy,
@@ -17,6 +18,11 @@ import {
 // current (the proposal was edited since, or withdrawn), so it must not be sent.
 const route = useRoute()
 const projectId = computed(() => Number(route.params.id))
+// Opened directly (a bookmark or a new tab), Back leads to the project, as the old link did.
+const parent = computed(() => ({
+  title: 'Project',
+  to: { name: 'project', params: { id: projectId.value } },
+}))
 
 const copy = ref<ProposalVersion | null>(null)
 const outOfDate = ref<string | null>(null)
@@ -47,10 +53,8 @@ function print() {
 
 <template>
   <v-container class="py-8 print-view" data-test="proposal-print">
+    <BackButton :parent="parent" />
     <div class="d-flex align-center ga-2 mb-4 no-print">
-      <v-btn variant="text" :to="{ name: 'project', params: { id: projectId } }">
-        Back to the project
-      </v-btn>
       <v-spacer />
       <v-btn v-if="copy" color="primary" data-test="proposal-print-button" @click="print">
         Print

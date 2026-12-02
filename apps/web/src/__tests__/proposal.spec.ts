@@ -724,7 +724,18 @@ describe('the print view', () => {
       attachTo: document.body,
     })
     await flushPromises()
+    return router
   }
+
+  it('opened directly, says Back to Project and leads to the project', async () => {
+    const router = await mountPrint([version(1, ['approve'])])
+    const back = find('back') as HTMLElement | null
+    expect(back?.textContent?.trim()).toBe('Back to Project')
+    back?.click()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('project')
+    expect(router.currentRoute.value.params.id).toBe('5')
+  })
 
   it('shows the approved version, not a later draft', async () => {
     const later = version(2)

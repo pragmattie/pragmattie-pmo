@@ -12,9 +12,13 @@ import {
   movedKeys,
   reportText,
   POLL_MS,
+  PROPOSAL_CHIP,
+  proposalText,
   risksText,
   states,
+  updatedText,
 } from '../lib/board'
+import type { ProposalStatus } from '../lib/proposals'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
 
@@ -83,6 +87,10 @@ function card(changes: Partial<Card> = {}): Card {
         text: 'Waiting on the sponsor: go-ahead gate',
         due_at: null,
         simulated: false,
+        count: 1,
+        subject_ids: [2],
+        next_column: 'delivery',
+        next_column_title: 'Delivery',
       },
     ],
     ...changes,
@@ -118,6 +126,10 @@ const REQUEST = card({
       text: 'Agent drafting the value case',
       due_at: null,
       simulated: false,
+      count: 1,
+      subject_ids: [4],
+      next_column: null,
+      next_column_title: null,
     },
   ],
 })
@@ -140,6 +152,10 @@ const SIMULATED = card({
       text: 'Simulated client answering the proposal',
       due_at: null,
       simulated: true,
+      count: 1,
+      subject_ids: [8],
+      next_column: null,
+      next_column_title: null,
     },
   ],
 })
@@ -235,7 +251,7 @@ describe('the board page', () => {
     expect(project.find('[data-test="card-client"]').text()).toBe('Harbour Foods')
     expect(project.find('[data-test="card-pm"]').text()).toContain('Pat Lee')
     expect(project.find('[data-test="card-health"]').text()).toBe('At risk')
-    expect(project.find('[data-test="card-proposal"]').text()).toBe('Proposal: accepted')
+    expect(project.find('[data-test="card-proposal"]').text()).toBe('Proposal: accepted by the client')
     expect(project.find('[data-test="card-risks"]').text()).toContain('3 open risks, highest High')
     expect(project.find('[data-test="card-money"]').text()).toBe('Plan 110.00 of top budget 150.50')
     // Item 7.5: the latest published report's overall rating and its age.
@@ -363,7 +379,128 @@ describe('the board page', () => {
   })
 })
 
+describe('board clarity (item 7.9)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('shows a grouped line with its count and the line that moves the card first', async () => {
+    const grouped = card({
+      column: 'planning',
+      waiting: [
+        {
+          ...card().waiting[0],
+          step: 'approve_proposal',
+          subject_type: 'proposal',
+          subject_id: 9,
+          subject_ids: [9],
+          text: 'Waiting on the sponsor: proposal approval',
+          next_column: 'go_ahead_gate',
+          next_column_title: 'Go-ahead gate',
+        },
+        {
+          ...card().waiting[0],
+          step: 'score_risk',
+          subject_type: 'risk',
+          subject_id: 11,
+          subject_ids: [11, 12, 13, 14, 15],
+          count: 5,
+          who: 'project_manager',
+          text: 'Waiting on the project manager: 5 risks to score',
+          next_column: null,
+          next_column_title: null,
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', signedInAs('sponsor', [makeBoard([grouped])]))
+    const { wrapper } = await mountAt('/board')
+    const lines = wrapper.findAll('[data-test="card-project-2"] [data-test="waiting-person"]')
+    expect(lines).toHaveLength(2)
+    expect(lines[0].find('[data-test="waiting-next-column"]').text()).toBe(
+      'Next column: Go-ahead gate',
+    )
+    expect(lines[0].text()).toContain('Waiting on the sponsor: proposal approval')
+    expect(lines[1].text()).toContain('Waiting on the project manager: 5 risks to score')
+    expect(lines[1].attributes('data-count')).toBe('5')
+    expect(lines[1].find('[data-test="waiting-next-column"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the proposal status in words', async () => {
+    vi.stubGlobal('fetch', signedInAs('sponsor', [makeBoard([card({ proposal_status: 'submitted' })])]))
+    const { wrapper } = await mountAt('/board')
+    expect(wrapper.find('[data-test="card-proposal"]').text()).toBe(
+      'Proposal: waiting for the sponsor',
+    )
+    wrapper.unmount()
+  })
+
+  it('says when it was updated, on each successful read and not on a failed one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 5))
+    const ok = signedInAs('sponsor')
+    let fail = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) =>
+        fail && path.startsWith('/api/v1/board') ? json({ detail: 'the board is down' }, 503) : ok(path),
+      ),
+    )
+    const { wrapper } = await mountAt('/board')
+    const updated = () => wrapper.find('[data-test="board-updated"]').text()
+    expect(updated()).toBe('Updated 14:05')
+    // The poll.
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 7))
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await flushPromises()
+    expect(updated()).toBe('Updated 14:07')
+    // The button.
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 9))
+    await wrapper.find('[data-test="board-refresh"]').trigger('click')
+    await flushPromises()
+    expect(updated()).toBe('Updated 14:09')
+    // A failed read keeps the old time and shows the error.
+    fail = true
+    vi.setSystemTime(new Date(2026, 11, 2, 14, 12))
+    await wrapper.find('[data-test="board-refresh"]').trigger('click')
+    await flushPromises()
+    expect(updated()).toBe('Updated 14:09')
+    expect(wrapper.find('[data-test="board-error"]').text()).toContain('the board is down')
+    wrapper.unmount()
+  })
+})
+
 describe('the board helpers', () => {
+  it('words every proposal status, none as a raw code', () => {
+    const every: ProposalStatus[] = [
+      'draft',
+      'submitted',
+      'approved',
+      'sent',
+      'accepted',
+      'declined',
+      'withdrawn',
+    ]
+    expect(Object.keys(PROPOSAL_CHIP).sort()).toEqual([...every].sort())
+    expect(every.map(proposalText)).toEqual([
+      'Proposal: draft',
+      'Proposal: waiting for the sponsor',
+      'Proposal: approved',
+      'Proposal: sent to the client',
+      'Proposal: accepted by the client',
+      'Proposal: declined by the client',
+      'Proposal: withdrawn',
+    ])
+    // A status the page doesn't know yet still reads as words.
+    expect(proposalText('on_hold')).toBe('Proposal: on hold')
+  })
+
+  it('words the time of the last read', () => {
+    expect(updatedText(new Date(2026, 11, 2, 9, 4))).toBe('Updated 09:04')
+  })
+
   it('builds the filter query', () => {
     const none = { client_id: null, project_manager: null, waiting: null, show_stopped: false }
     expect(boardQuery(none)).toBe('')

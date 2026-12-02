@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 
 import { setUnauthorizedHandler } from '../lib/api'
+import { trackBack } from '../lib/back'
 import { NAV_ITEMS } from '../lib/nav'
 import { safeRedirect } from '../lib/redirect'
 import { useAuthStore } from '../stores/auth'
@@ -94,6 +95,9 @@ export function makeRouter(memory = false) {
       },
     ],
   })
+
+  // The pages visited in this app, for Back (item 7.9).
+  trackBack(router)
 
   // The web only hides pages; the API enforces access on every request.
   router.beforeEach(async (to) => {

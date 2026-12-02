@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
+import BackButton from '../components/BackButton.vue'
 import {
   type Board,
   type BoardFilters,
@@ -13,10 +14,12 @@ import {
   movedKeys,
   NOTHING_WAITING,
   POLL_MS,
+  proposalText,
   RATING_COLORS,
   reportText,
   risksText,
   states,
+  updatedText,
   WAITING_CHOICES,
 } from '../lib/board'
 import { bandColor } from '../lib/risks'
@@ -28,6 +31,8 @@ import { bandColor } from '../lib/risks'
 const board = ref<Board | null>(null)
 const error = ref('')
 const loading = ref(false)
+// When the board was last read successfully ("Updated 14:05"); a failed read keeps it.
+const updatedAt = ref<Date | null>(null)
 const highlighted = ref<Set<string>>(new Set())
 const filters = ref<BoardFilters>({
   client_id: null,
@@ -55,6 +60,7 @@ async function load() {
     const moved = movedKeys(last, found)
     last = states(found)
     board.value = found
+    updatedAt.value = new Date()
     error.value = ''
     if (moved.length) {
       highlighted.value = new Set([...highlighted.value, ...moved])
@@ -93,9 +99,13 @@ onUnmounted(() => {
 
 <template>
   <v-container fluid class="py-6 px-4">
+    <BackButton />
     <div class="d-flex align-center mb-4">
       <h1 class="text-h4 text-primary">Board</h1>
       <v-spacer />
+      <span v-if="updatedAt" class="text-body-2 text-medium-emphasis" data-test="board-updated">
+        {{ updatedText(updatedAt) }}
+      </span>
       <v-btn variant="text" :loading="loading" data-test="board-refresh" @click="load()">
         Refresh
       </v-btn>
@@ -226,7 +236,7 @@ onUnmounted(() => {
                   {{ healthText(card.health) }}
                 </v-chip>
                 <v-chip v-if="card.proposal_status" size="small" data-test="card-proposal">
-                  Proposal: {{ card.proposal_status }}
+                  {{ proposalText(card.proposal_status) }}
                 </v-chip>
                 <v-chip v-if="card.stopped" size="small" color="grey" data-test="card-stopped">
                   Stopped
@@ -272,7 +282,15 @@ onUnmounted(() => {
                   class="text-body-2"
                   :class="w.holder === 'person' ? 'font-weight-bold' : 'font-italic'"
                   :data-test="`waiting-${w.holder}`"
+                  :data-count="w.count"
                 >
+                  <div
+                    v-if="w.next_column_title"
+                    class="next-column text-primary"
+                    data-test="waiting-next-column"
+                  >
+                    Next column: {{ w.next_column_title }}
+                  </div>
                   <span class="holder">{{ w.holder === 'person' ? 'Person' : 'Agent' }}:</span>
                   {{ w.text }}
                   <span v-if="w.simulated" class="text-secondary"> (simulated)</span>
@@ -323,6 +341,11 @@ onUnmounted(() => {
 }
 .stopped {
   opacity: 0.6;
+}
+.next-column {
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: bold;
 }
 .holder {
   text-transform: uppercase;

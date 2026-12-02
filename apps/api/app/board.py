@@ -15,6 +15,13 @@ what it is waiting on, computed fresh on each read from the existing tables. Not
   retries, has an open inbox item and waits on a person. A step the simulated client takes is
   labelled simulated, and so is every card whose client is simulated (item 6.8: its contact email
   is in the demo domain), so the board always says when an answer came from the simulation.
+- **Grouped lines** (item 7.9): lines with the same step, the same person or agent and the same
+  holder are one line with a count and the subject ids it covers ("Waiting on the project
+  manager: 5 risks to score"). The summary still counts each decision.
+- **What moves the card** (item 7.9): a line whose step, once done, moves the card to another
+  column is marked with that column and comes first. It follows the column rules below: a gate
+  decision moves the card to the column of the stage its gate leads to, and on a planning card a
+  step that works on the only go-ahead check still unmet moves it to the Go-ahead gate column.
 - **The latest report** (item 7.5): a project card shows its latest published status report's
   overall rating and how many days ago it was published.
 - **Money** is computed here: a plan total is its estimate lines plus contingency
@@ -24,7 +31,7 @@ The board decides nothing and changes nothing (R1): each card links to the page 
 acts.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
@@ -33,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from app import delivery, orchestrator
 from app.autonomy import PERSON, WINDOW, AutonomyPolicy
-from app.gates import REQUEST_CHECKS
+from app.gates import GO_AHEAD_CHECKS, PROJECT_CHECKS, REQUEST_CHECKS
 from app.models import (
     ChangeRequest,
     Client,
@@ -155,6 +162,54 @@ GATE_NAMES_BY_ID = {
     "close_out": "close-out gate",
 }
 
+# Several of one step on a card, as one line: what a person is asked for, in the plural. A step
+# not named here reads "<count> x <its words>".
+PLURAL_WORDS: dict[str, str] = {
+    "score_risk": "risks to score",
+    "open_low_risk": "risks to open",
+    "accept_risk": "risk decisions",
+    "propose_risks": "projects to look at for risks",
+    "draft_proposal": "proposals to write",
+    "submit_proposal": "proposals to submit",
+    "approve_proposal": "proposal approvals",
+    "send_proposal": "proposals to send",
+    "client_answer": "client answers",
+    "client_acceptance": "deliverable acceptances",
+    "decide_change_pm": "change request decisions",
+    "decide_change_sponsor": "change request decisions",
+    "draft_status_report": "status reports to write",
+    "publish_status_report": "status reports to publish",
+    "report_overdue_pm": "status reports overdue",
+    "report_overdue_sponsor": "status reports overdue",
+    "report_unread": "status reports to read",
+}
+
+# What moves a card (item 7.9), from the column rules above. A gate decision moves a card to the
+# column of the stage its gate leads to: an approved request is shown as its project in
+# planning, and the go-ahead, acceptance and close-out gates move a project to delivery, closure
+# and closed.
+GATE_LEADS_TO = {
+    "approval": STAGE_COLUMNS["planning"],
+    "go_ahead": STAGE_COLUMNS["delivery"],
+    "acceptance": STAGE_COLUMNS["closure"],
+    "close_out": STAGE_COLUMNS["closed"],
+}
+# A planning card moves to the Go-ahead gate column once every go-ahead check is met. The go-ahead
+# check each step works on: done, a step whose check is the only one unmet moves the card. A test
+# fails for a planning step that is neither here, a gate step nor on its list of steps that work
+# on no go-ahead check (`tests/test_board.py`).
+STEP_CHECKS = {
+    "draft_plan": "plan_complete",
+    "draft_proposal": "proposal_accepted",
+    "submit_proposal": "proposal_accepted",
+    "approve_proposal": "proposal_accepted",
+    "send_proposal": "proposal_accepted",
+    "client_answer": "proposal_accepted",
+    "score_risk": "no_unreviewed_risks",
+    "open_low_risk": "no_unreviewed_risks",
+    "accept_risk": "escalations_settled",
+}
+
 WAITING_PERSON = "person"
 WAITING_AGENT = "agent"
 
@@ -171,6 +226,17 @@ class Waiting:
     text: str
     due_at: datetime | None = None
     simulated: bool = False
+    # The gate a `pass_gate` step asks for.
+    gate: str | None = None
+    # A grouped line (item 7.9): how many steps it stands for and their subjects, in order.
+    count: int = 1
+    subject_ids: tuple[int, ...] = ()
+    # The column the card moves to once this step is done, if it moves.
+    next_column: str | None = None
+
+    @property
+    def next_column_title(self) -> str | None:
+        return COLUMNS[self.next_column] if self.next_column else None
 
 
 @dataclass
@@ -261,7 +327,13 @@ def waiting_for(
     action: OrchestratorAction | None,
 ) -> Waiting:
     """`step` in words. `item` is its open inbox item and `action` its pending action, if any."""
-    base = {"step": step.step, "subject_type": step.subject_type, "subject_id": step.subject_id}
+    base = {
+        "step": step.step,
+        "subject_type": step.subject_type,
+        "subject_id": step.subject_id,
+        "subject_ids": (step.subject_id,),
+        "gate": step.gate,
+    }
     # A person step; or an agent step a person held, or that failed after its retries (its item
     # stays open). A hand-off item (the agent couldn't act) gives way once the agent can.
     if step.mode == PERSON or (item is not None and not item.handoff):
@@ -281,6 +353,64 @@ def waiting_for(
         )
     text = f"{actor} {doing}"
     return Waiting(**base, holder=AGENT_HOLDER, who=agent, text=text, simulated=simulated)
+
+
+def _plural(line: Waiting, count: int) -> str:
+    if line.step in PLURAL_WORDS:
+        return f"{count} {PLURAL_WORDS[line.step]}"
+    if line.step == "pass_gate":
+        words = GATE_NAMES_BY_ID.get(line.gate or "", "gate")
+    else:
+        words = STEP_WORDS[line.step][2]
+    return f"{count} x {words}"
+
+
+def grouped(lines: list[Waiting]) -> list[Waiting]:
+    """`lines` with every run of the same step, person or agent and holder as one line, in the
+    order each first appears. A single line is unchanged."""
+    groups: dict[tuple, list[Waiting]] = {}
+    for line in lines:
+        key = (line.step, line.subject_type, line.holder, line.who, line.next_column)
+        groups.setdefault(key, []).append(line)
+    found = []
+    for same in groups.values():
+        first = same[0]
+        if len(same) == 1:
+            found.append(first)
+            continue
+        count = len(same)
+        ids = tuple(i for line in same for i in line.subject_ids)
+        what = _plural(first, count)
+        dues = [line.due_at for line in same if line.due_at is not None]
+        due = min(dues) if dues else None
+        if first.holder == PERSON_HOLDER:
+            text = f"Waiting on the {_role(first.who)}: {what}"
+        else:
+            actor = "Simulated client" if first.simulated else "Agent"
+            if any(line.text.endswith("unless held") for line in same):
+                when = f" from {due:%H:%M} UTC" if due is not None else ""
+                text = f"{actor} will act on {what}{when} unless held"
+            else:
+                text = f"{actor} working on {what}"
+        found.append(replace(first, text=text, due_at=due, count=count, subject_ids=ids))
+    return found
+
+
+def _moves(db: Session, card: Card, project: Project | None) -> None:
+    """Mark each line whose step, once done, moves `card` to another column, by the column
+    rules, and put those lines first; the others keep their order."""
+    unmet: list[str] = []
+    if project is not None and card.column == PLANNING:
+        unmet = [name for name in GO_AHEAD_CHECKS if not PROJECT_CHECKS[name](db, project).met]
+    marked = []
+    for line in card.waiting:
+        to = None
+        if line.step == "pass_gate" and line.gate in GATE_LEADS_TO:
+            to = GATE_LEADS_TO[line.gate]
+        elif len(unmet) == 1 and STEP_CHECKS.get(line.step) == unmet[0]:
+            to = GO_AHEAD_GATE
+        marked.append(replace(line, next_column=to) if to and to != card.column else line)
+    card.waiting = sorted(marked, key=lambda line: line.next_column is None)
 
 
 # --- The cards
@@ -479,7 +609,9 @@ def cards(
     if not show_stopped:
         projects = projects.where(Project.status != CANCELLED)
     found = [_request_card(db, r, clients, raisers) for r in requests]
+    by_card: dict[str, Project] = {}
     for project in db.scalars(projects):
+        by_card[f"{PROJECT}-{project.id}"] = project
         # The go-ahead column is the orchestrator's own rule: a planning project whose next steps
         # include its gate has every go-ahead check met. (A project in delivery at the acceptance
         # gate stays in the Delivery column.)
@@ -491,6 +623,8 @@ def cards(
     simulated = set(db.scalars(select(Client.id).where(Client.simulated.is_(True))))
     for card in found:
         card.waiting = waiting.get(card.key, [])
+        _moves(db, card, by_card.get(card.key))
+        card.waiting = grouped(card.waiting)
         card.client_simulated = card.client_id in simulated
     return found
 
@@ -523,7 +657,9 @@ def summarise(shown: list[Card]) -> Summary:
         planning_value=_sum([c.plan_total for c in live if c.column in (PLANNING, GO_AHEAD_GATE)]),
         delivery_value=_sum([c.plan_total for c in live if c.column == DELIVERY]),
         open_medium_high_risks=sum(c.open_medium_high_risks for c in live),
-        decisions_waiting=sum(1 for c in live for w in c.waiting if w.holder == PERSON_HOLDER),
+        decisions_waiting=sum(
+            w.count for c in live for w in c.waiting if w.holder == PERSON_HOLDER
+        ),
         stopped=len(shown) - len(live),
     )
 

@@ -19,6 +19,13 @@ class WaitingOut(BaseModel):
     text: str
     due_at: datetime | None
     simulated: bool
+    # A grouped line (item 7.9): how many steps it stands for and the subject ids it covers, in
+    # order. `subject_id` is the first of them.
+    count: int
+    subject_ids: list[int]
+    # The column the card moves to once this step is done (`go_ahead_gate`), and its title.
+    next_column: str | None
+    next_column_title: str | None
 
 
 class CardOut(BaseModel):

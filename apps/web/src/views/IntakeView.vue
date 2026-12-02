@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import RequestForm from '../components/RequestForm.vue'
 import {
   type Client,
@@ -111,6 +112,7 @@ const day = (value: string | null) => (value ? new Date(value).toLocaleDateStrin
 
 <template>
   <v-container class="py-8">
+    <BackButton />
     <div class="d-flex flex-wrap align-center ga-2 mb-4">
       <h1 class="text-h4 text-primary" data-test="page-title">Intake</h1>
       <v-spacer />
