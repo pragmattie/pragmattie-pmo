@@ -3,6 +3,7 @@
 // orchestrator's next steps; the page only shows it, polls it and links to each card's page.
 
 import { label } from './projects'
+import type { ProposalStatus } from './proposals'
 import { call } from './risks'
 
 export interface Waiting {
@@ -15,6 +16,13 @@ export interface Waiting {
   text: string
   due_at: string | null
   simulated: boolean
+  // A grouped line (item 7.9): how many steps it stands for and the subject ids it covers, in
+  // order ("Waiting on the project manager: 5 risks to score").
+  count: number
+  subject_ids: number[]
+  // The column the card moves to once this step is done, and its title; such lines come first.
+  next_column: string | null
+  next_column_title: string | null
 }
 
 export interface Card {
@@ -119,6 +127,27 @@ export function moneyText(card: Pick<Card, 'kind' | 'plan_total' | 'top_budget'>
   if (card.kind === 'request') return card.top_budget ? `Top budget ${card.top_budget}` : 'No top budget'
   if (card.plan_total === null) return `No plan yet; ${top}`
   return `Plan ${card.plan_total} of ${top}`
+}
+
+// The proposal chip, in words (item 7.9): one for every proposal status.
+export const PROPOSAL_CHIP: Record<ProposalStatus, string> = {
+  draft: 'Proposal: draft',
+  submitted: 'Proposal: waiting for the sponsor',
+  approved: 'Proposal: approved',
+  sent: 'Proposal: sent to the client',
+  accepted: 'Proposal: accepted by the client',
+  declined: 'Proposal: declined by the client',
+  withdrawn: 'Proposal: withdrawn',
+}
+
+export function proposalText(status: string): string {
+  return PROPOSAL_CHIP[status as ProposalStatus] ?? `Proposal: ${label(status).toLowerCase()}`
+}
+
+// "Updated 14:05": when the board was last read successfully, in the person's own time.
+export function updatedText(at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `Updated ${pad(at.getHours())}:${pad(at.getMinutes())}`
 }
 
 export function risksText(card: Pick<Card, 'open_risks' | 'top_risk_band'>): string {

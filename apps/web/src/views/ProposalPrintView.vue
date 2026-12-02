@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import { label } from '../lib/projects'
 import {
   approvedCopy,
@@ -47,6 +48,7 @@ function print() {
 
 <template>
   <v-container class="py-8 print-view" data-test="proposal-print">
+    <BackButton />
     <div class="d-flex align-center ga-2 mb-4 no-print">
       <v-btn variant="text" :to="{ name: 'project', params: { id: projectId } }">
         Back to the project

@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { type RouteLocationRaw, useRoute } from 'vue-router'
+import type { RouteLocationRaw } from 'vue-router'
+
+import BackButton from './BackButton.vue'
 
 // The way back from a detail page: a breadcrumb trail from its menu page (for example
-// Projects › Harbor Analytics › Risks) and, on a page opened from the Inbox (`?from=inbox`), Back
-// to Inbox, which returns with the same item expanded (`?item=<key>` becomes `?open=<key>`).
+// Projects › Harbor Analytics › Risks) under Back (item 7.9), whose fallback is the crumb above
+// the page; on a page opened from the Inbox, Back to Inbox instead.
 export interface Crumb {
   title: string
   to?: RouteLocationRaw
 }
 
 const props = defineProps<{ crumbs: Crumb[] }>()
-const route = useRoute()
 
-const back = computed(() => {
-  if (route.query.from !== 'inbox') return null
-  const item = route.query.item
-  return { name: 'inbox', query: typeof item === 'string' && item ? { open: item } : {} }
+// The crumb above the page, where Back goes with no earlier page in this app.
+const parent = computed(() => {
+  const above = props.crumbs[props.crumbs.length - 2]
+  return above?.to ? { title: above.title, to: above.to } : null
 })
 // The last crumb is the page itself, so it is not a link.
 const items = computed(() =>
@@ -30,17 +31,7 @@ const items = computed(() =>
 
 <template>
   <div class="mb-2" data-test="page-trail">
-    <v-btn
-      v-if="back"
-      :to="back"
-      variant="text"
-      color="primary"
-      prepend-icon="$prev"
-      class="px-1 mb-1"
-      data-test="back-to-inbox"
-    >
-      Back to Inbox
-    </v-btn>
+    <BackButton :parent="parent" />
     <v-breadcrumbs :items="items" divider="›" class="px-0 py-1" data-test="breadcrumbs" />
   </div>
 </template>

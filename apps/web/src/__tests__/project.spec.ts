@@ -240,11 +240,12 @@ describe('the project page', () => {
 })
 
 describe('the request page', () => {
-  it('has one way back, the breadcrumb trail, and no older back buttons', async () => {
+  it('has the breadcrumb trail, Back to its parent and no older back buttons', async () => {
     await mountAt('/intake/1')
     expect(find('page-title')).not.toBeNull()
     expect(find('back-to-project')).toBeNull()
-    expect(find('back')).toBeNull()
+    // Opened directly, Back goes to the crumb above it and says so (item 7.9).
+    expect(find('back')?.textContent?.trim()).toBe('Back to Intake')
     expect(document.body.textContent).not.toContain('Back to the project')
     expect(document.body.textContent).not.toContain('Back to the queue')
     expect(find('breadcrumbs')?.querySelector('a')?.getAttribute('href')).toBe('/intake')

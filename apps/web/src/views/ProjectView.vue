@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import ChangesSection from '../components/ChangesSection.vue'
 import DeliverySection from '../components/DeliverySection.vue'
 import GateSection from '../components/GateSection.vue'
@@ -133,6 +134,7 @@ watch(projectId, load, { immediate: true })
     </v-alert>
 
     <template v-if="projectId === null">
+      <BackButton />
       <h1 class="text-h4 text-primary mb-4" data-test="page-title">Projects</h1>
       <p v-if="!projects.length && !loadError" class="text-body-1" data-test="no-projects">
         No projects yet. A request becomes a project when a sponsor passes it at the approval gate.

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
+import BackButton from '../components/BackButton.vue'
 import InboxDecision from '../components/InboxDecision.vue'
 import {
   decidesAnything,
@@ -108,6 +109,7 @@ onMounted(() => {
 
 <template>
   <v-container class="py-8">
+    <BackButton />
     <div class="d-flex align-center mb-4">
       <h1 class="text-h4 text-primary" data-test="page-title">Inbox</h1>
       <span v-if="receives && !loading && !error" class="text-body-1 ml-3" data-test="inbox-waiting">
