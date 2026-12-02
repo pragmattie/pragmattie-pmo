@@ -50,9 +50,6 @@ function print() {
   <v-container class="py-8 print-view" data-test="proposal-print">
     <BackButton />
     <div class="d-flex align-center ga-2 mb-4 no-print">
-      <v-btn variant="text" :to="{ name: 'project', params: { id: projectId } }">
-        Back to the project
-      </v-btn>
       <v-spacer />
       <v-btn v-if="copy" color="primary" data-test="proposal-print-button" @click="print">
         Print

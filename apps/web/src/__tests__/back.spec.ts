@@ -91,6 +91,31 @@ describe('Back', () => {
     wrapper.unmount()
   })
 
+  it('adds a step when the page before is reached by a link or the menu', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/board')
+    await go(router, '/projects/5')
+    // Board again by the menu: a new step, so Back leads to Project 5, not off the trail.
+    await go(router, '/board')
+    const back = wrapper.find('[data-test="back"]')
+    expect(back.text()).toBe('Back')
+    await back.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/projects/5'))
+    wrapper.unmount()
+  })
+
+  it("shortens the trail on the browser's Back", async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/board')
+    await go(router, '/projects/5')
+    router.back()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+    await flushPromises()
+    // Back on the board it was opened on: no earlier page and no parent.
+    expect(wrapper.find('[data-test="back"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('goes to the breadcrumb parent and says so when there is no earlier page', async () => {
     vi.stubGlobal('fetch', signedIn())
     const { wrapper, router } = await mountAt('/projects/5/status-reports')
