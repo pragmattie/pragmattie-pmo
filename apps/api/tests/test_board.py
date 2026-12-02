@@ -699,6 +699,75 @@ def test_every_step_on_the_last_unmet_go_ahead_check_moves_a_planning_card(monke
     assert all(w.next_column is None for w in card.waiting)
 
 
+# The steps a planning project's card can wait on that work on no go-ahead check, so done, they
+# never move the card: the risk agent's first look (it adds risks, which `score_risk` and
+# `open_low_risk` then clear), change requests and the status report steps.
+NO_GO_AHEAD_CHECK_STEPS = frozenset(
+    {
+        "propose_risks",
+        "decide_change_pm",
+        "decide_change_sponsor",
+        "publish_status_report",
+        "report_unread",
+    }
+)
+# The steps that move a card by the gate they name (`board.GATE_LEADS_TO`), not by a check.
+GATE_STEPS = frozenset({"pass_gate"})
+# The orchestrator's step functions that never run for a planning project.
+NOT_PLANNING = frozenset(
+    {"_request_steps", "_delivery_steps", "_acceptance_steps", "_closure_steps"}
+)
+
+
+def _orchestrator_steps(skip: frozenset[str]) -> set[str]:
+    """Every step name `orchestrator.next_steps` can produce, read from its source and the
+    module's functions and constants it reaches, leaving out what is reached only through the
+    functions in `skip`."""
+    import ast
+    import inspect
+
+    from app.autonomy import STEPS
+
+    tree = ast.parse(inspect.getsource(orchestrator))
+    defs: dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            defs[node.name] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    defs[target.id] = node
+    found: set[str] = set()
+    seen: set[str] = set()
+
+    def walk(name: str) -> None:
+        if name in seen or name in skip:
+            return
+        seen.add(name)
+        for node in ast.walk(defs[name]):
+            if isinstance(node, ast.Constant) and node.value in STEPS:
+                found.add(node.value)
+            elif isinstance(node, ast.Name) and node.id in defs:
+                walk(node.id)
+
+    walk("next_steps")
+    return found
+
+
+def test_every_step_a_planning_card_can_wait_on_is_placed():
+    """A step the orchestrator gives a planning project either works on a go-ahead check
+    (`board.STEP_CHECKS`), moves the card by its gate, or is named here as working on none: a
+    step taken out of the map, or a new one, fails until someone places it."""
+    planning = _orchestrator_steps(NOT_PLANNING)
+    # The reading found the planning steps (a sanity check on the source walk).
+    assert {"draft_plan", "propose_risks", "score_risk", "approve_proposal"} <= planning
+    placed = set(board.STEP_CHECKS) | GATE_STEPS | NO_GO_AHEAD_CHECK_STEPS
+    assert planning - placed == set()
+    # No step is placed twice, and every placed step can reach a planning card.
+    assert not set(board.STEP_CHECKS) & NO_GO_AHEAD_CHECK_STEPS
+    assert placed - planning == set()
+
+
 def test_grouping_keeps_the_first_order_and_counts():
     lines = [_line("score_risk", n=1), _line("report_unread", n=9), _line("score_risk", n=2)]
     found = board.grouped(lines)

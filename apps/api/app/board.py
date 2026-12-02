@@ -195,7 +195,9 @@ GATE_LEADS_TO = {
     "close_out": STAGE_COLUMNS["closed"],
 }
 # A planning card moves to the Go-ahead gate column once every go-ahead check is met. The go-ahead
-# check each step works on: done, a step whose check is the only one unmet moves the card.
+# check each step works on: done, a step whose check is the only one unmet moves the card. A test
+# fails for a planning step that is neither here, a gate step nor on its list of steps that work
+# on no go-ahead check (`tests/test_board.py`).
 STEP_CHECKS = {
     "draft_plan": "plan_complete",
     "draft_proposal": "proposal_accepted",
