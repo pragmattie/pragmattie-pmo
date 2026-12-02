@@ -225,6 +225,10 @@ features:
     title: Demo data for delivery and closure
     rules: [R5, R12]
     notes: Seeded reports and closures use figures from records and pass the checker; agent text is labelled and reviewed; the seed audit row counts it; reset is repeatable.
+  - id: P7-board-clarity
+    title: Board clarity and a way back
+    rules: [R1, R4]
+    notes: Read-only; grouped lines keep one count per decision; a step that moves a card is marked from the column rules. Back stays in the app. A person still decides every step.
   # --- P8 Portfolio and oversight
   - id: P8-portfolio-dashboard
     title: Portfolio dashboard
