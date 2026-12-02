@@ -32,6 +32,7 @@ from app import reports as report_rules
 from app.board import Filters
 from app.config import get_settings
 from app.db import engine
+from app.gates import CheckResult
 from app.main import app
 from app.models import (
     Base,
@@ -292,13 +293,18 @@ def test_waiting_matches_the_orchestrators_next_steps(db, rules, actions):
     _world(db)
     steps = next_steps(db, rules, risk_rules=risk_policy())
     found = _cards(db, rules)
+    # A grouped line stands for each of its subjects (item 7.9).
     on_cards = sorted(
-        (w.step, w.subject_type, w.subject_id) for c in found.values() for w in c.waiting
+        (w.step, w.subject_type, i)
+        for c in found.values()
+        for w in c.waiting
+        for i in w.subject_ids
     )
     assert on_cards == sorted((s.step, s.subject_type, s.subject_id) for s in steps)
     by_step = {(s.step, s.subject_type, s.subject_id): s for s in steps}
     for card in found.values():
         for waiting in card.waiting:
+            assert waiting.count == len(waiting.subject_ids)
             step = by_step[(waiting.step, waiting.subject_type, waiting.subject_id)]
             assert waiting.holder == ("person" if step.mode == "person" else "agent")
             if step.mode == "person":
@@ -568,3 +574,136 @@ def test_a_project_card_shows_its_latest_published_rating_and_its_age(
     card = _cards(db, rules)[key]
     assert card.report_rating == older.ratings["overall"]["rating"]
     assert card.report_age_days == (date(2027, 3, 10) - date(2027, 1, 11)).days
+
+
+# --- Grouped lines and what moves a card (item 7.9)
+
+
+def test_five_risks_to_score_for_one_person_are_one_line_with_a_count(db, web, sign_in, settings):
+    project = _project(db)
+    risks = [_risk(db, project, needs_judgement=True, title=f"Risk {n}").id for n in range(5)]
+    sign_in(web, db, "sponsor")
+    body = _get(web)
+    card = _api_cards(body)[f"project-{project.id}"]
+    scoring = [w for w in card["waiting"] if w["step"] == "score_risk"]
+    assert len(scoring) == 1
+    line = scoring[0]
+    assert line["count"] == 5
+    assert line["subject_ids"] == risks
+    assert line["subject_id"] == risks[0]
+    assert line["holder"] == "person"
+    assert line["text"] == "Waiting on the project manager: 5 risks to score"
+    # The summary still counts each decision, not each line.
+    assert body["summary"]["decisions_waiting"] == 5
+
+
+def test_a_single_line_reads_as_before(db, rules):
+    project = _project(db)
+    risk = _risk(db, project, needs_judgement=True)
+    waiting = _cards(db, rules)[f"project-{project.id}"].waiting
+    line = next(w for w in waiting if w.step == "score_risk")
+    assert (line.count, line.subject_ids) == (1, (risk.id,))
+    assert line.text == "Waiting on the project manager: risk to score"
+
+
+def test_the_sponsors_proposal_approval_comes_first_and_names_the_next_column(
+    db, web, sign_in, settings
+):
+    pm = _user(db)
+    project = _project(db, client=True)
+    _complete_plan(db, project, pm)
+    _risk_agent_ran(db, project)
+    _proposal(db, project, pm, "submitted", True)
+    sign_in(web, db, "sponsor")
+    card = _api_cards(_get(web))[f"project-{project.id}"]
+    assert card["column"] == "planning"
+    first = card["waiting"][0]
+    assert first["step"] == "approve_proposal"
+    assert first["who"] == "sponsor"
+    assert (first["next_column"], first["next_column_title"]) == ("go_ahead_gate", "Go-ahead gate")
+
+
+def test_a_step_that_moves_nothing_is_not_marked(db, rules):
+    pm = _user(db)
+    project = _project(db, client=True)
+    _complete_plan(db, project, pm)
+    _risk_agent_ran(db, project)
+    _proposal(db, project, pm, "submitted", True)
+    # Two go-ahead checks unmet: approving the proposal alone no longer moves the card.
+    _risk(db, project, needs_judgement=True)
+    waiting = _cards(db, rules)[f"project-{project.id}"].waiting
+    assert waiting and all(w.next_column is None for w in waiting)
+
+
+def _line(step: str, gate: str | None = None, n: int = 1) -> board.Waiting:
+    return board.Waiting(
+        step=step,
+        subject_type="project",
+        subject_id=n,
+        holder="person",
+        who="sponsor",
+        text=f"{step} {n}",
+        gate=gate,
+        subject_ids=(n,),
+    )
+
+
+def _card(column: str, lines: list[board.Waiting]) -> board.Card:
+    card = board.Card("project", 1, column, "P", None, None, None)
+    card.waiting = lines
+    return card
+
+
+@pytest.mark.parametrize(
+    ("column", "gate", "to"),
+    [
+        ("requests", "approval", "planning"),
+        ("approval_gate", "approval", "planning"),
+        ("go_ahead_gate", "go_ahead", "delivery"),
+        ("delivery", "acceptance", "closure"),
+        ("closure", "close_out", "closed"),
+    ],
+)
+def test_every_gate_decision_moves_its_card_and_comes_first(column, gate, to):
+    card = _card(column, [_line("report_unread"), _line("pass_gate", gate)])
+    board._moves(None, card, None)
+    assert [w.step for w in card.waiting] == ["pass_gate", "report_unread"]
+    assert card.waiting[0].next_column == to
+    assert card.waiting[1].next_column is None
+
+
+def test_every_gate_leads_to_a_column():
+    from app.gates import GATE_CHECKS
+
+    assert set(board.GATE_LEADS_TO) == set(GATE_CHECKS)
+    assert set(board.GATE_LEADS_TO.values()) <= set(board.COLUMNS)
+
+
+@pytest.mark.parametrize("step", sorted(board.STEP_CHECKS))
+def test_every_step_on_the_last_unmet_go_ahead_check_moves_a_planning_card(monkeypatch, step):
+    check = board.STEP_CHECKS[step]
+    assert check in board.GO_AHEAD_CHECKS
+    met = {name: (lambda db, p: CheckResult(True, "")) for name in board.GO_AHEAD_CHECKS}
+    met[check] = lambda db, p: CheckResult(False, "")
+    monkeypatch.setattr(board, "PROJECT_CHECKS", met)
+    card = _card("planning", [_line("report_unread"), _line(step)])
+    board._moves(None, card, object())
+    assert card.waiting[0].step == step
+    assert card.waiting[0].next_column == "go_ahead_gate"
+    assert card.waiting[1].next_column is None
+    # With another check unmet too, it moves nothing.
+    other = next(name for name in board.GO_AHEAD_CHECKS if name != check)
+    met[other] = lambda db, p: CheckResult(False, "")
+    card = _card("planning", [_line("report_unread"), _line(step)])
+    board._moves(None, card, object())
+    assert all(w.next_column is None for w in card.waiting)
+
+
+def test_grouping_keeps_the_first_order_and_counts():
+    lines = [_line("score_risk", n=1), _line("report_unread", n=9), _line("score_risk", n=2)]
+    found = board.grouped(lines)
+    assert [(w.step, w.count, w.subject_ids) for w in found] == [
+        ("score_risk", 2, (1, 2)),
+        ("report_unread", 1, (9,)),
+    ]
+    assert found[0].text == "Waiting on the sponsor: 2 risks to score"

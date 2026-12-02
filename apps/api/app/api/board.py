@@ -49,7 +49,9 @@ def _card(card: board.Card) -> CardOut:
         key=card.key,
         held_by=card.held_by,
         simulated=card.simulated,
-        waiting=[WaitingOut(**vars(w)) for w in card.waiting],
+        waiting=[
+            WaitingOut(**vars(w), next_column_title=w.next_column_title) for w in card.waiting
+        ],
     )
 
 
