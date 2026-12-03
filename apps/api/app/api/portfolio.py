@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app import policy
 from app import portfolio as dashboard
+from app.agent_registry import effective_autonomy
 from app.authz import Action, require
 from app.board import GATE_NAMES_BY_ID
 from app.config import get_settings
@@ -107,7 +108,7 @@ def portfolio_summary(
     try:
         found = dashboard.dashboard(
             db,
-            policy.get_autonomy(),
+            effective_autonomy(db, policy.get_autonomy()),
             filters,
             agent_mode=get_settings().agent_mode,
             risk_rules=risk_policy(),

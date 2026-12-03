@@ -199,6 +199,8 @@ NOT_DECISIONS: dict[str, str] = {
     "auth": "sign-ins, sign-outs and account changes, not about a request or project",
     "seed": "demo data runs",
     "intake": "a request's edits and moves; it is decided at the approval gate (agent `gate`)",
+    "agent_registry": "an admin switching an agent off or on (item 8.3), not about a request or "
+    "project; shown on the Agents page and in the audit log",
 }
 
 # Outcomes a gate gives a request, in the request's words.
@@ -246,6 +248,7 @@ _HOW_READ = {
     "status_report_reads": "none: a sponsor opening a report",
     "inbox_items": "none: what waits on a person",
     "orchestrator_leases": "none",
+    "agent_switches": "none: an agent's off switch; each change is an `agent_registry` audit row",
 }
 TABLES: dict[str, str] = {table_name(name): how for name, how in _HOW_READ.items()}
 
@@ -417,6 +420,13 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         rank=(0, row.id),
         event_id=_int(_mapping(row.action_taken).get("event_id")),
     )
+
+
+def from_audit(row: AuditDecision) -> Decision | None:
+    """The decision an audit row records in the log, or None when it isn't one. The Agents page
+    (item 8.3) uses it to link an agent's run to its entry."""
+    rule = _rule(row)
+    return _from_audit_row(row, rule) if rule is not None else None
 
 
 @dataclass

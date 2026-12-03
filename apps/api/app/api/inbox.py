@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import inbox, policy
+from app.agent_registry import effective_autonomy
 from app.authz import Action, require
 from app.config import get_settings
 from app.db import get_db
@@ -39,7 +40,12 @@ Db = Annotated[Session, Depends(get_db)]
 
 def _entries(db: Session, user: User) -> list[inbox.Entry]:
     try:
-        return inbox.entries(db, user, policy.get_autonomy(), agent_mode=get_settings().agent_mode)
+        return inbox.entries(
+            db,
+            user,
+            effective_autonomy(db, policy.get_autonomy()),
+            agent_mode=get_settings().agent_mode,
+        )
     except policy.PolicyError:
         logger.exception("a policy needed by the inbox failed to load")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, UNAVAILABLE) from None

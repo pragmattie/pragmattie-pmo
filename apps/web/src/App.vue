@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import { waitingText } from './lib/inbox'
-import { menuItemFor, NAV_ITEMS } from './lib/nav'
+import { mayOpen, menuItemFor, NAV_ITEMS } from './lib/nav'
 import { hasView } from './router'
 
 import { useAuthStore } from './stores/auth'
@@ -20,7 +20,7 @@ const menuOpen = ref(!smAndDown.value)
 watch(smAndDown, (small) => (menuOpen.value = !small))
 // Only the pages this role may use and that have a view; the API still refuses anything else.
 const navItems = computed(() =>
-  NAV_ITEMS.filter((item) => hasView(item.name) && auth.can(item.action)),
+  NAV_ITEMS.filter((item) => hasView(item.name) && mayOpen(item.action, auth.can)),
 )
 // The menu item to highlight, on a detail page too (Projects for a project, Intake for a request).
 const current = computed(() => menuItemFor(route.name as string | undefined))

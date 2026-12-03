@@ -35,9 +35,11 @@ class Action(StrEnum):
     PROPOSAL_APPROVE = "proposal:approve"
     STANDARDS_READ = "standards:read"
     ORCHESTRATOR_RUN = "orchestrator:run"
+    AGENT_SWITCH = "agent:switch"
 
 
-# Admin manages users and may start an orchestrator pass, but holds no decision rights. Project
+# Admin manages users, may start an orchestrator pass and switch an agent off (item 8.3), but holds
+# no decision rights. Project
 # managers accept Low risks and sponsors accept Medium and High ones: `may_accept_band` checks the
 # band's owner in the risk policy file.
 PERMISSIONS: dict[Role, frozenset[Action]] = {
@@ -48,6 +50,7 @@ PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.PROJECT_READ,
             Action.STANDARDS_READ,
             Action.ORCHESTRATOR_RUN,
+            Action.AGENT_SWITCH,
         }
     ),
     Role.SPONSOR: frozenset(
@@ -154,6 +157,20 @@ def require(action: Action) -> Callable[..., User]:
 
     guard.pmo_guard = action  # type: ignore[attr-defined]
     guard.__name__ = f"require_{action.value.replace(':', '_')}"
+    return guard
+
+
+def require_any(actions: frozenset[Action]) -> Callable[..., User]:
+    """Like `require`, for a route that roles holding different actions may use: the user's role
+    must hold at least one of `actions`."""
+
+    def guard(user: Annotated[User, Depends(current_user)]) -> User:
+        if not any(can(user.role, action) for action in actions):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, FORBIDDEN)
+        return user
+
+    guard.pmo_guard = actions  # type: ignore[attr-defined]
+    guard.__name__ = "require_any_" + "_".join(sorted(a.value.replace(":", "_") for a in actions))
     return guard
 
 

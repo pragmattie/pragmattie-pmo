@@ -73,11 +73,11 @@ describe('menu', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it.each([
-    ['admin', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'audit']],
+    ['admin', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
     ['sponsor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions']],
-    ['project_manager', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions']],
-    ['ethics_reviewer', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'audit']],
-    ['auditor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'audit']],
+    ['project_manager', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents']],
+    ['ethics_reviewer', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
+    ['auditor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
   ])('shows %s the pages that role may use', async (role, expected) => {
     vi.stubGlobal('fetch', signedInAs(role))
     const { wrapper } = await mountAt('/')
@@ -87,7 +87,7 @@ describe('menu', () => {
   it('follows the actions the API sends, not the role name', async () => {
     vi.stubGlobal('fetch', signedInAs('auditor', ['audit:read']))
     const { wrapper } = await mountAt('/')
-    expect(menu(wrapper)).toEqual(['home', 'audit'])
+    expect(menu(wrapper)).toEqual(['home', 'agents', 'audit'])
   })
 
   it('says Inbox, not Needs you', async () => {

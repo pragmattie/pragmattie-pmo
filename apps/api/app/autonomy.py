@@ -15,7 +15,7 @@ nothing is filled in from code. Running the steps is the orchestrator's job (6.2
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Protocol
 
@@ -136,6 +136,10 @@ ACCEPTANCE_ANSWERS = ("accepted", "not_accepted")
 DEFAULT_ACCEPTANCE_ANSWER = "accepted"
 MIN_WINDOW = 1
 MAX_WINDOW = 24 * 60
+# Each agent's purpose (one sentence) and owner (a role) in the file (item 8.3). Optional until a
+# person applies the file that sets them; checked when present. Read-only roles own no agent.
+PURPOSE_MAX = 200
+READ_ONLY_ROLES = frozenset({"admin", "auditor"})
 
 
 @dataclass(frozen=True)
@@ -150,14 +154,17 @@ class Step:
 @dataclass(frozen=True)
 class AutonomyPolicy:
     """Every step in `STEPS` order, each agent's off switch, the SHA-256 of the file as loaded
-    (so a step that runs can record exactly which rules applied), and the simulated client's
-    answers to a proposal and to an offered deliverable."""
+    (so a step that runs can record exactly which rules applied), the simulated client's
+    answers to a proposal and to an offered deliverable, and each agent's purpose and owner
+    (item 8.3; an agent the file doesn't give one to is left out)."""
 
     steps: Mapping[str, Step]
     enabled: Mapping[str, bool]
     digest: str = ""
     simulated_answer: str = DEFAULT_SIMULATED_ANSWER
     acceptance_answer: str = DEFAULT_ACCEPTANCE_ANSWER
+    purposes: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    owners: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 class JudgedRisk(Protocol):
