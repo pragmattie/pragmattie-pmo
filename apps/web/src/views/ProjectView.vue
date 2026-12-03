@@ -172,6 +172,13 @@ watch(projectId, load, { immediate: true })
           Status reports
         </v-btn>
         <v-btn
+          variant="outlined"
+          :to="{ name: 'decisions', query: { project: String(project.id) } }"
+          data-test="decisions-link"
+        >
+          Decisions
+        </v-btn>
+        <v-btn
           v-if="['delivery', 'closure', 'closed'].includes(project.stage)"
           variant="outlined"
           :to="{ name: 'closure-report', params: { id: project.id } }"
