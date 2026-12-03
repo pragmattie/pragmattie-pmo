@@ -398,6 +398,33 @@ strict JSON schema and no sampling parameters; `CLOSURE_AGENT_MAX_TOKENS` output
 4096); a section at most 4000 characters; costs from `CLOSURE_AGENT_INPUT_USD_PER_MTOK` and
 `CLOSURE_AGENT_OUTPUT_USD_PER_MTOK`. A failed run is recorded and changes nothing.
 
+## Simulated ethics reviewer
+
+Code: `apps/api/app/agents/ethics_reviewer_agent.py` (item 8.4); the seat's rules are in
+`apps/api/app/ethics.py`. Run only by the orchestrator's `ethics_review` step, for high-impact AI
+work at the approval and go-ahead gates, and only while no active user holds the ethics reviewer
+role: a real reviewer always takes the seat.
+
+**What it reads.** The request's description, value case and readiness check (ratings and notes),
+and for a project its open risks and its plan's scope, milestones and deliverables; on a
+re-review, its earlier objections with the project manager's answers. No people's names or emails.
+
+**What it may write.** Only in `AGENT_MODE=enforce` with the orchestrator enforcing: one review
+row (no objection, or objections each with what to change), reviewer `simulated` and no user, and
+one audit row per run (agent `ethics_reviewer_agent`). Everything it records is labelled
+"Simulated ethics review" on the gate page, in the inbox, on the board and in the decision log.
+
+**What it never does.** Answer or overrule an objection, tick or decide a gate, or review while an
+ethics reviewer is on staff. Objections go to the project manager; after the one re-review, any
+still open go to the sponsor, who may overrule one with a written reason.
+
+**Model and caps.** `ETHICS_REVIEWER_AGENT_MODEL`, default `claude-sonnet-5-5`, one call per run
+with a strict JSON schema and no sampling parameters; `ETHICS_REVIEWER_AGENT_MAX_TOKENS` output
+tokens (default 2048); at most five objections, each point and change cut to 500 characters; one
+review and at most one re-review per gate per version of its inputs. A dry run (`dry_run`) builds
+the exact request and its cost ceiling and calls nothing. A failed run is recorded and changes
+nothing.
+
 ## Orchestrator
 
 Code: `apps/api/app/orchestrator.py`. Run by `python -m app.orchestrator once` (one pass) or

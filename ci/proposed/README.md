@@ -18,7 +18,17 @@ Nothing in this folder runs automatically.
 
 ## Pending
 
-Nothing is pending.
+- **`policies/gates.yaml`** and **`policies/autonomy.yaml`** (item 8.4), to be applied together in
+  one pull request straight after the item merges, with **`policies/README.md`**. Until they are
+  applied the loader refuses the live files (fail closed, as the approver asked), so every route
+  that reads the gates or autonomy policy answers 503; tests read the drafts here.
+  `gates.yaml` adds the required `ethics_review` section: the gates with an ethics review seat
+  (`approval`, `go_ahead`) and the triggers that make AI work high-impact (`readiness_not_green`,
+  `needs_judgement_risk`, `high_impact_flag`); every gate is unchanged. `autonomy.yaml` (built on
+  the applied 8.3 file) adds the step `ethics_review` (`agent`, `ethics_reviewer_agent`, who
+  `ethics_reviewer`, fixed in code) and the agent `ethics_reviewer_agent` (enabled, owned by the
+  sponsor, with its purpose). `README.md` adds the ethics review section to the table and says
+  the ethics reviewer agent is owned by the sponsor.
 
 ## Applied
 

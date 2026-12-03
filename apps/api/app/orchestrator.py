@@ -53,6 +53,13 @@ agent steps the autonomy policy allows, and hands every other step to a person.
   is written. Once every code check of the close-out gate (`app.gates.CLOSE_OUT_CHECKS`) is met,
   `pass_gate` asks the sponsor for the close-out gate.
 
+- Ethics review (item 8.4): `ethics_review` is a submitted request's or planning project's step
+  while its gate's ethics review seat (`app.ethics`) isn't clear. A review or the one re-review
+  goes to the ethics reviewer when one is on staff; otherwise the simulated ethics reviewer
+  (`app.agents.ethics_reviewer_agent`) does it, once per review (the reason names the inputs'
+  hash), and with that agent unable to act the step goes to the sponsor, marked as such. Open
+  objections go to the project manager, and after the re-review to the sponsor.
+
 Run it with `python -m app.orchestrator once` (one pass) or `run` (a pass every
 `ORCHESTRATOR_INTERVAL_SECONDS` until Ctrl+C).
 """

@@ -245,6 +245,8 @@ def create_from_request(db: Session, request: ProjectRequest, sponsor: User, pm:
         pm=pm.display_name,
         pm_email=pm.email,
         pm_user_id=pm.id,
+        # A request flagged high-impact stays so at the go-ahead gate (item 8.4).
+        high_impact=request.high_impact,
     )
     db.add(project)
     db.flush()
