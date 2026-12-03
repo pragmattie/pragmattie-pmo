@@ -34,6 +34,7 @@ AGENTS = (
     "simulated_client",
     "status_report_agent",
     "closure_agent",
+    "ethics_reviewer_agent",
 )
 
 # Every step, and the agents that may do it. A step with no agents can only be `person`.
@@ -71,6 +72,9 @@ STEP_AGENTS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         # Closing a project (item 7.7): the closure agent drafts the closure report's text and
         # suggests lessons, once per project; a person reviews them and the sponsor closes it.
         "draft_closure_report": ("closure_agent",),
+        # The ethics review seat (item 8.4): the simulated ethics reviewer reviews high-impact AI
+        # work at its gates only while no ethics reviewer is on staff; objections go to people.
+        "ethics_review": ("ethics_reviewer_agent",),
     }
 )
 STEPS = tuple(STEP_AGENTS)
@@ -88,6 +92,7 @@ DECIDE_PERMISSION: Mapping[str, str] = MappingProxyType(
         "report_overdue_pm": "report:publish",
         "report_overdue_sponsor": "project:read",
         "report_unread": "project:read",
+        "ethics_review": "gate:decide",
     }
 )
 DEFAULT_PERMISSION = "project:write"
@@ -121,6 +126,9 @@ FLAG_WHO: Mapping[str, str] = MappingProxyType(
     }
 )
 FLAG_STEPS = frozenset(FLAG_WHO)
+# Steps whose `who` is fixed in code, whatever their mode (item 8.4): the ethics review always
+# goes to the ethics reviewer when its agent can't act (and to the sponsor when there is none).
+FIXED_WHO: Mapping[str, str] = MappingProxyType({"ethics_review": "ethics_reviewer"})
 # Every step the file must set to `person`.
 PERSON_STEPS = FLOOR_STEPS | FLAG_STEPS
 

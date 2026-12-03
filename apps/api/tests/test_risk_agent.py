@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from policy_files import policies_dir
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -221,7 +222,7 @@ def test_cost_uses_the_price_settings():
 
 def _request(db: Session, project: Project) -> dict:
     library = risks.risk_library()
-    policy = load_policies(REPO_ROOT / "policies").risk
+    policy = load_policies(policies_dir()).risk
     return risk_agent.build_request(
         risk_agent.project_data(db, project, library, policy), get_settings()
     )
@@ -557,7 +558,7 @@ def _score_runs(db: Session) -> list[AuditDecision]:
 
 
 def _policy():
-    return load_policies(REPO_ROOT / "policies").risk
+    return load_policies(policies_dir()).risk
 
 
 def test_scoring_clamps_both_levels_and_cuts_each_reason_to_one_sentence():

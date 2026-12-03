@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from policy_files import gates_file, gates_policy_dir
+from policy_files import gates_file, gates_policy_dir, policies_dir
 
 from app.config import Settings, get_settings
 from app.policy import PolicyError, get_policies, load_policies
@@ -74,7 +74,8 @@ def test_drafted_policy_files_load():
     """The real files if a person has applied them, otherwise the drafts awaiting review."""
     applied = REPO_ROOT / "policies"
     directory = applied if any(applied.glob("*.yaml")) else REPO_ROOT / "ci/proposed/policies"
-    policies = load_policies(directory)
+    # A draft pending in ci/proposed/policies/ stands in for the applied file it replaces.
+    policies = load_policies(policies_dir() if directory == applied else directory)
     assert policies.tiers.fallback_tier == "T2"
 
 
@@ -325,7 +326,7 @@ def test_impact_floor_never_drops_as_impact_rises(tmp_path):
 
 
 def test_live_gates_placeholder_still_loads():
-    gates = load_policies(REPO_ROOT / "policies").gates
+    gates = load_policies(policies_dir()).gates
     assert isinstance(gates.gates, Mapping)
     assert len(gates.digest) == 64
 
@@ -418,20 +419,20 @@ def test_the_go_ahead_checks_are_the_ones_the_orchestrator_runs(tmp_path):
 
 
 def test_the_proposed_gates_file_keeps_the_applied_gates(tmp_path):
-    """The proposed file keeps every gate the live file has exactly as it is."""
-    applied = load_policies(REPO_ROOT / "policies").gates.gates
-    proposed = load_policies(gates_policy_dir(tmp_path)).gates.gates
-    for gate_id, gate in applied.items():
-        assert proposed[gate_id] == gate
+    """The proposed file keeps every gate the live file has exactly as it is. Read as YAML: the
+    live file has no `ethics_review` section (item 8.4) until the draft is applied, so the loader
+    refuses it."""
+    applied = yaml.safe_load((REPO_ROOT / "policies" / "gates.yaml").read_text())["gates"]
+    proposed = yaml.safe_load(gates_file().read_text())["gates"]
+    assert proposed == applied
 
 
 def test_the_approval_gate_is_unchanged_from_the_applied_file(tmp_path):
     """The proposed file keeps the approval gate exactly as the live file has it."""
-    applied = load_policies(REPO_ROOT / "policies").gates.gates
-    if "approval" not in applied:
-        pytest.skip("the live gates file has no approval gate")
-    proposed = load_policies(gates_policy_dir(tmp_path)).gates.gates
-    assert proposed["approval"] == applied["approval"]
+    applied = yaml.safe_load((REPO_ROOT / "policies" / "gates.yaml").read_text())["gates"]
+    proposed = yaml.safe_load(gates_file().read_text())["gates"]
+    assert proposed[0]["id"] == applied[0]["id"] == "approval"
+    assert proposed[0] == applied[0]
 
 
 def test_a_check_must_suit_the_gates_subject(tmp_path):
@@ -462,6 +463,8 @@ def _with_gate(change: Callable[[dict], None]) -> Callable[[dict], None]:
         gate = yaml.safe_load(gates_file().read_text())["gates"][0]
         change(gate)
         data["gates"] = [gate]
+        # A file with a gate needs the ethics review section (item 8.4).
+        data["ethics_review"] = {"gates": [gate["id"]], "triggers": ["high_impact_flag"]}
 
     return apply
 
@@ -558,7 +561,8 @@ def test_app_starts_without_policy_files(client):
     assert get_policies.cache_info().currsize == 0
 
 
-def test_policies_dir_defaults_to_repository_root():
+def test_policies_dir_defaults_to_repository_root(monkeypatch):
+    monkeypatch.delenv("POLICIES_DIR")
     assert Settings(_env_file=None, app_env="test").policies_dir == REPO_ROOT / "policies"
 
 

@@ -15,6 +15,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -79,6 +80,9 @@ class ProjectRequest(Base):
     budget_high: Mapped[Decimal | None] = mapped_column(Money)
     wanted_by: Mapped[date | None] = mapped_column(Date)
     uses_ai: Mapped[bool] = mapped_column(default=False)
+    # Set by a sponsor or project manager: the request is high-impact AI work, so its approval
+    # gate has an ethics review (item 8.4).
+    high_impact: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     known_risks: Mapped[str | None] = mapped_column(String(LONG_TEXT_MAX))
     requested_by: Mapped[int] = mapped_column(
         ForeignKey(f"{USERS_TABLE}.id", name="fk_project_requests_requested_by"), index=True

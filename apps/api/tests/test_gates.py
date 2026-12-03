@@ -472,10 +472,12 @@ def placeholder(tmp_path, monkeypatch):
 
 
 def test_the_routes_answer_503_until_the_gates_file_is_applied(web, db, pm, sponsor, placeholder):
-    from app.policy import get_policies
+    """Fail closed (item 8.4): the live file without its `ethics_review` section is refused, so
+    the gate routes answer 503 until a person applies the draft."""
+    from policy_files import APPLIED_POLICIES
 
-    if get_policies().gates.gates:
-        pytest.skip("the gates file has been applied")
+    if "ethics_review:" in (APPLIED_POLICIES / "gates.yaml").read_text():
+        pytest.skip("the gates file with the ethics review seat has been applied")
     rid = _submitted(web, pm)
     for response in (web.get(f"{URL}/{rid}/gate"), _decide(sponsor, rid)):
         assert response.status_code == 503

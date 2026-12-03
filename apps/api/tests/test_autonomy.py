@@ -112,8 +112,27 @@ def test_only_the_simulated_client_has_an_answer():
 
 def test_the_applied_file_gives_every_agent_a_purpose_and_an_owner():
     """Item 8.3: every agent the code knows has a purpose and an owner in the applied file."""
-    rules = load_autonomy(APPLIED)
+    rules = load_autonomy(autonomy_dir())
     assert set(rules.purposes) == set(rules.owners) == set(AGENTS)
+
+
+def test_the_live_file_without_the_ethics_review_is_refused():
+    """Item 8.4, fail closed: until a person applies the draft, the live loader refuses a file
+    without the `ethics_review` step and the `ethics_reviewer_agent`."""
+    if "ethics_review:" in (APPLIED / "autonomy.yaml").read_text():
+        pytest.skip("the proposed autonomy file has been applied")
+    with pytest.raises(PolicyError, match="missing steps: ethics_review"):
+        load_autonomy(APPLIED)
+
+
+def test_the_ethics_review_step_always_falls_back_to_the_ethics_reviewer():
+    """Item 8.4: the step's `who` is fixed in code; the sponsor gets it only when there is no
+    ethics reviewer, and the code decides that, not the file."""
+
+    def to_sponsor(data):
+        data["steps"]["ethics_review"]["who"] = "sponsor"
+
+    _refused(_with(to_sponsor), "it always goes to the ethics_reviewer")
 
 
 @pytest.mark.parametrize("key", ["purpose", "owner"])
@@ -358,6 +377,7 @@ def test_each_step_names_the_permission_its_who_needs():
         "report_overdue_pm": "report:publish",
         "report_overdue_sponsor": "project:read",
         "report_unread": "project:read",
+        "ethics_review": "gate:decide",
     }
     for step in STEPS:
         assert who_permission(step) == special.get(step, "project:write")
