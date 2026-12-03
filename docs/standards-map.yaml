@@ -245,7 +245,7 @@ features:
   - id: P8-ethics-review-seat
     title: Simulated ethics reviewer seat
     rules: [R1, R3, R9, R11]
-    notes: High-impact AI work needs an ethics review at approval and go-ahead; a real reviewer takes the seat, else a simulated one, always labelled. Sponsor may overrule; gate stays theirs.
+    notes: High-impact AI work needs an ethics review at approval and go-ahead, by a real reviewer or else a simulated one, always labelled. The sponsor may overrule.
   # --- P9 Demo
   - id: P9-standards-lens
     title: Standards lens

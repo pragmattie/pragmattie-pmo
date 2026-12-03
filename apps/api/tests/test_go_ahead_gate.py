@@ -4,6 +4,7 @@ every refusal audited."""
 from datetime import date
 
 import pytest
+from ethics_files import add_clear_review
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -586,6 +587,7 @@ def _escalation_waiting(web, db, pm, pid):
 
 def _readiness_red(web, db, pm, pid):
     _from_request(web, db, pm, pid, uses_ai=True, data_rating="red")
+    add_clear_review("project", pid)  # so only the readiness check is unmet (item 8.4)
 
 
 @pytest.mark.parametrize(
@@ -848,10 +850,11 @@ def applied_policies(monkeypatch):
 def test_the_routes_answer_503_until_the_go_ahead_gate_is_applied(
     web, db, pm, sponsor, applied_policies
 ):
-    from app.policy import get_policies
+    from policy_files import APPLIED_POLICIES
 
-    if "go_ahead" in get_policies().gates.gates:
-        pytest.skip("the go-ahead gate has been applied")
+    # Fail closed (item 8.4): the live file without its ethics review section is refused.
+    if "ethics_review:" in (APPLIED_POLICIES / "gates.yaml").read_text():
+        pytest.skip("the gates file with the ethics review seat has been applied")
     pid = _project(db, pm)
     for response in (web.get(_url(pid)), _decide(sponsor, pid)):
         assert response.status_code == 503

@@ -62,19 +62,6 @@ def sponsor(db, sign_in, pm) -> TestClient:
     return _as(db, sign_in, "sponsor")[0]
 
 
-def add_clear_review(subject_type: str, subject_id: int) -> None:
-    """A no-objection review by an ethics reviewer, straight into the database, so a test about
-    something else can pass a gate the seat covers."""
-    with Session(engine) as session:
-        row = ethics.subject_row(session, subject_type, subject_id)
-        found = ethics.seat(session, subject_type, row)
-        if found.needs_review:
-            ethics.record_review(
-                session, found, reviewer="person", actor_user_id=None, objections=[], audit=False
-            )
-            session.commit()
-
-
 def _seat(db, rid: int) -> ethics.Seat:
     db.expire_all()
     return ethics.seat(db, "request", db.get(ProjectRequest, rid), ALL)

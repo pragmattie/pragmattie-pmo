@@ -2,6 +2,7 @@
 stakeholders and first risks in one transaction; later edits are one audit row each."""
 
 import pytest
+from ethics_files import add_clear_review
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -236,6 +237,7 @@ def test_readiness_yellows_become_proposed_unscored_ai_risks(web, db, pm, sponso
         )
         session.commit()
     assert _move(web, rid, "submit", 1).status_code == 200
+    add_clear_review("request", rid)  # yellow areas make it high-impact (item 8.4)
 
     response = _pass(sponsor_client, rid, pm.id)
     assert response.status_code == 200, response.text
@@ -359,6 +361,7 @@ def test_a_failure_in_the_builder_creates_nothing(web, db, pm, sponsor, client_r
 
 def test_a_failure_recording_the_decision_creates_nothing(web, db, pm, sponsor, monkeypatch):
     rid = _submitted(web, pm, uses_ai=True)
+    add_clear_review("request", rid)
 
     def broken(*_args, **_kwargs):
         raise RuntimeError("the audit trail is unavailable")

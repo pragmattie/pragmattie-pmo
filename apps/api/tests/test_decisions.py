@@ -340,6 +340,28 @@ def _walk_project(rows: Rows, project: Project, sponsor: User, pm: User):
         actor=pm,
         action_taken={"reason": "Waiting on the client"},
     )
+    # Item 8.4: the simulated ethics reviewer's review (labelled simulated, never a person) and
+    # the sponsor's overrule of an objection.
+    add(
+        "ethics_review",
+        "simulated",
+        "ethics_reviewer_agent",
+        "project",
+        pid,
+        "review",
+        trigger="orchestrator",
+        action_taken={"gate": "go_ahead", "outcome": "objections", "simulated": True},
+    )
+    add(
+        "ethics_objection",
+        "person",
+        "ethics_review",
+        "project",
+        pid,
+        "objection_overruled",
+        actor=sponsor,
+        action_taken={"gate": "go_ahead", "reason": "Legal signed off the notice"},
+    )
     return planned
 
 
@@ -395,6 +417,15 @@ def test_one_project_through_each_kind_of_decision(web, db, sign_in):
     assert request["request_id"] == 7
     assert by_kind["gate_decision"]["summary"] == "Passed the go-ahead gate"
     assert by_kind["client_answer"]["actor"] == "Simulated client"
+    ethics_review = by_kind["ethics_review"]
+    assert (ethics_review["actor"], ethics_review["actor_kind"]) == (
+        "Simulated ethics review",
+        "simulated",
+    )
+    assert ethics_review["summary"] == (
+        "Simulated ethics review at the go-ahead gate: objections raised"
+    )
+    assert by_kind["ethics_objection"]["reason"] == "Legal signed off the notice"
     assert by_kind["client_answer"]["outcome"] == "accepted"
     assert by_kind["risk_acceptance"]["reason"] == "Within appetite"
     hold = by_kind["agent_hold"]
@@ -436,7 +467,8 @@ def test_filters_narrow_the_log(web, db, sign_in):
     accepted = _items(web, kind="risk_acceptance")
     assert {d["project_id"] for d in accepted} == {project.id, other.id}
     assert {d["actor_kind"] for d in _items(web, who="simulated")} == {"simulated"}
-    assert len(_items(web, who="simulated")) == 2
+    # The simulated client twice, and the simulated ethics reviewer once (item 8.4).
+    assert len(_items(web, who="simulated")) == 3
     assert _items(web, who="v1") == []
     assert {d["outcome"] for d in _items(web, outcome="rejected")} == {"rejected"}
     # The walk runs from 09:01 on 4 January 2027; nothing falls on the 5th.
