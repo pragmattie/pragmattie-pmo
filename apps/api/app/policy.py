@@ -860,19 +860,14 @@ def parse_autonomy(data: dict, where: str = AUTONOMY_FILE, digest: str = "") -> 
         entry = _mapping(raw[name], at)
         # Only the simulated client has answers: to a proposal (item 6.8) and to an offered
         # deliverable (item 7.6). Both are optional.
-        # Each agent's purpose and owner (item 8.3) are optional until the file that sets them is
-        # applied, and checked when present.
-        optional = ("purpose", "owner")
-        if name == autonomy.SIMULATED_CLIENT:
-            optional += ("answer", "acceptance_answer")
-        _keys(entry, at, ("enabled",), optional)
+        # Every agent has a purpose and an owner (item 8.3), shown on the Agents page.
+        optional = ("answer", "acceptance_answer") if name == autonomy.SIMULATED_CLIENT else ()
+        _keys(entry, at, ("enabled", "purpose", "owner"), optional)
         if not isinstance(entry["enabled"], bool):
             raise PolicyError(f"{at}.enabled: expected true or false")
         enabled[name] = entry["enabled"]
-        if "purpose" in entry:
-            purposes[name] = _purpose(entry["purpose"], f"{at}.purpose")
-        if "owner" in entry:
-            owners[name] = _owner(entry["owner"], f"{at}.owner")
+        purposes[name] = _purpose(entry["purpose"], f"{at}.purpose")
+        owners[name] = _owner(entry["owner"], f"{at}.owner")
         if "answer" in entry:
             answer = _choice(entry["answer"], f"{at}.answer", autonomy.SIMULATED_ANSWERS, "answer")
         if "acceptance_answer" in entry:

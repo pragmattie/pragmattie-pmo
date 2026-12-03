@@ -28,6 +28,12 @@
 # - score_risk never applies to a risk marked needs_judgement: a person scores it, whatever the
 #   mode here says.
 # - `agents.<name>.enabled: false` switches an agent off; its steps then go to `who`.
+# - The `agents` section lists every agent the code knows, once each; an unknown or missing agent
+#   is refused. Each agent has `enabled`, `purpose` (one sentence, 200 characters or fewer, shown on
+#   the Agents page) and `owner` (the role answerable for it; never a read-only role: auditor,
+#   admin). Only the simulated client also has `answer` and `acceptance_answer`.
+# - An admin can also switch an agent off on the Agents page (item 8.3), with a reason. That switch
+#   only turns an agent off: an agent this file disables stays off whatever the page says.
 version: 1
 steps:
   draft_value_case:
@@ -134,19 +140,33 @@ steps:
 agents:
   intake_agent:
     enabled: true
+    purpose: Drafts a request's value case and readiness check for the project manager to review.
+    owner: project_manager
   risk_agent:
     enabled: true
+    purpose: Suggests risks for a project and scores them, for a person to open, accept or reject.
+    owner: project_manager
   proposal_agent:
     enabled: true
+    purpose: Drafts each section of a client proposal and submits it once every section is reviewed.
+    owner: project_manager
   planner_agent:
     enabled: true
+    purpose: Drafts a project's plan, milestones, deliverables and estimate for the project manager to confirm.
+    owner: project_manager
   simulated_client:
     enabled: true
+    purpose: Answers proposals and offered deliverables for a simulated client only, so the demo can run end to end.
+    owner: project_manager
     answer: accepted
     # What the simulated client answers an offered deliverable: accepted, or not_accepted for a
     # demo (it records a "what is missing" that says it is simulated).
     acceptance_answer: accepted
   status_report_agent:
     enabled: true
+    purpose: Drafts the text of a due status report from its figures; a person reviews and publishes it.
+    owner: project_manager
   closure_agent:
     enabled: true
+    purpose: Drafts a closure report's text and suggests lessons; a person reviews them and the sponsor closes.
+    owner: project_manager
