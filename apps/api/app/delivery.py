@@ -7,6 +7,9 @@ to date. Rules in code, no model.
 - `days_late`: working days (Monday to Friday) from the baseline target to the reached date:
   above 0 is late, below 0 early, 0 on time. A milestone not yet reached counts to today (UTC)
   and is never below 0, since it can't be early before it is reached. No target, no figure.
+- `newest_spend`: the current spend figure, the project's newest spend entry. `spent_pct`: spend
+  as a share of a baseline total, in percent to 2 places (None with no spend or a zero total).
+  The delivery page, the status report figures and the portfolio dashboard all read these.
 - `set_reached` and `set_status`: write progress onto the live plan row with its own counter,
   checking the counter in the UPDATE itself. They never touch the row's `version` (or its
   `updated_at`), so progress never looks like a plan edit and the plan and baseline stay as they
@@ -14,15 +17,17 @@ to date. Rules in code, no model.
 """
 
 from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.changes import working_days
-from app.models import PlanDeliverable, PlanMilestone, Project
+from app.models import PlanDeliverable, PlanMilestone, Project, ProjectSpend
 from app.models.baseline import ProjectBaseline
 from app.models.portfolio import CANCELLED
+from app.plans import CENT
 
 DELIVERY = "delivery"
 
@@ -55,6 +60,21 @@ def days_late(target: date | None, reached_on: date | None, on: date) -> int | N
     if reached_on is not None:
         return working_days(target, reached_on)
     return max(0, working_days(target, on))
+
+
+def newest_spend(db: Session, project_id: int) -> ProjectSpend | None:
+    return db.scalar(
+        select(ProjectSpend)
+        .where(ProjectSpend.project_id == project_id)
+        .order_by(ProjectSpend.id.desc())
+        .limit(1)
+    )
+
+
+def spent_pct(spend: Decimal | None, total: Decimal | None) -> Decimal | None:
+    if spend is None or not total:
+        return None
+    return (Decimal(spend) * 100 / total).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def _write(db: Session, table: Any, row_id: int, counter: str, version: int, **values) -> bool:

@@ -123,15 +123,6 @@ def _item[T](
     return row
 
 
-def _newest_spend(db: Session, project_id: int) -> ProjectSpend | None:
-    return db.scalar(
-        select(ProjectSpend)
-        .where(ProjectSpend.project_id == project_id)
-        .order_by(ProjectSpend.id.desc())
-        .limit(1)
-    )
-
-
 # --- Audit
 
 
@@ -393,7 +384,7 @@ def _view(db: Session, project: Project, *, limit: int = DEFAULT_LIMIT, offset: 
         limit=limit,
         offset=offset,
     )
-    newest = _newest_spend(db, project.id)
+    newest = rules.newest_spend(db, project.id)
     history = _acceptance_out(db, acceptance.histories(db, [d.id for d in deliverables]))
     client = db.get(Client, project.client_id) if project.client_id else None
     return DeliveryOut(
@@ -575,7 +566,7 @@ def set_deliverable_status(
 def record_spend(project_id: int, body: SpendIn, user: SpendWriter, db: Db) -> DeliveryOut:
     action = "spend"
     project = _locked_project(db, user, project_id, action)
-    newest = _newest_spend(db, project.id)
+    newest = rules.newest_spend(db, project.id)
     if body.supersedes_id is not None and (newest is None or newest.id != body.supersedes_id):
         raise _refuse(
             db,
