@@ -18,7 +18,15 @@ Nothing in this folder runs automatically.
 
 ## Pending
 
-Nothing yet.
+- **`policies/autonomy.yaml`** (item 8.3): every agent under `agents:` gains a `purpose` (one
+  sentence, 200 characters or fewer) and an `owner` (drafted as `project_manager` for every
+  agent; a read-only role is refused), and the header says how to edit the section and that the
+  Agents page's switch only turns an agent off. No step or `enabled` value changes. The loader
+  accepts both keys today and checks them when present; the pull request that applies this file
+  should also make both keys required in `parse_autonomy` (`app/policy.py`), with a test, as the
+  approver asked.
+- **`policies/README.md`** (item 8.3, new): what each policy file decides, and how to edit the
+  agents section of `autonomy.yaml`.
 
 ## Applied
 
