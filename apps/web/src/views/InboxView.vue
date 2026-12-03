@@ -155,6 +155,15 @@ onMounted(() => {
             <div>
               <div class="text-subtitle-1" data-test="inbox-title">
                 {{ stepTitle(entry.step) }}: {{ entry.subject_title }}
+                <v-chip
+                  v-if="entry.simulated"
+                  size="x-small"
+                  color="warning"
+                  variant="outlined"
+                  data-test="inbox-simulated"
+                >
+                  {{ entry.label ?? 'Simulated ethics review' }}
+                </v-chip>
               </div>
               <div class="text-caption text-medium-emphasis">
                 <span v-if="entry.project_name">{{ entry.project_name }} · </span>
