@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app import board, policy
+from app.agent_registry import effective_autonomy
 from app.authz import Action, require
 from app.config import get_settings
 from app.db import get_db
@@ -68,7 +69,7 @@ def get_board(
     try:
         found = board.board(
             db,
-            policy.get_autonomy(),
+            effective_autonomy(db, policy.get_autonomy()),
             filters,
             agent_mode=get_settings().agent_mode,
             risk_rules=risk_policy(),

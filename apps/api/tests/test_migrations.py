@@ -430,8 +430,20 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
             "ck_lessons_status",
             "ck_lessons_takeaway",
         }
+        # 0033: the agent registry's off switches, one row per agent.
+        assert {
+            uq["name"]: uq["column_names"]
+            for uq in inspector.get_unique_constraints("agent_switches")
+        } == {"uq_agent_switches_name": ["name"]}
+        assert {
+            fk["name"]: fk["referred_table"] for fk in inspector.get_foreign_keys("agent_switches")
+        } == {"fk_agent_switches_changed_by": "users"}
         # Fails if the models and the migrations disagree.
         command.check(config)
+        command.downgrade(config, "0032")
+        inspector = inspect(create_engine(get_settings().database_url))
+        assert "agent_switches" not in inspector.get_table_names()
+        assert "closure_reports" in inspector.get_table_names()
         command.downgrade(config, "0031")
         inspector = inspect(create_engine(get_settings().database_url))
         for table in ("closure_reports", "closure_benefits", "lessons"):

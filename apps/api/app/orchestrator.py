@@ -2032,6 +2032,7 @@ def run_pass(
     report = PassReport(mode=mode, ran=False)
     if mode == "off":
         return report
+    from app.agent_registry import effective_autonomy
     from app.policy import get_autonomy
 
     now = now or utcnow()
@@ -2040,7 +2041,8 @@ def run_pass(
         report.busy = True
         return report
     try:
-        rules = policy or get_autonomy()
+        # The agents' off switches on the Agents page (item 8.3) apply from this pass on.
+        rules = effective_autonomy(db, policy or get_autonomy())
         steps = next_steps(db, rules, agent_mode=settings.agent_mode, now=now)
         report.ran = True
         report.steps = len(steps)
