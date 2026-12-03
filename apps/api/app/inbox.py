@@ -35,7 +35,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app import acceptance, orchestrator
+from app import acceptance, ethics, orchestrator
 from app import policy as policies
 from app import reports as report_rules
 from app.authz import Action, allowed_actions
@@ -72,6 +72,7 @@ from app.policy import PolicyError, RiskPolicy, get_policies
 from app.proposals import check, latest_version, plan_facts, unreviewed_sections, values_of
 from app.roles import Role
 
+ETHICS_STEP = ethics.STEP
 ITEM = "item"
 WINDOW = "window"
 DEFAULT_RECOMMENDATION = "Review and decide."
@@ -125,6 +126,9 @@ class Entry:
     named_user_name: str | None = None
     facts: list[Fact] = field(default_factory=list)
     recommendation: str = DEFAULT_RECOMMENDATION
+    # An ethics review item (item 8.4) about the simulated ethics reviewer's review, and its label.
+    simulated: bool = False
+    label: str | None = None
 
 
 # --- Scope: the subject, its project, and the person it names
@@ -460,8 +464,31 @@ def _plan_facts(db: Session, project: Project) -> list[Fact]:
     return [Fact("plan_gaps", "Missing from the plan", "; ".join(gaps) or "nothing", not gaps)]
 
 
+def _ethics_facts(db: Session, subject_type: str, subject_id: int) -> list[Fact]:
+    """The ethics review seat (item 8.4): where it stands, why, and each open objection."""
+    row = ethics.subject_row(db, subject_type, subject_id)
+    if row is None:
+        return []
+    try:
+        found = ethics.seat(db, subject_type, row)
+    except PolicyError:
+        return []
+    facts = [
+        Fact("ethics_status", "Ethics review", found.detail, found.status == ethics.CLEAR),
+        Fact("ethics_why", "Why it is high-impact", "; ".join(found.triggers) or "none now"),
+    ]
+    if found.latest is not None:
+        facts.append(Fact("ethics_reviewer", "Reviewed by", ethics.label(found.latest)))
+    for objection in found.open_objections():
+        text = f"{objection['point']} Change: {objection['change']}"
+        facts.append(Fact(f"objection_{objection['key']}", "Open objection", text, False))
+    return facts
+
+
 def facts_for(db: Session, step: str, subject_type: str, subject_id: int) -> list[Fact]:
     """The facts a person needs for `step` on the subject, read as it is now."""
+    if step == ETHICS_STEP:
+        return _ethics_facts(db, subject_type, subject_id)
     if subject_type == REQUEST:
         request = db.get(ProjectRequest, subject_id)
         if request is None:
@@ -685,7 +712,17 @@ def _report_unread(_facts: list[Fact]) -> str:
     return "Open the report's one-page view; the item leaves once you have opened it."
 
 
+def _ethics_review(facts: list[Fact]) -> str:
+    if any(f.key.startswith("objection_") for f in facts):
+        return (
+            "Answer each open objection (a change made, or why it stands); after the re-review, "
+            "only the sponsor may overrule one, with a written reason."
+        )
+    return "Record the ethics review: no objection, or objections with what to change."
+
+
 RECOMMENDERS: dict[str, Callable[[list[Fact]], str]] = {
+    "ethics_review": _ethics_review,
     "pass_gate": _gate,
     "accept_risk": _accept_risk,
     "open_low_risk": _open_low_risk,
@@ -852,6 +889,8 @@ def entries(
                 action_id=row.action_id if is_item else row.id,
                 due_at=None if is_item else row.due_at,
                 gate_id=step.gate,
+                simulated=step.simulated,
+                label=ethics.SIMULATED_LABEL if step.simulated else None,
                 subject_title=scope.title,
                 project_id=scope.project.id if scope.project is not None else None,
                 project_name=scope.project.name if scope.project is not None else None,

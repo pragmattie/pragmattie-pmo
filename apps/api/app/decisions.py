@@ -16,7 +16,8 @@ nothing here writes.
 - A test fails when the code writes an audit agent value, or the models hold a table, that is not
   mapped here, so a new kind of decision can't be left out of the log by accident.
 
-Who decided is a named person, an agent, the simulated client, or "v1 governance" for decisions
+Who decided is a named person, an agent, the simulated client or the simulated ethics reviewer
+(item 8.4, "Simulated ethics review", never a person), or "v1 governance" for decisions
 imported from the earlier product (item 8.5 adds those). Only decisions recorded as done (`ok`)
 count: a refused attempt changed nothing.
 """
@@ -53,6 +54,8 @@ PERSON, AGENT, SIMULATED, V1 = "person", "agent", "simulated", "v1"
 ACTOR_KINDS = (PERSON, AGENT, SIMULATED, V1)
 SIMULATED_SOURCE = "simulated"
 SIMULATED_CLIENT = "Simulated client"
+ETHICS_AGENT = "ethics_reviewer_agent"
+SIMULATED_ETHICS = "Simulated ethics review"
 
 # Each kind of decision, in plain words (R12).
 KINDS: dict[str, str] = {
@@ -72,6 +75,8 @@ KINDS: dict[str, str] = {
     "agent_draft": "Agent draft or suggestion",
     "agent_draft_review": "Agent draft accepted, edited or rejected",
     "agent_hold": "Agent step held",
+    "ethics_review": "Ethics review",
+    "ethics_objection": "Ethics objection answered or overruled",
 }
 
 SUBJECT_WORDS = {
@@ -183,6 +188,20 @@ AUDIT_RULES: dict[str, dict[str, Rule]] = {
     "orchestrator": {
         "hold": Rule("agent_hold", "Held an agent's step", "held"),
     },
+    # The ethics review seat (item 8.4): a person's review, answer or overrule; the simulated
+    # ethics reviewer's reviews are its own agent's rows, labelled simulated.
+    "ethics_review": {
+        "review": Rule("ethics_review", "Recorded the ethics review at the {gate}", "reviewed"),
+        "objection_answered": Rule(
+            "ethics_objection", "Answered an ethics review objection", "answered"
+        ),
+        "objection_overruled": Rule(
+            "ethics_objection", "Overruled an ethics review objection", "overruled"
+        ),
+    },
+    "ethics_reviewer_agent": {
+        "review": Rule("ethics_review", "Simulated ethics review at the {gate}", "reviewed"),
+    },
     "intake_agent": {"draft": DRAFT},
     "planner_agent": {"draft_plan": DRAFT},
     "proposal_agent": {"draft": DRAFT},
@@ -249,6 +268,7 @@ _HOW_READ = {
     "inbox_items": "none: what waits on a person",
     "orchestrator_leases": "none",
     "agent_switches": "none: an agent's off switch; each change is an `agent_registry` audit row",
+    "ethics_reviews": "audit ethics_review",
 }
 TABLES: dict[str, str] = {table_name(name): how for name, how in _HOW_READ.items()}
 
@@ -353,6 +373,8 @@ def _actor(row: AuditDecision) -> tuple[str, str]:
     action = _mapping(row.action_taken)
     if action.get("source") == SIMULATED_SOURCE or row.agent == "simulated_client":
         return SIMULATED_CLIENT, SIMULATED
+    if row.agent == ETHICS_AGENT:  # item 8.4: never a person
+        return SIMULATED_ETHICS, SIMULATED
     if row.actor_user_id is not None:
         return "", PERSON
     by = action.get("by")
@@ -400,6 +422,9 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         outcome = answered if isinstance(answered, str) and answered else outcome
     gate = _mapping(row.action_taken).get("gate")
     words = words.format(gate=GATE_NAMES_BY_ID.get(gate, "gate") if isinstance(gate, str) else "")
+    if kind == "ethics_review":
+        said = _mapping(row.action_taken).get("outcome")
+        words += ": objections raised" if said == "objections" else ": no objection"
     name, actor_kind = _actor(row)
     numbered = subject_type == "request" and row.subject_id.isdigit()
     return Decision(
