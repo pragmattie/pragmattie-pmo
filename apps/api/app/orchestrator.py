@@ -332,7 +332,7 @@ def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> li
     where = ethics.GATE_NAMES[gate]
     if found.needs_review:
         what = "an ethics review" if found.next_pass == 1 else "its one ethics re-review"
-        why = "; ".join(found.triggers) or "it was reviewed before"
+        why = "; ".join(found.triggers)
         reason = f"the {where} needs {what} ({why}); inputs {found.inputs_hash[:8]}"
         if ethics.reviewers_on_staff(db):
             return [make(ETHICS_STEP, subject_type, row.id, reason, person=ON_STAFF, gate=gate)]

@@ -13,9 +13,9 @@ afterwards. A row is one of:
 - `overrule`: the sponsor overruling one objection still open after the re-review, with a
   written reason.
 
-`inputs_hash` is the SHA-256 of what the review read (value case, readiness check, risks and
-plan), so the cost cap (one review and one re-review per gate per version of its inputs) can be
-counted.
+`inputs_hash` is the SHA-256 of the subject's inputs (value case, readiness check, risks and
+plan) when the row was written, so a change of inputs after a review round has ended starts a new
+round (one review and one re-review each).
 """
 
 from datetime import datetime

@@ -417,13 +417,16 @@ one audit row per run (agent `ethics_reviewer_agent`). Everything it records is 
 **What it never does.** Answer or overrule an objection, tick or decide a gate, or review while an
 ethics reviewer is on staff. Each objection is its own inbox item for the project manager; after
 the one re-review, any still open go to the subject's sponsor (for a project, the one it names),
-who may overrule one with a written reason. A review counts only for the inputs it read: when the
-value case, readiness check, risks or plan change afterwards, a fresh review is due.
+who may overrule one with a written reason. A review round is the first review, the project
+manager's answers and the one re-review: while it is open, changes to the value case, readiness
+check, risks or plan don't restart it (the re-review reads them as they are then). Once a round
+has ended (clear, or decided by the sponsor), a later change to them starts a new round. Work that
+no longer meets any high-impact trigger has no seat, whatever reviews exist.
 
 **Model and caps.** `ETHICS_REVIEWER_AGENT_MODEL`, default `claude-sonnet-5-5`, one call per run
 with a strict JSON schema and no sampling parameters; `ETHICS_REVIEWER_AGENT_MAX_TOKENS` output
 tokens (default 2048); at most five objections, each point and change cut to 500 characters; one
-review and at most one re-review per gate per version of its inputs. A dry run (`dry_run`) builds
+review and at most one re-review per review round. A dry run (`dry_run`) builds
 the exact request and its cost ceiling and calls nothing. A failed run is recorded and changes
 nothing.
 

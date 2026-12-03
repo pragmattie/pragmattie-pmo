@@ -18,12 +18,16 @@
   reason. Each review, answer and overrule is a new append-only `ethics_reviews` row and one
   audit row (agent `ethics_review` for a person, `ethics_reviewer_agent` for the simulated
   reviewer's runs). The gate's own decision stays the sponsor's (R1).
-- **A review belongs to its inputs.** A review counts only for the version of its inputs it was
-  made on (the SHA-256 of the value case, readiness check, risks and plan it reads). When any of
-  them changes afterwards, the seat is missing again and a fresh review, with its own one
-  re-review, is due; the earlier reviews stay as history.
-- **Cost.** One review and at most one re-review per gate per version of its inputs, enforced
-  here, never left to a model.
+- **A review round.** A round is the first review, the project manager's answers and the one
+  re-review. While a round is open (objections waiting for answers, the re-review due, or
+  objections with the sponsor), a change to the inputs (the value case, readiness check, risks or
+  plan) doesn't restart it: the re-review reads the inputs as they are then and still counts as
+  the re-review. Once a round has ended (clear, or every objection still open after the re-review
+  overruled by the sponsor), a later change of its inputs (their SHA-256, as of the row that
+  ended it) makes the seat missing again and starts a new round; earlier rounds stay as history.
+- **No triggers, no seat.** Work that no longer meets any trigger has no seat, whatever reviews
+  exist.
+- **Cost.** One review and at most one re-review per round, enforced here, never left to a model.
 
 The seat is read fresh each time; nothing is cached. A gates file without the section is refused
 by the loader (`app.policy`), so the gate routes answer 503 until a person applies it.
@@ -76,7 +80,7 @@ GATE_OF = {REQUEST: "approval", PROJECT: "go_ahead"}
 GATE_NAMES = {"approval": "approval gate", "go_ahead": "go-ahead gate"}
 # A risk still live in the register: proposed or open.
 LIVE_RISKS = ("proposed", "open")
-MAX_REVIEWS = 2  # one review and one re-review, per gate per version of its inputs
+MAX_REVIEWS = 2  # one review and one re-review per round
 MIN_OVERRULE = 20
 
 # Where a seat stands.
@@ -111,7 +115,8 @@ class Seat:
     subject_id: int
     status: str
     triggers: list[str] = field(default_factory=list)
-    # The reviews of the inputs as they are now; `history` is every review at the gate.
+    # The reviews of the current round (none when a new one is due); `history` is every review
+    # at the gate.
     reviews: list[EthicsReview] = field(default_factory=list)
     history: list[EthicsReview] = field(default_factory=list)
     answers: list[EthicsReview] = field(default_factory=list)
@@ -155,7 +160,7 @@ class Seat:
             return "not needed: this isn't high-impact AI work"
         label = SIMULATED_LABEL if self.simulated else PERSON_LABEL
         if self.status == MISSING:
-            why = "; ".join(self.triggers) or "it was reviewed before"
+            why = "; ".join(self.triggers)
             if self.history:
                 return (
                     f"the {gate} needs a fresh ethics review: the value case, readiness, risks or "
@@ -324,12 +329,17 @@ def seat(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule | Non
     if rules is None or gate_id not in rules.gates:
         return found
     found.triggers = triggers(db, subject_type, row, rules)
-    # Once reviewed, the seat stays until it is settled, even if a trigger has since gone.
-    if not found.triggers and not found.history:
+    # No trigger, no seat, whatever reviews exist.
+    if not found.triggers:
         return found
     found.inputs_hash = inputs_hash(inputs(db, subject_type, row))
-    # A review counts only for the inputs it was made on: changed since, a fresh one is due.
-    found.reviews = [r for r in found.history if r.inputs_hash == found.inputs_hash]
+    rounds = _rounds(found.history)
+    if rounds:
+        ended = _round_end(rounds[-1], found.overrules)
+        # An open round holds whatever changes; an ended one counts while its inputs are
+        # unchanged, and once they change a new round is due.
+        if ended is None or ended.inputs_hash == found.inputs_hash:
+            found.reviews = rounds[-1]
     latest = found.latest
     if latest is None:
         found.status = MISSING
@@ -340,6 +350,30 @@ def seat(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule | Non
     else:
         found.status = WITH_SPONSOR if found.open_objections() else CLEAR
     return found
+
+
+def _rounds(reviews: list[EthicsReview]) -> list[list[EthicsReview]]:
+    """The reviews grouped into rounds: each first review (pass 1) starts one."""
+    rounds: list[list[EthicsReview]] = []
+    for review in reviews:
+        if review.pass_number == 1 or not rounds:
+            rounds.append([])
+        rounds[-1].append(review)
+    return rounds
+
+
+def _round_end(reviews: list[EthicsReview], overrules: list[EthicsReview]) -> EthicsReview | None:
+    """The row that ended the round (its clear review, or the sponsor's last overrule of the
+    re-review's objections), or None while the round is open."""
+    last = reviews[-1]
+    if last.outcome == NO_OBJECTION:
+        return last
+    if last.pass_number == 1:
+        return None
+    mine = [o for o in overrules if o.review_id == last.id]
+    if {o.objection_key for o in mine} >= {o["key"] for o in last.objections or []}:
+        return max(mine, key=lambda o: o.id, default=last)
+    return None
 
 
 def criterion(seat_now: Seat) -> tuple[bool, str] | None:
@@ -441,12 +475,9 @@ def check_can_review(found: Seat) -> None:
         raise EthicsError(409, "not_needed", found.detail)
     if not found.needs_review:
         raise EthicsError(409, "not_waiting_for_review", f"no review is needed now: {found.detail}")
-    same = [r for r in found.reviews if r.inputs_hash == found.inputs_hash]
-    if len(same) >= MAX_REVIEWS:
+    if len(found.reviews) >= MAX_REVIEWS:
         raise EthicsError(
-            409,
-            "review_cap",
-            "this gate already has a review and a re-review of these inputs",
+            409, "review_cap", "this gate already has a review and a re-review in this round"
         )
 
 

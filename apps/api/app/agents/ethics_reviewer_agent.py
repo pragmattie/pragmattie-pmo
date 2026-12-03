@@ -15,7 +15,7 @@ Limits (also in docs/agents.md, "Simulated ethics reviewer"):
 - **Caps**, enforced in code, never trusted from the model: one Claude call per run;
   `ETHICS_REVIEWER_AGENT_MAX_TOKENS` output tokens; at most `MAX_OBJECTIONS` objections, each
   point and change at most `TEXT_MAX` characters (longer ones are cut); one review and at most
-  one re-review per gate per version of its inputs (`app.ethics.MAX_REVIEWS`).
+  one re-review per review round (`app.ethics.MAX_REVIEWS`).
 - **Model** from `ETHICS_REVIEWER_AGENT_MODEL` (default Sonnet 5.5). The JSON comes back through
   structured outputs with a strict schema; no sampling parameters are sent.
 

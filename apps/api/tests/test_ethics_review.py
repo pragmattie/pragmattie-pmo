@@ -1,7 +1,8 @@
 """The ethics reviewer seat (item 8.4): when it applies, the gate's 409 while it isn't clear (at
 the approval and go-ahead gates), a real reviewer taking the seat, objections (one inbox item
-each), the one re-review, the overrule by the subject's own sponsor, a review counting only for
-its inputs, the fallback when the agent is off, and the review cap."""
+each), the one re-review, the overrule by the subject's own sponsor, a review round that holds
+while the inputs change and a new one once it has ended, no seat once no trigger holds, the
+fallback when the agent is off, and the review cap."""
 
 import json
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from app import ethics, orchestrator
 from app import policy as policies
 from app.agent_registry import effective_autonomy
 from app.agents.risk_agent import ClaudeReply
+from app.api.intake import readiness_of
 from app.db import engine
 from app.main import app
 from app.models import (
@@ -417,7 +419,7 @@ def test_the_review_cap_holds_one_review_and_one_re_review(web, db, pm):
     assert len(list(db.scalars(select(EthicsReview).where(EthicsReview.kind == "review")))) == 2
 
 
-def test_the_cap_counts_reviews_of_the_same_inputs(web, db, pm):
+def test_the_cap_counts_the_reviews_of_the_round(web, db, pm):
     rid = _submitted(web, pm, uses_ai=True)
     found = _seat(db, rid)
     for number in (1, 2):
@@ -630,7 +632,7 @@ def test_only_the_projects_sponsor_reviews_in_the_reviewers_place(web, db, pm, s
     assert (seat["status"], seat["reviews"][0]["reviewer"]) == ("clear", "sponsor")
 
 
-def test_a_review_counts_only_for_the_inputs_it_was_made_on(web, db, pm, sign_in):
+def test_a_change_of_inputs_after_a_clear_round_starts_a_new_round(web, db, pm, sign_in):
     sponsor, sponsor_user = _as(db, sign_in, "sponsor")
     reviewer, _ = _as(db, sign_in, "ethics_reviewer")
     pid = _ai_project(web, db, pm, sponsor_user)
@@ -639,7 +641,7 @@ def test_a_review_counts_only_for_the_inputs_it_was_made_on(web, db, pm, sign_in
     gate = sponsor.get(f"{PROJECTS}/{pid}/gate").json()
     assert {c["id"]: c["met"] for c in gate["criteria"]}["ethics_review"] is True
 
-    # The risks change afterwards: the review no longer counts, and the gate refuses.
+    # The risks change after the round ended: a new round is due, and the gate refuses.
     _add_risk(db, pid, title="Unfair scoring", needs_judgement=True)
     found = _project_seat(db, pid)
     assert (found.status, found.reviews, len(found.history)) == (ethics.MISSING, [], 1)
@@ -654,6 +656,106 @@ def test_a_review_counts_only_for_the_inputs_it_was_made_on(web, db, pm, sign_in
     answer = {"answer": "stands", "text": "The notice is in the contract already"}
     assert web.post(f"{seat_url}/objections/o1/answer", json=answer).status_code == 200
     assert reviewer.post(seat_url, json=body).json()["status"] == "with_sponsor"
+
+
+def _change_inputs(db, rid: int, problem: str) -> None:
+    """The project manager's change made: the request's problem is rewritten."""
+    db.expire_all()
+    db.get(ProjectRequest, rid).problem = problem
+    db.commit()
+
+
+def _decide_now(client: TestClient, db, rid: int):
+    """A pass at the request's gate, naming the version it has now (each edit bumps it)."""
+    db.expire_all()
+    return _decide(client, rid, version=db.get(ProjectRequest, rid).version)
+
+
+def test_the_round_survives_the_project_managers_change(web, db, pm, sponsor):
+    rid = _submitted(web, pm, uses_ai=True)
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION]})
+    before = _seat(db, rid).inputs_hash
+
+    # The project manager answers "change made", and makes the change: the inputs change.
+    answer = {"answer": "changed", "text": "A notice now goes to everyone scored"}
+    response = web.post(f"{URL}/{rid}/ethics-review/objections/o1/answer", json=answer)
+    assert response.status_code == 200, response.text
+    _change_inputs(db, rid, "Scored people now get a notice explaining the score")
+    found = _seat(db, rid)
+    assert found.inputs_hash != before
+    # The round holds: the re-review is due, not a fresh first review.
+    assert (found.status, found.next_pass) == (ethics.RE_REVIEW, 2)
+
+    # The re-review reads the current inputs and objects again on the same point.
+    result = _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION]})
+    assert (result.review.pass_number, result.review.inputs_hash) == (2, found.inputs_hash)
+    found = _seat(db, rid)
+    assert found.status == ethics.WITH_SPONSOR
+    assert [o["point"] for o in found.open_objections()] == [OBJECTION["point"]]
+    unmet = _unmet(_decide_now(sponsor, db, rid))
+    assert set(unmet) == {"ethics_review"}
+    assert "still open after the re-review, with the sponsor" in unmet["ethics_review"]
+
+    # Still the same round: further changes don't restart it, and no third review is allowed.
+    _change_inputs(db, rid, "Scored people get a notice and can ask for a person to look")
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    with pytest.raises(ethics.EthicsError) as caught:
+        _run_simulated(db, rid, {"outcome": "no_objection", "objections": []})
+    assert caught.value.refusal == "not_waiting_for_review"
+
+    # The sponsor decides: the round has ended, and the gate's seat is clear.
+    overrule = {"reason": OVERRULE}
+    response = sponsor.post(f"{URL}/{rid}/ethics-review/objections/o1/overrule", json=overrule)
+    assert response.json()["status"] == "clear"
+
+    # Only now does a later change of inputs start a new round.
+    _change_inputs(db, rid, "Scored people get a notice, a person to ask, and an appeal")
+    found = _seat(db, rid)
+    assert (found.status, found.reviews, len(found.history)) == (ethics.MISSING, [], 2)
+    result = _run_simulated(db, rid, {"outcome": "no_objection", "objections": []})
+    assert result.review.pass_number == 1
+    assert _seat(db, rid).status == ethics.CLEAR
+
+
+def _open_round(db, rid: int) -> None:
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION]})
+    assert _seat(db, rid).status == ethics.WAITING_ANSWERS
+
+
+def test_readiness_back_to_green_removes_the_seat(web, db, pm, sponsor):
+    rid = _submitted(web, pm, uses_ai=True)  # approach is yellow
+    _open_round(db, rid)
+    db.expire_all()
+    readiness_of(db, rid).approach_rating = "green"
+    db.commit()
+    found = _seat(db, rid)
+    assert (found.applies, found.triggers, len(found.history)) == (False, [], 1)
+    assert sponsor.get(f"{URL}/{rid}/gate").json()["ethics_review"] is None
+    assert _decide_now(sponsor, db, rid).status_code == 200
+
+
+def test_the_flag_unset_removes_the_seat(web, db, pm, sponsor):
+    rid = _create_green(web, db, pm)
+    assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
+    _open_round(db, rid)
+    assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": False}).status_code == 200
+    assert _seat(db, rid).applies is False
+    assert _decide_now(sponsor, db, rid).status_code == 200
+
+
+def test_the_risk_closed_removes_the_seat(web, db, pm, sign_in):
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    rid = _create_green(web, db, pm)
+    project = _project(db, rid)
+    risk = _add_risk(db, project.id, title="Unfair scoring", needs_judgement=True)
+    body = {"outcome": "objections", "objections": [OBJECTION]}
+    assert reviewer.post(f"{PROJECTS}/{project.id}/ethics-review", json=body).status_code == 200
+    assert _project_seat(db, project.id).status == ethics.WAITING_ANSWERS
+    db.get(Risk, risk.id).status = "closed"
+    db.commit()
+    found = _project_seat(db, project.id)
+    assert (found.applies, len(found.history)) == (False, 1)
+    assert ethics.criterion(found) is None
 
 
 def test_effective_autonomy_switch_reaches_the_seat(web, db, pm):

@@ -1219,7 +1219,7 @@ def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, sta
                 subject_id = project.id
             gate = "approval" if subject == "request" else "go_ahead"
             rows = {"subject_type": subject, "subject_id": subject_id, "gate_id": gate}
-            # A review counts only for the inputs it was made on, so the rows name them.
+            # Every row names the inputs as they were when it was written.
             session.flush()
             row = ethics.subject_row(session, subject, subject_id)
             digest = ethics.inputs_hash(ethics.inputs(session, subject, row))
