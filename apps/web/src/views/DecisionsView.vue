@@ -118,7 +118,9 @@ const outcomeChoices = computed(() => [
   { title: 'Any outcome', value: null },
   ...(found.value?.outcomes ?? []).map((o) => ({ title: o.title, value: o.id })),
 ])
-const whoChoices = [{ title: 'Anyone', value: null }, ...ACTOR_KINDS]
+// An outcome in plain words, as the API names it.
+const outcomeTitle = (id: string) => found.value?.outcomes.find((o) => o.id === id)?.title ?? id
+const whoChoices =[{ title: 'Anyone', value: null }, ...ACTOR_KINDS]
 const details = computed(() => (selected.value ? recordFields(selected.value) : []))
 </script>
 
@@ -264,7 +266,7 @@ const details = computed(() => (selected.value ? recordFields(selected.value) : 
           {{ actorText(item) }}
         </v-chip>
       </template>
-      <template #[`item.outcome`]="{ item }">{{ item.outcome }}</template>
+      <template #[`item.outcome`]="{ item }">{{ outcomeTitle(item.outcome) }}</template>
     </v-data-table-server>
 
     <v-navigation-drawer
