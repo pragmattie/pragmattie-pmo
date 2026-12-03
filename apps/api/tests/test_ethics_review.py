@@ -1,15 +1,19 @@
-"""The ethics reviewer seat (item 8.4): when it applies, the gate's 409 while it isn't clear, a real
-reviewer taking the seat, objections, the one re-review, the sponsor's overrule, the fallback
-when the agent is off, and the review cap."""
+"""The ethics reviewer seat (item 8.4): when it applies, the gate's 409 while it isn't clear (at
+the approval and go-ahead gates), a real reviewer taking the seat, objections (one inbox item
+each), the one re-review, the overrule by the subject's own sponsor, a review counting only for
+its inputs, the fallback when the agent is off, and the review cap."""
 
 import json
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from test_gates import _decide, _submitted
+from test_go_ahead_gate import _add_risk, _from_request
+from test_go_ahead_gate import _decide as _go_ahead
+from test_go_ahead_gate import _project as _ready_project
 from test_intake import add_readiness
 
 from app import ethics, orchestrator
@@ -18,7 +22,16 @@ from app.agent_registry import effective_autonomy
 from app.agents.risk_agent import ClaudeReply
 from app.db import engine
 from app.main import app
-from app.models import AuditDecision, Base, EthicsReview, Project, ProjectRequest, Risk, User
+from app.models import (
+    AuditDecision,
+    Base,
+    EthicsReview,
+    InboxItem,
+    Project,
+    ProjectRequest,
+    Risk,
+    User,
+)
 from app.models.ethics import SIMULATED
 from app.policy import EthicsReviewRule
 
@@ -465,6 +478,182 @@ def test_refusals_are_audited(web, db, pm):
     db.expire_all()
     row = db.scalar(select(AuditDecision).where(AuditDecision.status == "rejected"))
     assert row.action_taken["refusal"] == "not_waiting_for_answers"
+
+
+def _enforce(monkeypatch):
+    from app.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "agent_mode", "enforce")
+    monkeypatch.setattr(settings, "orchestrator_mode", "enforce")
+    return settings
+
+
+def _open_ethics_items(db) -> list[InboxItem]:
+    db.expire_all()
+    stmt = select(InboxItem).where(InboxItem.step == ethics.STEP, InboxItem.status == "open")
+    return list(db.scalars(stmt.order_by(InboxItem.id)))
+
+
+def _objection_facts(entry: dict) -> list[str]:
+    return [f["key"] for f in entry["facts"] if f["key"].startswith("objection_")]
+
+
+def test_each_objection_is_its_own_inbox_item_and_closes_when_answered(web, db, pm, monkeypatch):
+    rid = _submitted(web, pm, uses_ai=True)
+    second = {"point": "Errors fall hardest on one group", "change": "Test the errors by group"}
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION, second]})
+    settings = _enforce(monkeypatch)
+    client = FakeClient({"outcome": "no_objection", "objections": []})
+
+    def run_pass():
+        with Session(engine) as session:
+            orchestrator.run_pass(session, settings, client)
+
+    run_pass()
+    run_pass()  # each item is opened once
+    review_id = _seat(db, rid).latest.id
+    key = f"ethics_review:request:{rid}:{review_id}"
+    items = _open_ethics_items(db)
+    assert [i.open_key for i in items] == [f"{key}:o1", f"{key}:o2"]
+    assert {i.who for i in items} == {"project_manager"}
+    entries = [e for e in web.get("/api/v1/inbox").json()["items"] if e["step"] == ethics.STEP]
+    assert [_objection_facts(e) for e in entries] == [["objection_o1"], ["objection_o2"]]
+    for entry in entries:
+        assert (entry["simulated"], entry["label"]) == (True, "Simulated ethics review")
+        assert "Simulated ethics review" in entry["reason"]
+
+    # Answering one objection closes its item only.
+    answer = {"answer": "changed", "text": "A notice now goes to everyone scored"}
+    response = web.post(f"{URL}/{rid}/ethics-review/objections/o1/answer", json=answer)
+    assert response.status_code == 200, response.text
+    run_pass()
+    assert [i.open_key for i in _open_ethics_items(db)] == [f"{key}:o2"]
+    closed = db.get(InboxItem, items[0].id)
+    assert (closed.status, closed.closed_reason) == ("done", orchestrator.NO_LONGER_NEEDED)
+    entries = [e for e in web.get("/api/v1/inbox").json()["items"] if e["step"] == ethics.STEP]
+    assert [_objection_facts(e) for e in entries] == [["objection_o2"]]
+    assert entries[0]["label"] == "Simulated ethics review"
+    assert client.calls == []  # the objections wait on the project manager, not the agent
+
+
+# --- The go-ahead gate, a review's inputs, and the project's own sponsor
+
+
+def _ai_project(web, db, pm, sponsor_user: User) -> int:
+    """A project ready for the go-ahead gate, made from an AI request (approach yellow, so the
+    seat applies), with `sponsor_user` as its sponsor."""
+    pid = _ready_project(db, pm)
+    _from_request(web, db, pm, pid, uses_ai=True)
+    # A plain UPDATE, so the project's version (which the gate's decision names) stays 1.
+    db.execute(update(Project).where(Project.id == pid).values(sponsor_user_id=sponsor_user.id))
+    db.commit()
+    return pid
+
+
+def _project_seat(db, pid: int) -> ethics.Seat:
+    db.expire_all()
+    return ethics.seat(db, "project", db.get(Project, pid), ALL)
+
+
+def _unmet(response) -> dict[str, str]:
+    assert response.status_code == 409, response.text
+    return {c["id"]: c["detail"] for c in response.json()["detail"]["unmet"]}
+
+
+def _last_ethics_audit(db, status: str) -> AuditDecision:
+    db.expire_all()
+    stmt = select(AuditDecision).where(
+        AuditDecision.agent == "ethics_review", AuditDecision.status == status
+    )
+    return db.scalar(stmt.order_by(AuditDecision.id.desc()).limit(1))
+
+
+def test_the_go_ahead_gate_refuses_until_its_sponsor_overrules(web, db, pm, sign_in):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    other, other_user = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    seat_url = f"{PROJECTS}/{pid}/ethics-review"
+
+    # The review is missing: a 409 naming the seat, with the reason.
+    unmet = _unmet(_go_ahead(sponsor, pid))
+    assert set(unmet) == {"ethics_review"}
+    assert "the go-ahead gate needs an ethics review first" in unmet["ethics_review"]
+
+    # An objection is open: still a 409.
+    body = {"outcome": "objections", "objections": [OBJECTION]}
+    assert reviewer.post(seat_url, json=body).status_code == 200
+    unmet = _unmet(_go_ahead(sponsor, pid))
+    assert set(unmet) == {"ethics_review"}
+    assert "waiting for the project manager's answer" in unmet["ethics_review"]
+
+    answer = {"answer": "stands", "text": "The notice is in the contract already"}
+    assert web.post(f"{seat_url}/objections/o1/answer", json=answer).status_code == 200
+    assert reviewer.post(seat_url, json=body).json()["status"] == "with_sponsor"
+    unmet = _unmet(_go_ahead(sponsor, pid))
+    assert set(unmet) == {"ethics_review"}
+    assert "still open after the re-review" in unmet["ethics_review"]
+
+    # A sponsor who isn't this project's may not overrule: refused, audited, nothing changed.
+    overrule_url = f"{seat_url}/objections/o1/overrule"
+    assert other.post(overrule_url, json={"reason": OVERRULE}).status_code == 403
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_sponsor"
+    assert refused.actor_user_id == other_user.id
+    assert _project_seat(db, pid).status == ethics.WITH_SPONSOR
+
+    # The project's own sponsor overrules with a reason: audited, and the gate passes.
+    response = sponsor.post(overrule_url, json={"reason": OVERRULE})
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "clear"
+    row = _last_ethics_audit(db, "ok")
+    assert row.action_taken["action"] == "objection_overruled"
+    assert row.action_taken["reason"] == OVERRULE
+    assert row.actor_user_id == sponsor_user.id
+    assert _go_ahead(sponsor, pid).status_code == 200
+
+
+def test_only_the_projects_sponsor_reviews_in_the_reviewers_place(web, db, pm, sign_in):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    other, other_user = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    seat_url = f"{PROJECTS}/{pid}/ethics-review"
+
+    assert other.post(seat_url, json={"outcome": "no_objection"}).status_code == 403
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_sponsor"
+    assert refused.actor_user_id == other_user.id
+    assert _project_seat(db, pid).status == ethics.MISSING
+
+    seat = sponsor.post(seat_url, json={"outcome": "no_objection"}).json()
+    assert (seat["status"], seat["reviews"][0]["reviewer"]) == ("clear", "sponsor")
+
+
+def test_a_review_counts_only_for_the_inputs_it_was_made_on(web, db, pm, sign_in):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    seat_url = f"{PROJECTS}/{pid}/ethics-review"
+    assert reviewer.post(seat_url, json={"outcome": "no_objection"}).json()["status"] == "clear"
+    gate = sponsor.get(f"{PROJECTS}/{pid}/gate").json()
+    assert {c["id"]: c["met"] for c in gate["criteria"]}["ethics_review"] is True
+
+    # The risks change afterwards: the review no longer counts, and the gate refuses.
+    _add_risk(db, pid, title="Unfair scoring", needs_judgement=True)
+    found = _project_seat(db, pid)
+    assert (found.status, found.reviews, len(found.history)) == (ethics.MISSING, [], 1)
+    unmet = _unmet(_go_ahead(sponsor, pid))
+    assert "needs a fresh ethics review" in unmet["ethics_review"]
+
+    # A fresh review is due, with its own one re-review.
+    body = {"outcome": "objections", "objections": [OBJECTION]}
+    seat = reviewer.post(seat_url, json=body).json()
+    assert seat["status"] == "waiting_answers"
+    assert [r["pass_number"] for r in seat["reviews"]] == [1, 1]
+    answer = {"answer": "stands", "text": "The notice is in the contract already"}
+    assert web.post(f"{seat_url}/objections/o1/answer", json=answer).status_code == 200
+    assert reviewer.post(seat_url, json=body).json()["status"] == "with_sponsor"
 
 
 def test_effective_autonomy_switch_reaches_the_seat(web, db, pm):

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from test_intake import add_readiness, add_value_case
 
 import app.api.users as users_api
-from app import delivery, reports
+from app import delivery, ethics, reports
 from app.authz import (
     OPEN_PATHS,
     PERMISSIONS,
@@ -1189,7 +1189,8 @@ SAMPLES = {
 
 
 # Item 8.4: the ethics review seat. An AI request (approach yellow) raised by the target, and for
-# a project one made from it (no project manager or sponsor named, so any of the role may act),
+# a project one made from it (no project manager named, so any may answer; the signed-in
+# sponsor named as its sponsor, since only the project's own sponsor reviews or overrules),
 # with the seat in the state the route needs: no review yet, objections waiting for answers, or
 # objections with the sponsor after the re-review.
 ETHICS_OBJECTION = {"key": "o1", "point": "People scored are not told", "change": "Tell them"}
@@ -1201,8 +1202,16 @@ def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, sta
         subject_id = rid
         with Session(engine) as session:
             if subject == "project":
+                # Its sponsor is the signed-in sponsor, if that is who calls: only the project's
+                # own sponsor reviews in the reviewer's place or overrules.
+                sponsor = session.scalar(select(User.id).where(User.role == Role.SPONSOR))
                 project = Project(
-                    name="Ethics", stage="planning", sponsor="S", pm="P", status="on_track"
+                    name="Ethics",
+                    stage="planning",
+                    sponsor="S",
+                    pm="P",
+                    status="on_track",
+                    sponsor_user_id=sponsor,
                 )
                 session.add(project)
                 session.flush()
@@ -1210,11 +1219,15 @@ def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, sta
                 subject_id = project.id
             gate = "approval" if subject == "request" else "go_ahead"
             rows = {"subject_type": subject, "subject_id": subject_id, "gate_id": gate}
+            # A review counts only for the inputs it was made on, so the rows name them.
+            session.flush()
+            row = ethics.subject_row(session, subject, subject_id)
+            digest = ethics.inputs_hash(ethics.inputs(session, subject, row))
             if state:
                 first = EthicsReview(
                     **rows,
                     kind="review",
-                    inputs_hash="0" * 64,
+                    inputs_hash=digest,
                     pass_number=1,
                     reviewer="simulated",
                     outcome="objections",
@@ -1227,7 +1240,7 @@ def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, sta
                     EthicsReview(
                         **rows,
                         kind="answer",
-                        inputs_hash="0" * 64,
+                        inputs_hash=digest,
                         review_id=first.id,
                         objection_key="o1",
                         answer="stands",
@@ -1238,7 +1251,7 @@ def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, sta
                     EthicsReview(
                         **rows,
                         kind="review",
-                        inputs_hash="0" * 64,
+                        inputs_hash=digest,
                         pass_number=2,
                         reviewer="simulated",
                         outcome="objections",
