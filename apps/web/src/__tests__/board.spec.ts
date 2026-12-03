@@ -271,6 +271,46 @@ describe('the board page', () => {
     expect(simulated.find('[data-test="card-simulated"]').text()).toBe('Simulated client')
     expect(simulated.find('[data-test="waiting-agent"]').text()).toContain('(simulated)')
     expect(project.find('[data-test="card-simulated"]').exists()).toBe(false)
+    expect(project.find('[data-test="card-simulated-ethics"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('labels the simulated ethics reviewer\'s step "Simulated ethics review", not a client', async () => {
+    // Item 8.4: the simulated ethics reviewer's step, and its objections waiting on a person.
+    const reviewing = card({
+      key: 'request-6',
+      kind: 'request',
+      id: 6,
+      column: 'requests',
+      name: 'Claims triage',
+      held_by: 'agent',
+      simulated: true,
+      waiting: [
+        {
+          step: 'ethics_review',
+          subject_type: 'request',
+          subject_id: 6,
+          holder: 'agent',
+          who: 'ethics_reviewer_agent',
+          text: 'Simulated ethics review in progress',
+          due_at: null,
+          simulated: true,
+          count: 1,
+          subject_ids: [6],
+          next_column: null,
+          next_column_title: null,
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', signedInAs('sponsor', [makeBoard([card(), reviewing])]))
+    const { wrapper } = await mountAt('/board')
+    const found = wrapper.find('[data-test="card-request-6"]')
+    expect(found.find('[data-test="card-simulated-ethics"]').text()).toBe('Simulated ethics review')
+    expect(found.find('[data-test="card-simulated"]').exists()).toBe(false)
+    expect(found.find('[data-test="waiting-agent"]').text()).toContain(
+      'Simulated ethics review in progress',
+    )
+    expect(found.find('[data-test="waiting-agent"]').text()).toContain('(simulated)')
     wrapper.unmount()
   })
 
