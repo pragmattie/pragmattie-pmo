@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.board import GATE_NAMES_BY_ID
+from app.migrations_filter import table_name
 from app.models import (
     AuditDecision,
     ChangeRequest,
@@ -47,7 +48,6 @@ from app.models import (
     StatusReport,
     User,
 )
-from app.migrations_filter import table_name
 
 PERSON, AGENT, SIMULATED, V1 = "person", "agent", "simulated", "v1"
 ACTOR_KINDS = (PERSON, AGENT, SIMULATED, V1)
