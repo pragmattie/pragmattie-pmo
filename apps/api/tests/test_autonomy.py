@@ -110,33 +110,65 @@ def test_only_the_simulated_client_has_an_answer():
     _refused(_with(misplaced), "unknown keys: answer")
 
 
-def test_the_proposed_file_is_todays_file_plus_client_acceptance():
-    """Items 7.6 and 7.7: the draft changes nothing in today's file; it adds the
-    `client_acceptance` step and the simulated client's `acceptance_answer`, drafted as
-    `accepted`, and the `draft_closure_report` step with the closure agent's switch."""
+def test_the_proposed_file_is_todays_file_plus_purposes_and_owners():
+    """Item 8.3: the draft changes no step or switch in today's file; it gives every agent a
+    `purpose` and an `owner`, each of which the loader accepts."""
     proposed = Path(__file__).resolve().parents[3] / "ci/proposed/policies/autonomy.yaml"
     if not proposed.exists():
         pytest.skip("the proposed autonomy file has been applied")
     today = yaml.safe_load((APPLIED / "autonomy.yaml").read_text())
     draft = yaml.safe_load(proposed.read_text())
     assert draft["version"] == today["version"]
-    assert draft["steps"] == {
-        **today["steps"],
-        "client_acceptance": {
-            "mode": "agent",
-            "agent": "simulated_client",
-            "who": "project_manager",
-        },
-        "draft_closure_report": {
-            "mode": "agent",
-            "agent": "closure_agent",
-            "who": "project_manager",
-        },
-    }
-    agents = copy.deepcopy(today["agents"])
-    agents["simulated_client"]["acceptance_answer"] = "accepted"
-    agents["closure_agent"] = {"enabled": True}
-    assert draft["agents"] == agents
+    assert draft["steps"] == today["steps"]
+    assert set(draft["agents"]) == set(AGENTS)
+    for name, entry in draft["agents"].items():
+        assert {k: v for k, v in entry.items() if k not in ("purpose", "owner")} == today[
+            "agents"
+        ][name]
+    rules = load_autonomy(proposed.parent)
+    assert set(rules.purposes) == set(rules.owners) == set(AGENTS)
+
+
+def test_todays_file_without_purposes_or_owners_still_loads():
+    """Item 8.3: `purpose` and `owner` are optional until a person applies the file that sets
+    them; an agent without one is left out of `purposes` and `owners`."""
+    assert load_autonomy(APPLIED).steps
+
+    def bare(data):
+        for entry in data["agents"].values():
+            entry.pop("purpose", None)
+            entry.pop("owner", None)
+
+    rules = parse_autonomy(_with(bare))
+    assert dict(rules.purposes) == {} and dict(rules.owners) == {}
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("purpose", "x" * 201, "200 characters or fewer"),
+        ("purpose", "  ", "expected non-empty text"),
+        ("purpose", 3, "expected non-empty text"),
+        ("owner", "robot", "unknown role 'robot'"),
+        ("owner", "auditor", "read-only role"),
+        ("owner", "admin", "read-only role"),
+    ],
+)
+def test_a_bad_purpose_or_owner_is_refused(key, value, message):
+    def bad(data):
+        data["agents"]["risk_agent"][key] = value
+
+    _refused(_with(bad), message)
+
+
+def test_a_purpose_and_owner_are_read_when_present():
+    def given(data):
+        data["agents"]["risk_agent"]["purpose"] = "  Suggests risks.  "
+        data["agents"]["risk_agent"]["owner"] = "sponsor"
+
+    rules = parse_autonomy(_with(given))
+    assert rules.purposes["risk_agent"] == "Suggests risks."
+    assert rules.owners["risk_agent"] == "sponsor"
 
 
 def test_the_acceptance_answer_is_drafted_as_accepted_and_may_be_not_accepted():

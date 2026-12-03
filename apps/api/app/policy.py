@@ -811,6 +811,20 @@ def _parse_autonomy_step(step_id: str, entry: Any, where: str) -> Step:
     return Step(id=step_id, mode=mode, who=who, agent=agent, window_minutes=window)
 
 
+def _purpose(value: Any, where: str) -> str:
+    text = _text(value, where)
+    if len(text) > autonomy.PURPOSE_MAX:
+        raise PolicyError(f"{where}: one sentence of {autonomy.PURPOSE_MAX} characters or fewer")
+    return text
+
+
+def _owner(value: Any, where: str) -> str:
+    owner = _choice(value, where, tuple(role.value for role in Role), "role")
+    if owner in autonomy.READ_ONLY_ROLES:
+        raise PolicyError(f"{where}: {owner} is a read-only role and can't own an agent")
+    return owner
+
+
 def parse_autonomy(data: dict, where: str = AUTONOMY_FILE, digest: str = "") -> AutonomyPolicy:
     _keys(data, where, ("version", "steps", "agents"))
 
@@ -837,6 +851,8 @@ def parse_autonomy(data: dict, where: str = AUTONOMY_FILE, digest: str = "") -> 
     if missing:
         raise PolicyError(f"{where} agents: missing agents: {', '.join(missing)}")
     enabled = {}
+    purposes: dict[str, str] = {}
+    owners: dict[str, str] = {}
     answer = autonomy.DEFAULT_SIMULATED_ANSWER
     acceptance_answer = autonomy.DEFAULT_ACCEPTANCE_ANSWER
     for name in autonomy.AGENTS:
@@ -844,11 +860,19 @@ def parse_autonomy(data: dict, where: str = AUTONOMY_FILE, digest: str = "") -> 
         entry = _mapping(raw[name], at)
         # Only the simulated client has answers: to a proposal (item 6.8) and to an offered
         # deliverable (item 7.6). Both are optional.
-        optional = ("answer", "acceptance_answer") if name == autonomy.SIMULATED_CLIENT else ()
+        # Each agent's purpose and owner (item 8.3) are optional until the file that sets them is
+        # applied, and checked when present.
+        optional = ("purpose", "owner")
+        if name == autonomy.SIMULATED_CLIENT:
+            optional += ("answer", "acceptance_answer")
         _keys(entry, at, ("enabled",), optional)
         if not isinstance(entry["enabled"], bool):
             raise PolicyError(f"{at}.enabled: expected true or false")
         enabled[name] = entry["enabled"]
+        if "purpose" in entry:
+            purposes[name] = _purpose(entry["purpose"], f"{at}.purpose")
+        if "owner" in entry:
+            owners[name] = _owner(entry["owner"], f"{at}.owner")
         if "answer" in entry:
             answer = _choice(entry["answer"], f"{at}.answer", autonomy.SIMULATED_ANSWERS, "answer")
         if "acceptance_answer" in entry:
@@ -865,6 +889,8 @@ def parse_autonomy(data: dict, where: str = AUTONOMY_FILE, digest: str = "") -> 
         digest=digest,
         simulated_answer=answer,
         acceptance_answer=acceptance_answer,
+        purposes=MappingProxyType(purposes),
+        owners=MappingProxyType(owners),
     )
 
 
