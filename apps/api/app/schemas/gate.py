@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.models.gate import MIN_REASON, NOTE_MAX
 from app.models.intake import LONG_TEXT_MAX
 from app.schemas.common import MoneyStr
+from app.schemas.ethics import EthicsSeatOut
 
 Outcome = Literal["pass", "return", "decline"]
 Reason = Annotated[
@@ -117,6 +118,8 @@ class GateOutBase(BaseModel):
     checks_met: bool  # every automatic check is met now
     policy_version: str
     latest_decision: GateDecisionOut | None
+    # The ethics review seat (item 8.4), on a gate the gates file covers; None elsewhere.
+    ethics_review: EthicsSeatOut | None = None
 
 
 class GateOut(GateOutBase):

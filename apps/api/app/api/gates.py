@@ -60,7 +60,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import closure
+from app import closure, ethics
+from app.api.ethics import seat_out
 from app.api.intake import (
     AUDIT_SUBJECT,
     FINAL,
@@ -116,6 +117,11 @@ BAD_TICK = "criteria may answer only this gate's person criteria"
 BAD_PROJECT_MANAGER = "project_manager_id must be an active user with the project_manager role"
 ALREADY_A_PROJECT = "this request is already a project"
 NOT_CREATED = "the project could not be created, so nothing was saved and no decision recorded"
+
+# The ethics review seat's criterion (item 8.4), added on a covered gate of high-impact AI work.
+ETHICS_CRITERION = "ethics_review"
+ETHICS_CHECK = "ethics_review_clear"
+ETHICS_TEXT = "For high-impact AI work, an ethics review is recorded with no objection still open"
 
 GO_AHEAD_GATE = "go_ahead"
 PROJECT_SUBJECT = "project"
@@ -416,6 +422,7 @@ def _evaluate(
     and are unticked (`met` null) when no decision is being made."""
     checks = CHECKS_BY_SUBJECT[subject.kind]
     results = []
+    seat = _ethics_seat(db, subject)
     for criterion in gate.criteria:
         if criterion.check is not None:
             result = checks[criterion.check](db, subject.row)
@@ -441,7 +448,32 @@ def _evaluate(
                     note=tick.note if tick is not None else None,
                 )
             )
+    found = ethics.criterion(seat) if seat is not None else None
+    if found is not None:
+        # The ethics review seat (item 8.4): fixed in code by the gates file's `ethics_review`
+        # section, so a pass with it unmet is the usual 409 naming it, with the reason.
+        results.append(
+            CriterionOut(
+                id=ETHICS_CRITERION,
+                text=ETHICS_TEXT,
+                kind="check",
+                check=ETHICS_CHECK,
+                met=found[0],
+                detail=found[1],
+            )
+        )
     return results
+
+
+def _ethics_seat(db: Session, subject: Any) -> ethics.Seat | None:
+    """The ethics review seat at the subject's gate: the approval and go-ahead gates only."""
+    if ethics.GATE_OF.get(subject.kind) != subject.gate_id:
+        return None
+    try:
+        return ethics.seat(db, subject.kind, subject.row)
+    except PolicyError:
+        logger.exception("gates policy failed to load")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, subject.unavailable) from None
 
 
 def _ticks(gate: Gate, answers: list[PersonTick]) -> dict[str, PersonTick]:
@@ -510,7 +542,13 @@ def _common_out(
         "checks_met": all(c.met for c in criteria if c.kind == "check"),
         "policy_version": digest,
         "latest_decision": _latest(db, subject),
+        "ethics_review": _ethics_out(db, subject),
     }
+
+
+def _ethics_out(db: Session, subject: Any) -> Any:
+    seat = _ethics_seat(db, subject)
+    return seat_out(db, seat) if seat is not None and seat.applies else None
 
 
 def _refuse(
