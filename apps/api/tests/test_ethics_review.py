@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_gates import REASON, TICKS, _decide, _submitted
+from test_gates import _decide, _submitted
 from test_intake import add_readiness
 
 from app import ethics, orchestrator
@@ -296,7 +296,6 @@ def test_with_the_agent_on_and_no_reviewer_the_simulated_reviewer_takes_it(web, 
     rid = _submitted(web, pm, uses_ai=True)
     step = _ethics_step(db, rid, _policy())
     assert (step.mode, step.waits_on, step.simulated) == ("agent", ethics.AGENT, True)
-    # A real reviewer on staff takes the seat instead.
 
 
 def test_a_real_reviewer_takes_the_seat_instead_of_the_simulated_one(web, db, pm, sign_in):
@@ -349,6 +348,45 @@ def test_a_simulated_review_is_labelled_and_names_no_person(web, db, pm, sponsor
         None,
     )
     assert review["actor_name"] == "Simulated ethics reviewer"
+
+
+def test_the_simulated_label_reaches_the_inbox_board_and_decision_log(
+    web, db, pm, sponsor, sign_in, monkeypatch
+):
+    from app.config import get_settings
+
+    rid = _submitted(web, pm, uses_ai=True)
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION]})
+    settings = get_settings()
+    monkeypatch.setattr(settings, "agent_mode", "enforce")
+    monkeypatch.setattr(settings, "orchestrator_mode", "enforce")
+    client = FakeClient({"outcome": "no_objection", "objections": []})
+    with Session(engine) as session:
+        orchestrator.run_pass(session, settings, client)
+    assert client.calls == []  # the objections wait on the project manager, not the agent
+
+    # Inbox: the project manager's item to answer the simulated reviewer's objection.
+    items = web.get("/api/v1/inbox").json()["items"]
+    found = [e for e in items if e["step"] == ethics.STEP and e["subject_id"] == rid]
+    assert len(found) == 1
+    assert (found[0]["simulated"], found[0]["label"]) == (True, "Simulated ethics review")
+    assert "Simulated ethics review" in found[0]["reason"]
+
+    # Board: the request's card says what it waits on is the simulated review's objection.
+    columns = sponsor.get("/api/v1/board").json()["columns"]
+    cards = [c for column in columns for c in column["cards"]]
+    card = next(c for c in cards if c["kind"] == "request" and c["id"] == rid)
+    waiting = [w for w in card["waiting"] if w["step"] == ethics.STEP]
+    assert len(waiting) == 1
+    assert waiting[0]["simulated"] is True
+    assert "Simulated ethics review" in waiting[0]["text"]
+
+    # Decision log: the review's actor is the simulated reviewer, never a person.
+    auditor = _as(db, sign_in, "auditor")[0]
+    logged = auditor.get("/api/v1/decisions", params={"kind": "ethics_review"}).json()["items"]
+    assert [(d["actor"], d["actor_kind"]) for d in logged] == [
+        ("Simulated ethics review", "simulated")
+    ]
 
 
 def test_the_review_cap_holds_one_review_and_one_re_review(web, db, pm):
@@ -413,8 +451,7 @@ def test_sponsor_reviews_in_place_when_the_agent_cant_act(web, db, pm, sponsor):
     review = seat["reviews"][0]
     assert review["reviewer"] == "sponsor"
     assert review["label"] == ethics.SPONSOR_LABEL
-    body = {"version": 2, "outcome": "pass", "reason": REASON, "criteria": TICKS}
-    assert body  # the gate still needs the sponsor's own decision (R1)
+    # The seat is clear; the gate's own decision is still the sponsor's (R1).
     assert _decide(sponsor, rid).status_code == 200
 
 
