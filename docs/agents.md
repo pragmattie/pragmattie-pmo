@@ -415,8 +415,10 @@ one audit row per run (agent `ethics_reviewer_agent`). Everything it records is 
 "Simulated ethics review" on the gate page, in the inbox, on the board and in the decision log.
 
 **What it never does.** Answer or overrule an objection, tick or decide a gate, or review while an
-ethics reviewer is on staff. Objections go to the project manager; after the one re-review, any
-still open go to the sponsor, who may overrule one with a written reason.
+ethics reviewer is on staff. Each objection is its own inbox item for the project manager; after
+the one re-review, any still open go to the subject's sponsor (for a project, the one it names),
+who may overrule one with a written reason. A review counts only for the inputs it read: when the
+value case, readiness check, risks or plan change afterwards, a fresh review is due.
 
 **Model and caps.** `ETHICS_REVIEWER_AGENT_MODEL`, default `claude-sonnet-5-5`, one call per run
 with a strict JSON schema and no sampling parameters; `ETHICS_REVIEWER_AGENT_MAX_TOKENS` output

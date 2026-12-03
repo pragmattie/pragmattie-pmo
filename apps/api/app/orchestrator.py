@@ -57,8 +57,10 @@ agent steps the autonomy policy allows, and hands every other step to a person.
   while its gate's ethics review seat (`app.ethics`) isn't clear. A review or the one re-review
   goes to the ethics reviewer when one is on staff; otherwise the simulated ethics reviewer
   (`app.agents.ethics_reviewer_agent`) does it, once per review (the reason names the inputs'
-  hash), and with that agent unable to act the step goes to the sponsor, marked as such. Open
-  objections go to the project manager, and after the re-review to the sponsor.
+  hash), and with that agent unable to act the step goes to the sponsor, marked as such. Each
+  open objection is its own step for the project manager (keyed by the review and objection, so
+  its item opens once and closes when that objection is answered); objections still open after
+  the re-review go to the sponsor together.
 
 Run it with `python -m app.orchestrator once` (one pass) or `run` (a pass every
 `ORCHESTRATOR_INTERVAL_SECONDS` until Ctrl+C).
@@ -201,6 +203,8 @@ class NextStep:
     yet, or `AGENT_MODE` not `enforce`), so the inbox item can be cancelled when it can again.
     `gate` names the gate a `pass_gate` or `ethics_review` step is for. `simulated` marks an
     `ethics_review` step the simulated ethics reviewer takes, or whose objections it raised.
+    `part` names one of several steps of the same kind on the subject (an ethics objection the
+    project manager answers: `<review id>:<objection key>`), so each has its own key and item.
     """
 
     step: str
@@ -213,10 +217,12 @@ class NextStep:
     unavailable: bool = False
     gate: str | None = None
     simulated: bool = False
+    part: str | None = None
 
     @property
     def key(self) -> str:
-        return open_key(self.step, self.subject_type, str(self.subject_id))
+        key = open_key(self.step, self.subject_type, str(self.subject_id))
+        return f"{key}:{self.part}" if self.part else key
 
     @property
     def full_reason(self) -> str:
@@ -314,8 +320,8 @@ def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> li
     """The ethics review seat's step at the subject's gate (item 8.4), while it isn't clear: a
     review or the one re-review (the ethics reviewer when one is on staff; otherwise the
     simulated reviewer, or the sponsor when it can't act), an answer to each objection (the
-    project manager), or an overrule (the sponsor). None while the gates file is refused: the
-    gate routes answer 503 then, so nothing can pass."""
+    project manager, one step per open objection), or an overrule (the sponsor). None while the
+    gates file is refused: the gate routes answer 503 then, so nothing can pass."""
     try:
         found = ethics.seat(db, subject_type, row)
     except PolicyError:
@@ -336,13 +342,23 @@ def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> li
             return [replace(step, waits_on=SPONSOR, handoff=handoff)]
         return [replace(step, simulated=True)]
     label = ethics.SIMULATED_LABEL if found.simulated else ethics.PERSON_LABEL
-    count = len(found.open_objections())
+    objections = found.open_objections()
+    count = len(objections)
     if found.status == ethics.WAITING_ANSWERS:
-        reason = f"{label}: {count} objection(s) at the {where} waiting for an answer"
-        step = make(ETHICS_STEP, subject_type, row.id, reason, person=TO_PM, who=PROJECT_MANAGER)
-    else:
-        reason = f"{label}: {count} objection(s) at the {where} still open after the re-review"
-        step = make(ETHICS_STEP, subject_type, row.id, reason, person=TO_SPONSOR, who=SPONSOR)
+        # One item per open objection, keyed by it: it closes once that objection is answered.
+        review_id = found.latest.id
+        steps = []
+        for objection in objections:
+            point = objection["point"]
+            reason = f"{label}: objection at the {where} waiting for an answer: {point}"
+            step = make(
+                ETHICS_STEP, subject_type, row.id, reason, person=TO_PM, who=PROJECT_MANAGER
+            )
+            part = f"{review_id}:{objection['key']}"
+            steps.append(replace(step, gate=gate, simulated=found.simulated, part=part))
+        return steps
+    reason = f"{label}: {count} objection(s) at the {where} still open after the re-review"
+    step = make(ETHICS_STEP, subject_type, row.id, reason, person=TO_SPONSOR, who=SPONSOR)
     return [replace(step, gate=gate, simulated=found.simulated)]
 
 

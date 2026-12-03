@@ -129,6 +129,8 @@ class Entry:
     # An ethics review item (item 8.4) about the simulated ethics reviewer's review, and its label.
     simulated: bool = False
     label: str | None = None
+    # Which of several items of one step on the subject this is (one per ethics objection).
+    part: str | None = None
 
 
 # --- Scope: the subject, its project, and the person it names
@@ -464,8 +466,11 @@ def _plan_facts(db: Session, project: Project) -> list[Fact]:
     return [Fact("plan_gaps", "Missing from the plan", "; ".join(gaps) or "nothing", not gaps)]
 
 
-def _ethics_facts(db: Session, subject_type: str, subject_id: int) -> list[Fact]:
-    """The ethics review seat (item 8.4): where it stands, why, and each open objection."""
+def _ethics_facts(
+    db: Session, subject_type: str, subject_id: int, part: str | None = None
+) -> list[Fact]:
+    """The ethics review seat (item 8.4): where it stands, why, and each open objection (only
+    the item's own, for an item about one objection: `part` is `<review id>:<key>`)."""
     row = ethics.subject_row(db, subject_type, subject_id)
     if row is None:
         return []
@@ -480,15 +485,20 @@ def _ethics_facts(db: Session, subject_type: str, subject_id: int) -> list[Fact]
     if found.latest is not None:
         facts.append(Fact("ethics_reviewer", "Reviewed by", ethics.label(found.latest)))
     for objection in found.open_objections():
+        if part is not None and part != f"{found.latest.id}:{objection['key']}":
+            continue
         text = f"{objection['point']} Change: {objection['change']}"
         facts.append(Fact(f"objection_{objection['key']}", "Open objection", text, False))
     return facts
 
 
-def facts_for(db: Session, step: str, subject_type: str, subject_id: int) -> list[Fact]:
-    """The facts a person needs for `step` on the subject, read as it is now."""
+def facts_for(
+    db: Session, step: str, subject_type: str, subject_id: int, *, part: str | None = None
+) -> list[Fact]:
+    """The facts a person needs for `step` on the subject, read as it is now. `part` names one
+    of several items of the step (one ethics objection)."""
     if step == ETHICS_STEP:
-        return _ethics_facts(db, subject_type, subject_id)
+        return _ethics_facts(db, subject_type, subject_id, part)
     if subject_type == REQUEST:
         request = db.get(ProjectRequest, subject_id)
         if request is None:
@@ -831,20 +841,24 @@ def entries(
     scope_cache: dict[tuple[str, int, str], Scope | None] = {}
     route_cache: dict[tuple[int, str], Route | None] = {}
 
-    def live(step: str, subject_type: str, subject_id: int) -> orchestrator.NextStep | None:
-        key = (subject_type, subject_id)
+    def live(row: Any, subject_id: int) -> orchestrator.NextStep | None:
+        """The live step the row is for: by its open key (several steps of one kind on a subject,
+        such as one per ethics objection, each have their own), else by its step."""
+        key = (row.subject_type, subject_id)
         if key not in steps_cache:
             found = orchestrator.subject_steps(
-                db, policy, subject_type, subject_id, agent_mode=agent_mode, risk_rules=rules
+                db, policy, row.subject_type, subject_id, agent_mode=agent_mode, risk_rules=rules
             )
-            steps_cache[key] = {s.step: s for s in found}
-        return steps_cache[key].get(step)
+            steps_cache[key] = {s.step: s for s in found} | {s.key: s for s in found}
+        if row.open_key:
+            return steps_cache[key].get(row.open_key)
+        return steps_cache[key].get(row.step)
 
     found: list[Entry] = []
     names = _user_names(db, held_by)
     for row in [*items, *windows]:
         subject_id = int(row.subject_id)
-        step = live(row.step, row.subject_type, subject_id)
+        step = live(row, subject_id)
         if step is None:
             continue  # decided since the last pass: it leaves at once
         is_item = isinstance(row, InboxItem)
@@ -891,6 +905,7 @@ def entries(
                 gate_id=step.gate,
                 simulated=step.simulated,
                 label=ethics.SIMULATED_LABEL if step.simulated else None,
+                part=step.part,
                 subject_title=scope.title,
                 project_id=scope.project.id if scope.project is not None else None,
                 project_name=scope.project.name if scope.project is not None else None,
@@ -905,7 +920,9 @@ def with_case(db: Session, page: list[Entry]) -> list[Entry]:
     """Add the facts, the recommendation and the named person's name to each entry."""
     names = _user_names(db, {e.named_user_id for e in page if e.named_user_id is not None})
     for entry in page:
-        entry.facts = facts_for(db, entry.step, entry.subject_type, entry.subject_id)
+        entry.facts = facts_for(
+            db, entry.step, entry.subject_type, entry.subject_id, part=entry.part
+        )
         entry.recommendation = recommend(entry.step, entry.facts)
         if entry.named_user_id is not None:
             entry.named_user_name = names.get(entry.named_user_id)

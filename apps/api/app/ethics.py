@@ -18,9 +18,12 @@
   reason. Each review, answer and overrule is a new append-only `ethics_reviews` row and one
   audit row (agent `ethics_review` for a person, `ethics_reviewer_agent` for the simulated
   reviewer's runs). The gate's own decision stays the sponsor's (R1).
-- **Cost.** One review and at most one re-review per gate per version of its inputs (the SHA-256
-  of the value case, readiness check, risks and plan it reads), enforced here, never left to a
-  model.
+- **A review belongs to its inputs.** A review counts only for the version of its inputs it was
+  made on (the SHA-256 of the value case, readiness check, risks and plan it reads). When any of
+  them changes afterwards, the seat is missing again and a fresh review, with its own one
+  re-review, is due; the earlier reviews stay as history.
+- **Cost.** One review and at most one re-review per gate per version of its inputs, enforced
+  here, never left to a model.
 
 The seat is read fresh each time; nothing is cached. A gates file without the section is refused
 by the loader (`app.policy`), so the gate routes answer 503 until a person applies it.
@@ -108,7 +111,9 @@ class Seat:
     subject_id: int
     status: str
     triggers: list[str] = field(default_factory=list)
+    # The reviews of the inputs as they are now; `history` is every review at the gate.
     reviews: list[EthicsReview] = field(default_factory=list)
+    history: list[EthicsReview] = field(default_factory=list)
     answers: list[EthicsReview] = field(default_factory=list)
     overrules: list[EthicsReview] = field(default_factory=list)
     inputs_hash: str = ""
@@ -150,7 +155,13 @@ class Seat:
             return "not needed: this isn't high-impact AI work"
         label = SIMULATED_LABEL if self.simulated else PERSON_LABEL
         if self.status == MISSING:
-            return f"the {gate} needs an ethics review first ({'; '.join(self.triggers)})"
+            why = "; ".join(self.triggers) or "it was reviewed before"
+            if self.history:
+                return (
+                    f"the {gate} needs a fresh ethics review: the value case, readiness, risks or "
+                    f"plan changed since the last one ({why})"
+                )
+            return f"the {gate} needs an ethics review first ({why})"
         if self.status == WAITING_ANSWERS:
             n = len(self.open_objections())
             return f"{label}: {n} objection(s) waiting for the project manager's answer"
@@ -307,16 +318,18 @@ def seat(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule | Non
     gate_id = GATE_OF[subject_type]
     found = Seat(gate_id=gate_id, subject_type=subject_type, subject_id=row.id, status=NOT_NEEDED)
     rows = _rows(db, gate_id, subject_type, row.id)
-    found.reviews = [r for r in rows if r.kind == REVIEW]
+    found.history = [r for r in rows if r.kind == REVIEW]
     found.answers = [r for r in rows if r.kind == ANSWER]
     found.overrules = [r for r in rows if r.kind == OVERRULE]
     if rules is None or gate_id not in rules.gates:
         return found
     found.triggers = triggers(db, subject_type, row, rules)
     # Once reviewed, the seat stays until it is settled, even if a trigger has since gone.
-    if not found.triggers and not found.reviews:
+    if not found.triggers and not found.history:
         return found
     found.inputs_hash = inputs_hash(inputs(db, subject_type, row))
+    # A review counts only for the inputs it was made on: changed since, a fresh one is due.
+    found.reviews = [r for r in found.history if r.inputs_hash == found.inputs_hash]
     latest = found.latest
     if latest is None:
         found.status = MISSING

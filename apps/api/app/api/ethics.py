@@ -8,12 +8,14 @@ isn't clear (`app.api.gates`).
 - `POST .../ethics-review` (`gate:decide`): a person's review. An active ethics reviewer always
   may; the sponsor only in the reviewer's place, when there is no ethics reviewer and the
   simulated reviewer can't act (switched off, or the agents or orchestrator not enforcing), and
-  never on a request they raised. The simulated reviewer has no route: the orchestrator runs it.
+  then only the project's own sponsor (`sponsor_user_id`) for a project; a request names no
+  sponsor, so any sponsor may there, never on a request they raised. The simulated reviewer has no
+  route: the orchestrator runs it.
 - `POST .../ethics-review/objections/{key}/answer` (`project:write`): the project manager's answer
   to an objection of the first review (the project's own project manager, for a project).
 - `POST .../ethics-review/objections/{key}/overrule` (`gate:decide`): the sponsor overrules an
-  objection still open after the re-review, with a reason of at least 20 characters (the
-  project's own sponsor, for a project; never on a request they raised).
+  objection still open after the re-review, with a reason of at least 20 characters (only the
+  project's own sponsor, for a project; any sponsor for a request, never on one they raised).
 - `PUT /requests/{id}/high-impact` and `/projects/{id}/high-impact` (`project:read`, then a
   sponsor or project manager: the project's own, for a project): set the `high_impact` flag,
   while the subject is still before its gate.
@@ -38,7 +40,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.ethics import PROJECT, REQUEST, EthicsError, Seat
 from app.models import Project, ProjectRequest, User
-from app.models.ethics import SIMULATED
+from app.models.ethics import SIMULATED, SPONSOR
 from app.policy import PolicyError
 from app.roles import Role
 from app.schemas.ethics import (
@@ -66,7 +68,8 @@ NOT_A_REVIEWER = (
     "there is no ethics reviewer and the simulated reviewer can't act"
 )
 NOT_THE_PM = "only the project manager answers an objection"
-NOT_THE_SPONSOR = "only the sponsor overrules an objection"
+NOT_THE_SPONSOR = "only this project's sponsor overrules an objection"
+NOT_THIS_SPONSOR = "only this project's sponsor records the ethics review in the reviewer's place"
 OWN_REQUEST = "you cannot review or overrule on a request you raised"
 NOT_FLAGGER = "only the sponsor or project manager sets the high-impact flag"
 FLAG_CLOSED = "the high-impact flag is set only before the gate is decided"
@@ -111,10 +114,10 @@ def next_reviewer(db: Session, seat: Seat) -> str | None:
 
 def seat_out(db: Session, seat: Seat) -> EthicsSeatOut:
     names = _names(
-        db, User, {r.actor_user_id for r in seat.reviews if r.actor_user_id}, User.display_name
+        db, User, {r.actor_user_id for r in seat.history if r.actor_user_id}, User.display_name
     )
     reviews = []
-    for review in seat.reviews:
+    for review in seat.history:
         answers = {a.objection_key: a for a in seat.answers if a.review_id == review.id}
         overrules = {o.objection_key: o for o in seat.overrules if o.review_id == review.id}
         objections = []
@@ -188,6 +191,15 @@ def _refuse(
     return HTTPException(code, message)
 
 
+def _is_subject_sponsor(subject_type: str, row: Any, user: User) -> bool:
+    """Whether the user is this subject's sponsor: for a project, the user it names as its
+    sponsor (a project naming none has no sponsor who may); a request names no sponsor, so any
+    user with the sponsor role (who didn't raise it: checked by the caller)."""
+    if user.role != Role.SPONSOR:
+        return False
+    return subject_type != PROJECT or row.sponsor_user_id == user.id
+
+
 def _locked_seat(db: Session, subject_type: str, subject_id: int) -> tuple[Any, Seat]:
     rules = _rules()
     db.rollback()  # end the guard's read so the lock sees the latest rows (MySQL)
@@ -216,6 +228,8 @@ def _review(
     kind = ethics.reviewer_kind(db, user, simulated_can_act(db))
     if kind is None:
         raise _refuse(db, seat, user, "review", "not_a_reviewer", 403, NOT_A_REVIEWER)
+    if kind == SPONSOR and not _is_subject_sponsor(subject_type, row, user):
+        raise _refuse(db, seat, user, "review", "not_the_sponsor", 403, NOT_THIS_SPONSOR)
     request = ethics.request_of(db, subject_type, row)
     if kind != "person" and request is not None and request.requested_by == user.id:
         raise _refuse(db, seat, user, "review", "own_submission", 403, OWN_REQUEST)
@@ -255,10 +269,7 @@ def _overrule(
     subject_type: str, subject_id: int, key: str, body: OverruleIn, user: User, db: Session
 ) -> EthicsSeatOut:
     row, seat = _locked_seat(db, subject_type, subject_id)
-    is_sponsor = user.role == Role.SPONSOR
-    if subject_type == PROJECT and row.sponsor_user_id is not None:
-        is_sponsor = is_sponsor and row.sponsor_user_id == user.id
-    if not is_sponsor:
+    if not _is_subject_sponsor(subject_type, row, user):
         raise _refuse(db, seat, user, "overrule", "not_the_sponsor", 403, NOT_THE_SPONSOR)
     request = ethics.request_of(db, subject_type, row)
     if request is not None and request.requested_by == user.id:
