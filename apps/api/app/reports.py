@@ -341,11 +341,7 @@ def build_figures(
             [_src(SPEND, spend.id, "as_of")] if spend else [],
         )
     )
-    spent_pct = (
-        (Decimal(spend.amount) * 100 / current.total).quantize(CENT, rounding=ROUND_HALF_UP)
-        if spend and current.total
-        else None
-    )
+    spent_pct = delivery.spent_pct(spend.amount if spend else None, current.total)
     add(
         _figure(
             "spent_pct",
