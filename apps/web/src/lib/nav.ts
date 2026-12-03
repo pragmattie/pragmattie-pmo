@@ -7,7 +7,13 @@ export interface NavItem {
   name: string
   path: string
   title: string
-  action: string
+  // The action the page needs, or a list of actions any one of which will do.
+  action: string | string[]
+}
+
+// Whether a user who holds the actions `can` says yes to may open a page needing `action`.
+export function mayOpen(action: string | string[], can: (action: string) => boolean): boolean {
+  return (Array.isArray(action) ? action : [action]).some(can)
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -23,6 +29,9 @@ export const NAV_ITEMS: NavItem[] = [
   // Every decision about a request or project, by whom, when and with what outcome (item 8.2).
   // The API limits a sponsor or project manager to their own projects.
   { name: 'decisions', path: '/decisions', title: 'Decisions', action: 'project:read' },
+  // What agents run here, what each may do alone, who owns it, what it has done, and (for an
+  // admin) its off switch (item 8.3).
+  { name: 'agents', path: '/agents', title: 'Agents', action: ['audit:read', 'project:write'] },
   // The audit log, read-only.
   { name: 'audit', path: '/audit', title: 'Audit', action: 'audit:read' },
   { name: 'standards', path: '/standards', title: 'Standards', action: 'standards:read' },

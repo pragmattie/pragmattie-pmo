@@ -3,9 +3,10 @@ import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 
 import { setUnauthorizedHandler } from '../lib/api'
 import { trackBack } from '../lib/back'
-import { NAV_ITEMS } from '../lib/nav'
+import { mayOpen, NAV_ITEMS } from '../lib/nav'
 import { safeRedirect } from '../lib/redirect'
 import { useAuthStore } from '../stores/auth'
+import AgentsView from '../views/AgentsView.vue'
 import AuditView from '../views/AuditView.vue'
 import BoardView from '../views/BoardView.vue'
 import ClosureReportView from '../views/ClosureReportView.vue'
@@ -32,6 +33,7 @@ const VIEWS: Record<string, Component> = {
   intake: IntakeView,
   risks: RisksView,
   decisions: DecisionsView,
+  agents: AgentsView,
   audit: AuditView,
 }
 
@@ -112,7 +114,8 @@ export function makeRouter(memory = false) {
     }
     if (!auth.isAuthenticated) return { name: 'login', query: { redirect: to.fullPath } }
     // A page the role cannot use is hidden from the menu; typing its address leads home.
-    if (typeof to.meta.action === 'string' && !auth.can(to.meta.action)) return { name: 'home' }
+    const action = to.meta.action as string | string[] | undefined
+    if (action !== undefined && !mayOpen(action, auth.can)) return { name: 'home' }
     return true
   })
 
