@@ -73,11 +73,11 @@ describe('menu', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it.each([
-    ['admin', ['home', 'inbox', 'board', 'projects', 'intake', 'risks', 'audit']],
-    ['sponsor', ['home', 'inbox', 'board', 'projects', 'intake', 'risks']],
-    ['project_manager', ['home', 'inbox', 'board', 'projects', 'intake', 'risks']],
-    ['ethics_reviewer', ['home', 'inbox', 'board', 'projects', 'intake', 'risks', 'audit']],
-    ['auditor', ['home', 'inbox', 'board', 'projects', 'intake', 'risks', 'audit']],
+    ['admin', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'audit']],
+    ['sponsor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks']],
+    ['project_manager', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks']],
+    ['ethics_reviewer', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'audit']],
+    ['auditor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'audit']],
   ])('shows %s the pages that role may use', async (role, expected) => {
     vi.stubGlobal('fetch', signedInAs(role))
     const { wrapper } = await mountAt('/')

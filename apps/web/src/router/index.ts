@@ -14,6 +14,7 @@ import HomeView from '../views/HomeView.vue'
 import InboxView from '../views/InboxView.vue'
 import IntakeView from '../views/IntakeView.vue'
 import LoginView from '../views/LoginView.vue'
+import PortfolioView from '../views/PortfolioView.vue'
 import ProjectView from '../views/ProjectView.vue'
 import ProposalPrintView from '../views/ProposalPrintView.vue'
 import RequestView from '../views/RequestView.vue'
@@ -25,6 +26,7 @@ import StatusReportsView from '../views/StatusReportsView.vue'
 const VIEWS: Record<string, Component> = {
   inbox: InboxView,
   board: BoardView,
+  portfolio: PortfolioView,
   projects: ProjectView,
   intake: IntakeView,
   risks: RisksView,

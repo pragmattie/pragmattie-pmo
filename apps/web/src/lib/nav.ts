@@ -15,6 +15,8 @@ export const NAV_ITEMS: NavItem[] = [
   { name: 'inbox', path: '/inbox', title: 'Inbox', action: 'project:read' },
   // Every request and project as a card by stage, with what each is waiting on.
   { name: 'board', path: '/board', title: 'Board', action: 'project:read' },
+  // Every project's health, budget, schedule, risk and next gate on one page (item 8.1).
+  { name: 'portfolio', path: '/portfolio', title: 'Portfolio', action: 'project:read' },
   { name: 'projects', path: '/projects', title: 'Projects', action: 'project:read' },
   { name: 'intake', path: '/intake', title: 'Intake', action: 'project:read' },
   { name: 'risks', path: '/risks', title: 'Risks', action: 'project:read' },
