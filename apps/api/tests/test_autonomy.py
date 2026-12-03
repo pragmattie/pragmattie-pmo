@@ -122,9 +122,9 @@ def test_the_proposed_file_is_todays_file_plus_purposes_and_owners():
     assert draft["steps"] == today["steps"]
     assert set(draft["agents"]) == set(AGENTS)
     for name, entry in draft["agents"].items():
-        assert {k: v for k, v in entry.items() if k not in ("purpose", "owner")} == today[
-            "agents"
-        ][name]
+        assert {k: v for k, v in entry.items() if k not in ("purpose", "owner")} == today["agents"][
+            name
+        ]
     rules = load_autonomy(proposed.parent)
     assert set(rules.purposes) == set(rules.owners) == set(AGENTS)
 

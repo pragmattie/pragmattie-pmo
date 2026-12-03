@@ -7,6 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from app import __version__
 from app.api import (
+    agents,
     audit,
     auth,
     autonomy,
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth.require_csrf)])
     api.include_router(health.router)
     api.include_router(auth.router)
+    api.include_router(agents.router)
     api.include_router(audit.router)
     api.include_router(autonomy.router)
     api.include_router(board.router)

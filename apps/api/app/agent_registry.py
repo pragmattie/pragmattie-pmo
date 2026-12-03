@@ -21,7 +21,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import MappingProxyType
-from typing import Any
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -260,15 +259,3 @@ def switch(
         action_taken={"action": "switch_on" if on else "switch_off", "reason": reason},
     )
     return row
-
-
-def describe(row: AgentSwitch | None, names: dict[int, str]) -> dict[str, Any] | None:
-    """The switch as shown: on or off, why, who and when; None when nobody has switched it."""
-    if row is None:
-        return None
-    return {
-        "on": row.switched_on,
-        "reason": row.reason,
-        "changed_by": names.get(row.changed_by),
-        "changed_at": row.changed_at,
-    }

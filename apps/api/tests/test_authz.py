@@ -97,6 +97,7 @@ def test_permissions_table_is_exactly_the_agreed_one():
             a.PROJECT_READ,
             a.STANDARDS_READ,
             a.ORCHESTRATOR_RUN,
+            a.AGENT_SWITCH,
         },
         Role.SPONSOR: {
             a.PROJECT_READ,
@@ -138,6 +139,7 @@ def test_roles_and_actions_are_the_spec_values():
         "proposal:approve",
         "standards:read",
         "orchestrator:run",
+        "agent:switch",
     }
 
 
@@ -1167,6 +1169,12 @@ SAMPLES = {
         gate=True,
     ),
     ("POST", HOLD): _hold_sample,
+    # Item 8.3: the agent registry; an admin switches an agent off with a reason.
+    ("GET", "/api/v1/agents/{name}"): lambda _target: {"url": "/api/v1/agents/risk_agent"},
+    ("POST", "/api/v1/agents/{name}/switch"): lambda _target: {
+        "url": "/api/v1/agents/risk_agent/switch",
+        "json": {"on": False, "reason": "Paused while the prompt is reviewed"},
+    },
     # ORCHESTRATOR_MODE is off in tests, so an allowed caller gets an empty pass, never a call.
     ("POST", "/api/v1/orchestrator/run"): lambda _target: {"url": "/api/v1/orchestrator/run"},
     ("PATCH", "/api/v1/users/{user_id}/role"): lambda target: {
@@ -1453,6 +1461,11 @@ def test_matrix_covers_the_existing_routes():
     assert by_method[("GET", ACCEPTANCE_GATE)] == Action.PROJECT_READ
     assert by_method[("POST", ACCEPTANCE_GATE)] == Action.GATE_DECIDE
     assert by_method[("POST", "/api/v1/orchestrator/run")] == Action.ORCHESTRATOR_RUN
+    # Item 8.3: the Agents page reads for `audit:read` or `project:write`; only admin switches.
+    readers = frozenset({Action.AUDIT_READ, Action.PROJECT_WRITE})
+    assert by_method[("GET", "/api/v1/agents")] == readers
+    assert by_method[("GET", "/api/v1/agents/{name}")] == readers
+    assert by_method[("POST", "/api/v1/agents/{name}/switch")] == Action.AGENT_SWITCH
     # Every role reads its own inbox; an admin's or auditor's is always empty.
     assert by_method[("GET", "/api/v1/inbox")] == Action.PROJECT_READ
     assert by_method[("GET", "/api/v1/inbox/count")] == Action.PROJECT_READ
