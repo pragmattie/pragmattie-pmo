@@ -237,7 +237,7 @@ features:
   - id: P8-decision-log
     title: One decision log
     rules: [R1, R5, R12]
-    notes: Read-only; one reader maps the audit and feature tables to one shape, each decision once, naming the person, agent, simulated client or v1. Owners see their projects; unmapped kinds fail a test.
+    notes: Read-only; one reader maps audit and feature tables to one shape, each decision once, naming person, agent, simulated client or v1. Owners see theirs; unmapped kinds fail a test.
   - id: P8-agent-registry
     title: Agent registry
     rules: [R2, R4, R5]
