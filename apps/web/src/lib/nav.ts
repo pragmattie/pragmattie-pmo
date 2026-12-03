@@ -20,6 +20,9 @@ export const NAV_ITEMS: NavItem[] = [
   { name: 'projects', path: '/projects', title: 'Projects', action: 'project:read' },
   { name: 'intake', path: '/intake', title: 'Intake', action: 'project:read' },
   { name: 'risks', path: '/risks', title: 'Risks', action: 'project:read' },
+  // Every decision about a request or project, by whom, when and with what outcome (item 8.2).
+  // The API limits a sponsor or project manager to their own projects.
+  { name: 'decisions', path: '/decisions', title: 'Decisions', action: 'project:read' },
   // The audit log, read-only.
   { name: 'audit', path: '/audit', title: 'Audit', action: 'audit:read' },
   { name: 'standards', path: '/standards', title: 'Standards', action: 'standards:read' },

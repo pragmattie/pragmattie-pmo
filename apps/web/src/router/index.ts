@@ -9,6 +9,7 @@ import { useAuthStore } from '../stores/auth'
 import AuditView from '../views/AuditView.vue'
 import BoardView from '../views/BoardView.vue'
 import ClosureReportView from '../views/ClosureReportView.vue'
+import DecisionsView from '../views/DecisionsView.vue'
 import ExecutiveReportView from '../views/ExecutiveReportView.vue'
 import HomeView from '../views/HomeView.vue'
 import InboxView from '../views/InboxView.vue'
@@ -30,6 +31,7 @@ const VIEWS: Record<string, Component> = {
   projects: ProjectView,
   intake: IntakeView,
   risks: RisksView,
+  decisions: DecisionsView,
   audit: AuditView,
 }
 
