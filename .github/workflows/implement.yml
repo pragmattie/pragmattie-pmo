@@ -367,11 +367,19 @@ jobs:
           if [ -z "$(git log "origin/${{ github.event.repository.default_branch }}..HEAD" --oneline)" ] && [ "$ACTION" = "build" ]; then
             echo "pushed=false" >> "$GITHUB_OUTPUT"; echo "The agent made no commits."; exit 0
           fi
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
-          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          # An unfinished draft that a revision finished is marked ready BEFORE the push. The
+          # reviewer skips drafts, and the push is what starts it: pushing first let the review
+          # see a draft and skip, and the ready event a moment later started no second one (PR
+          # #102). If both events start a review, the reviewer's concurrency group keeps one.
+          was_draft=false
           if [ "$ACTION" = "revise" ] && [ "$OUTCOME" = "success" ] \
             && [ "$(gh pr view "$PR" -R "$REPO" --json isDraft --jq .isDraft)" = "true" ]; then
             gh pr ready "$PR" -R "$REPO"  # an unfinished draft is now finished
+            was_draft=true
+          fi
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          if [ "$was_draft" = "true" ]; then
             gh pr merge "$PR" -R "$REPO" --auto --merge \
               || echo "Auto-merge not enabled (is 'Allow auto-merge' on in the repository?)"
           fi
