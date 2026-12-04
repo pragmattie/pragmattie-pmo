@@ -6,8 +6,9 @@ There is deliberately no update or delete here: a correction is a new row record
 
 from typing import Any
 
-from sqlalchemy import Select, and_, func, not_, select
+from sqlalchemy import Select, and_, func, not_, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import AuditDecision, User
 from app.schemas.common import paginate
@@ -21,6 +22,28 @@ SIGN_IN_SUBJECT = "login"
 
 # Newest first; the primary key breaks ties so pages are stable.
 ORDER_BY = (AuditDecision.created_at.desc(), AuditDecision.id.desc())
+
+# The demo data's past runs and decisions (item 8.6, `app.seed`) are audit rows too. Every reset
+# writes a fresh set, each row naming in `action_taken` the seed run that wrote it; older sets
+# stay here untouched. The Agents page and the decision log show the latest run's only.
+SEED_RUN = "seed_run"
+
+
+def _seed_run() -> ColumnElement[str | None]:
+    return AuditDecision.action_taken[SEED_RUN].as_string()
+
+
+def current_seed_run(db: Session) -> str | None:
+    """The seed run whose history rows are current: the one that wrote the newest of them."""
+    found = _seed_run()
+    stmt = select(found).where(found.is_not(None)).order_by(AuditDecision.id.desc()).limit(1)
+    return db.scalar(stmt)
+
+
+def current_history(db: Session) -> ColumnElement[bool]:
+    """A filter keeping every real row and only the current seed run's history rows."""
+    found, run = _seed_run(), current_seed_run(db)
+    return found.is_(None) if run is None else or_(found.is_(None), found == run)
 
 
 def record_decision(db: Session, **fields: Any) -> AuditDecision:

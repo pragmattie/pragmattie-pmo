@@ -22,7 +22,8 @@ imported from the earlier product (item 8.5, `app.imports.pragmattie_sync`). An 
 is a `v1_governance` audit row that keeps v1's time, actor and tier; it names its project by the
 project's `import_key`, so it follows the project when a re-import replaces it. The demo data's
 past decisions (item 8.6, `app.seed.history`) name their project by its `seed_key` the same way,
-so they follow it through a reset. Only decisions recorded as done (`ok`) count: a refused
+so they follow it through a reset; only the latest seed run's history rows are read
+(`app.audit.current_history`). Only decisions recorded as done (`ok`) count: a refused
 attempt changed nothing.
 """
 
@@ -34,6 +35,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit import current_history
 from app.board import GATE_NAMES_BY_ID
 from app.migrations_filter import table_name
 from app.models import (
@@ -527,7 +529,9 @@ def _note_recorded(row: AuditDecision, recorded: _Recorded) -> None:
 
 
 def _audit(db: Session, recorded: _Recorded) -> list[Decision]:
-    stmt = select(AuditDecision).where(AuditDecision.agent.in_(list(AUDIT_RULES)))
+    stmt = select(AuditDecision).where(
+        AuditDecision.agent.in_(list(AUDIT_RULES)), current_history(db)
+    )
     found = []
     for row in db.scalars(stmt):
         if row.status == "ok":

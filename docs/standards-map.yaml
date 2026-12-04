@@ -253,7 +253,7 @@ features:
   - id: P8-demo-data
     title: Demo data for portfolio and oversight
     rules: [R5, R12]
-    notes: Seeded runs, holds and decisions agree with their records and are labelled the seed's; one request waits on the simulated ethics review; reset is repeatable.
+    notes: Seeded runs, holds and decisions agree with their records and are labelled the seed's; each reset appends a fresh set and views show the latest; one request waits on the simulated ethics review.
   # --- P9 Demo
   - id: P9-standards-lens
     title: Standards lens

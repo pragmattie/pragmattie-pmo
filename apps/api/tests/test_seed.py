@@ -66,6 +66,14 @@ def _risk_audit(db: Session) -> list[AuditDecision]:
     return [row for row in rows if (row.action_taken or {}).get("label") != HISTORY_LABEL]
 
 
+def _audit_rows(db: Session) -> list[tuple]:
+    """Every audit row, every column, in id order."""
+    db.expire_all()
+    columns = AuditDecision.__table__.columns.keys()
+    rows = db.scalars(select(AuditDecision).order_by(AuditDecision.id))
+    return [tuple(getattr(row, col) for col in columns) for row in rows]
+
+
 def _count(db: Session, model) -> int:
     return db.scalar(select(func.count()).select_from(model))
 
@@ -684,13 +692,15 @@ def test_reset_clears_orchestrator_actions_and_inbox_items_and_keeps_every_audit
     seed(db)
     db.commit()
     _drift(db)
-    before = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
+    before = _audit_rows(db)
     result = seed(db, reset=True)
     db.commit()
     assert (result.cleared.orchestrator_actions, result.cleared.inbox_items) == (1, 1)
     assert _count(db, OrchestratorAction) == 0 and _count(db, InboxItem) == 0
-    after = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
-    assert after[: len(before)] == before  # nothing deleted or reordered
+    after = _audit_rows(db)
+    # Every earlier row is still there, unchanged in every column; the reset only appended.
+    assert len(after) > len(before)
+    assert after[: len(before)] == before
     row = db.scalar(
         select(AuditDecision)
         .where(AuditDecision.subject_type == "demo_portfolio")
@@ -1233,15 +1243,24 @@ def _seeded_history(db: Session) -> list[AuditDecision]:
     return [row for row in rows if (row.action_taken or {}).get("label") == HISTORY_LABEL]
 
 
+def _current_history(db: Session) -> list[AuditDecision]:
+    """The seeded history rows of the latest seed run, the set the views show."""
+    from app.audit import SEED_RUN, current_seed_run
+
+    run = current_seed_run(db)
+    return [row for row in _seeded_history(db) if row.action_taken[SEED_RUN] == run]
+
+
 def _oversight(db: Session) -> dict:
     """What 8.6 adds, without ids or read-now times, so two resets can be compared."""
-    from app import decisions
+    from app import agent_registry, autonomy, decisions
     from app.models import ChangeRequest, EthicsReview, GateDecision, ProjectRequest, User
 
     db.expire_all()
     requests = {r.id: r.seed_key for r in db.scalars(select(ProjectRequest))}
     projects = {p.id: p.seed_key for p in db.scalars(select(Project))}
     owners = {"request": requests, "project": projects}
+    risks = {str(r.id): r.seed_key for r in db.scalars(select(Risk))}
     return {
         "risks": sorted(
             (r.seed_key, r.status, r.source, r.band, r.review_date)
@@ -1259,11 +1278,23 @@ def _oversight(db: Session) -> dict:
             (e.kind, owners[e.subject_type][e.subject_id], e.pass_number, e.outcome, e.answer)
             for e in db.scalars(select(EthicsReview))
         ),
+        # The current set, its risks by seed key (each reset gives them new ids).
         "history": [
-            (r.agent, r.subject_type, r.subject_id, r.attempt, r.status, r.created_at)
-            for r in _seeded_history(db)
+            (
+                r.agent,
+                r.subject_type,
+                risks[r.subject_id] if r.subject_type == "risk" else r.subject_id,
+                r.status,
+                r.created_at,
+            )
+            for r in _current_history(db)
         ],
+        "runs": {
+            name: [(r.status, r.action, r.when) for r in agent_registry.recent_runs(db, name)]
+            for name in autonomy.AGENTS
+        },
         "kinds": sorted({d.kind for d in decisions.read(db)}),
+        "decisions": len(decisions.read(db)),
         "active": sorted((u.role, u.is_active) for u in db.scalars(select(User))),
     }
 
@@ -1278,7 +1309,16 @@ def _portfolio_rows(db: Session):
     return portfolio.rows(db, rules, agent_mode="enforce", risk_rules=risk_policy())
 
 
+def _seed_runs(db: Session) -> list[AuditDecision]:
+    stmt = select(AuditDecision).where(
+        AuditDecision.agent == "seed", AuditDecision.subject_type == "demo_portfolio"
+    )
+    return list(db.scalars(stmt.order_by(AuditDecision.id)))
+
+
 def test_seed_reset_twice_gives_the_same_oversight_data(db):
+    from app.audit import SEED_RUN
+
     seed(db, reset=True)
     db.commit()
     first = _oversight(db)
@@ -1286,55 +1326,91 @@ def test_seed_reset_twice_gives_the_same_oversight_data(db):
     seed(db, reset=True)
     db.commit()
     assert _oversight(db) == first
-    # The history is written once: the second reset finds every row and adds none.
+    # Each reset appends a fresh set, tagged with its own run; the views read only the latest.
+    assert len(_seeded_history(db)) == 2 * rows
+    runs = _seed_runs(db)
+    assert runs[-1].action_taken["history_rows"] == {"written": rows, "total": rows}
+    current = _current_history(db)
+    assert len(current) == rows
+    assert {row.action_taken[SEED_RUN] for row in current} == {runs[-1].subject_id}
+
+
+def test_a_plain_seed_over_an_unchanged_portfolio_keeps_the_current_history(db):
+    from app.audit import current_seed_run
+
+    seed(db, reset=True)
+    db.commit()
+    rows, run = len(_seeded_history(db)), current_seed_run(db)
+    seed(db)
+    db.commit()
     assert len(_seeded_history(db)) == rows
-    run = db.scalar(
-        select(AuditDecision)
-        .where(AuditDecision.agent == "seed", AuditDecision.subject_type == "demo_portfolio")
-        .order_by(AuditDecision.id.desc())
-    )
-    assert run.action_taken["history_rows"] == {"written": 0, "total": rows}
+    assert current_seed_run(db) == run
+    assert _seed_runs(db)[-1].action_taken["history_rows"]["written"] == 0
 
 
-def test_a_reset_in_a_later_week_keeps_the_history_as_first_seeded(db, monkeypatch):
+def test_a_reset_in_a_later_week_appends_a_fresh_history_that_matches_the_moved_records(
+    db, monkeypatch
+):
     from datetime import date, timedelta
 
-    from app import delivery
+    from app import agent_registry, autonomy, decisions, delivery
+    from app.audit import SEED_RUN, current_seed_run
     from app.models import StatusReport
     from app.seed import DELIVERY_PROJECT, RISKS
 
-    def route_history() -> dict:
-        db.expire_all()
+    def reports() -> list[StatusReport]:
         project = _project(db, DELIVERY_PROJECT)
-        report = db.scalars(
-            select(StatusReport)
-            .where(StatusReport.project_id == project.id)
-            .order_by(StatusReport.period_start)
-        ).first()
-        rows = {(r.agent, r.subject_type, r.subject_id, r.attempt): r for r in _seeded_history(db)}
-        return {"report": report, "rows": rows}
+        stmt = select(StatusReport).where(StatusReport.project_id == project.id)
+        return list(db.scalars(stmt.order_by(StatusReport.period_start)))
 
     monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 4))
     seed(db, reset=True)
     db.commit()
-    before = route_history()
-    first_report = before["report"].period_start
-    run_key = ("risk_agent", "project", DELIVERY_PROJECT, 1)
-    first_run = before["rows"][run_key]
-    first = {key: (r.id, r.created_at, r.action_taken) for key, r in before["rows"].items()}
-    # The run names the risk it saved by its id, as the risk agent writes it.
-    risk = db.scalar(select(Risk).where(Risk.seed_key == RISKS[-1]["seed_key"]))
-    assert first_run.action_taken["saved_risk_ids"] == [risk.id]
-    assert "saved_risks" not in first_run.action_taken
+    first_report = reports()[0].period_start
+    first_run = current_seed_run(db)
+    before = _audit_rows(db)
 
     monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 18))
     seed(db, reset=True)
     db.commit()
-    after = route_history()
-    # The project moved on two weeks; its seeded history is audit, so it keeps its first dates.
-    assert after["report"].period_start == first_report + timedelta(days=14)
-    kept = {key: (r.id, r.created_at, r.action_taken) for key, r in after["rows"].items()}
-    assert kept == first
+    # The audit only grew: every earlier row is there, unchanged in every column.
+    after = _audit_rows(db)
+    assert len(after) > len(before) and after[: len(before)] == before
+    run = current_seed_run(db)
+    assert run != first_run and run == _seed_runs(db)[-1].subject_id
+
+    # The registry and the decision log show exactly one set of seeded history: the latest.
+    seeded = {row.id: row.action_taken[SEED_RUN] for row in _seeded_history(db)}
+    shown = {
+        seeded[r.id]
+        for name in autonomy.AGENTS
+        for r in agent_registry.recent_runs(db, name)
+        if r.id in seeded
+    }
+    refs = (d.source_ref.partition(":") for d in decisions.read(db))
+    logged = {seeded[int(i)] for kind, _, i in refs if kind == "audit" and int(i) in seeded}
+    assert shown == {run} and logged == {run}
+    current = _current_history(db)
+    assert len(current) * 2 == len(seeded)
+
+    # The risk rows name risks that exist now, by id, as the risk routes write them.
+    risks = {r.id: r.seed_key for r in db.scalars(select(Risk))}
+    agent_run = next(
+        r for r in current if r.agent == "risk_agent" and r.subject_id == DELIVERY_PROJECT
+    )
+    assert [risks[i] for i in agent_run.action_taken["saved_risk_ids"]] == [RISKS[-1]["seed_key"]]
+    assert "saved_risks" not in agent_run.action_taken
+    on_risks = [r for r in current if r.subject_type == "risk"]
+    assert on_risks and all(int(r.subject_id) in risks for r in on_risks)
+
+    # The project moved on two weeks, and the report drafts moved with its report periods.
+    periods = reports()
+    assert periods[0].period_start == first_report + timedelta(days=14)
+    drafts = [r for r in current if r.agent == "status_report_agent"]
+    assert drafts
+    for row in drafts:
+        report = periods[int(row.subject_id.rsplit(":report-", 1)[1]) - 1]
+        assert report.period_start <= row.created_at.date() <= report.period_end, row.subject_id
 
 
 def test_the_portfolio_needs_attention_for_some_projects_but_not_all(db):
