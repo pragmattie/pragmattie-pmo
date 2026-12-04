@@ -128,9 +128,8 @@ def test_each_seeded_projects_row_matches_its_own_pages(db, web, sign_in):
     # The seeded projects in delivery and after it were measured against a baseline.
     assert any(row["baseline_total"] for row in rows["items"] if row["stage"] == "delivery")
     assert all(row["baseline_total"] is None for row in rows["items"] if row["stage"] == "planning")
-    sync = next(row for row in rows["items"] if row["name"] == "PragMattie Sync")
-    assert sync["imported"] is True
-    assert sum(row["imported"] for row in rows["items"]) == 1
+    # PragMattie Sync is imported, not seeded (item 8.5): no seeded row is marked imported.
+    assert not any(row["imported"] for row in rows["items"])
 
 
 def test_budget_schedule_and_risk_come_from_the_delivery_page_and_risk_register(

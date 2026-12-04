@@ -73,13 +73,13 @@ def _own_project(client_id: int) -> Project:
     )
 
 
-def test_seed_creates_three_clients_and_an_internal_project(db):
+def test_seed_creates_three_clients_and_no_internal_project(db):
     seed(db)
     db.commit()
     assert _count(db, Client) == 3
     assert _count(db, Project) == len(PROJECTS)
-    sync = db.scalar(select(Project).where(Project.name == "PragMattie Sync"))
-    assert sync is not None and sync.client_id is None
+    # PragMattie Sync is imported from its own record (item 8.5), not seeded.
+    assert db.scalar(select(Project).where(Project.client_id.is_(None))) is None
     client_projects = db.scalars(select(Project).where(Project.client_id.is_not(None))).all()
     assert len({p.client_id for p in client_projects}) == 3
 
@@ -128,7 +128,7 @@ def test_seed_is_deterministic_and_idempotent(db):
     db.commit()
     first = _snapshot(db)
     # Drift a seeded row; seeding again restores it and adds nothing.
-    db.scalar(select(Project).where(Project.name == "PragMattie Sync")).status = "off_track"
+    db.scalar(select(Project).where(Project.name == "Patient Intake Redesign")).status = "off_track"
     db.commit()
     seed(db)
     db.commit()
@@ -142,7 +142,7 @@ def test_every_project_with_seeded_risks_has_ai_and_ordinary_ones(db):
     seed(db)
     db.commit()
     keys = {values["project"] for values in RISKS}
-    assert len(keys) == 4
+    assert len(keys) == 3
     for project in db.scalars(select(Project).where(Project.seed_key.in_(keys))):
         risks = db.scalars(select(Risk).where(Risk.project_id == project.id)).all()
         assert len(risks) >= 2, project.name
@@ -204,7 +204,7 @@ ALL_CLEARED = (len(CLIENTS), len(PROJECTS), len(REQUESTS))
 
 def test_seeding_leaves_a_persons_risk_alone(db):
     seed(db)
-    project = db.scalar(select(Project).where(Project.seed_key == "project-pragmattie-sync"))
+    project = db.scalar(select(Project).where(Project.seed_key == "project-brackenfold-intake"))
     own = Risk(
         project_id=project.id,
         kind="threat",
@@ -294,12 +294,21 @@ def test_every_seeded_project_has_exactly_one_plan(db):
 
 
 def test_a_seeded_projects_plan_is_prefilled_from_its_brief(db):
-    from app.models import ProjectBrief, ProjectPlan
+    from app.models import (
+        PlanDeliverable,
+        PlanEstimateLine,
+        PlanMilestone,
+        ProjectBrief,
+        ProjectPlan,
+    )
 
     seed(db)
     db.flush()
-    # A seeded project with an empty plan loses its plan, and a person rewrites its brief.
-    project = db.scalar(select(Project).where(Project.seed_key == "project-pragmattie-sync"))
+    # A seeded project loses its plan, and a person rewrites its brief.
+    project = db.scalar(select(Project).where(Project.seed_key == "project-brackenfold-intake"))
+    plan_id = db.scalar(select(ProjectPlan.id).where(ProjectPlan.project_id == project.id))
+    for model in (PlanDeliverable, PlanEstimateLine, PlanMilestone):
+        db.execute(delete(model).where(model.plan_id == plan_id))
     db.execute(delete(ProjectPlan).where(ProjectPlan.project_id == project.id))
     db.execute(delete(ProjectBrief).where(ProjectBrief.project_id == project.id))
     db.add(
@@ -462,8 +471,6 @@ def test_api_lists_are_paged_and_stable(db, client, sign_in):
         assert page["total"] == len(PROJECTS)
         seen += [p["id"] for p in page["items"]]
     assert len(seen) == len(set(seen)) == len(PROJECTS)
-    sync = next(p for p in client.get("/api/v1/projects").json()["items"] if p["client_id"] is None)
-    assert sync["name"] == "PragMattie Sync"
 
 
 @pytest.mark.parametrize("path", ["/api/v1/clients", "/api/v1/projects"])
@@ -591,8 +598,6 @@ EXPECTED_STEPS = {
     "request-brackenfold-referrals": {("request", "draft_value_case")},
     # A submitted request ready for its approval gate.
     "request-larchwick-queues": {("request", "pass_gate")},
-    # In planning with an empty plan: the planner agent drafts it.
-    "project-pragmattie-sync": {("project", "draft_plan")},
     # A complete plan and no proposal: the proposal agent drafts one.
     "project-brackenfold-intake": {("project", "draft_proposal")},
     # A sent proposal: the simulated client answers it.
@@ -1151,3 +1156,42 @@ def test_one_shadow_pass_over_the_seed_drafts_one_report_and_one_acceptance(db, 
     assert _count(db, InboxItem) == 0 and _count(db, OrchestratorAction) == 0
     rows = db.scalars(select(AuditDecision).where(AuditDecision.agent == "orchestrator")).all()
     assert rows and {row.status for row in rows} == {"skipped"}
+
+
+def test_every_seed_run_removes_the_retired_pragmattie_sync_placeholder(db):
+    """An older seed made a placeholder "PragMattie Sync" project; the import replaces it (item
+    8.5), so any seed run deletes it and its risks."""
+    seed(db)
+    db.commit()
+    placeholder = Project(
+        seed_key="project-pragmattie-sync",
+        name="PragMattie Sync",
+        stage="planning",
+        sponsor="Rosalind Ashcombe",
+        pm="Demo Project Manager",
+        status="on_track",
+    )
+    db.add(placeholder)
+    db.flush()
+    db.add(
+        Risk(
+            project_id=placeholder.id,
+            kind="threat",
+            title="Issue text steers the build agent",
+            cause="c",
+            effect="e",
+            category="ai",
+            objectives=["quality"],
+            response="reduce",
+            response_plan="p",
+            status="proposed",
+            source="person",
+            seed_key="risk-sync-hidden-instructions",
+        )
+    )
+    db.commit()
+    seed(db)
+    db.commit()
+    assert db.scalar(select(Project).where(Project.name == "PragMattie Sync")) is None
+    assert db.scalar(select(Risk).where(Risk.seed_key == "risk-sync-hidden-instructions")) is None
+    assert _count(db, Project) == len(PROJECTS)
