@@ -88,7 +88,7 @@ import sys
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,7 @@ from app.authz import Role
 from app.baselines import freeze
 from app.changes import compute_effect
 from app.gates import PROJECT_CHECKS, REQUEST_CHECKS
+from app.imports.pragmattie_sync.importer import ImportFailed
 from app.models import (
     AuditDecision,
     ChangeRequest,
@@ -1164,7 +1165,10 @@ def demo_people(db: Session) -> dict[str, User]:
             db.add(user)
         user.display_name = values["display_name"]
         user.role = values["role"]
-        user.is_active = True
+        # No ethics reviewer is on staff in the demo, so the simulated ethics reviewer takes the
+        # seat (item 8.4); `seed users` makes the demo ethics reviewer active again to show a
+        # person taking it.
+        user.is_active = values["role"] != Role.ETHICS_REVIEWER
         people[values["key"]] = user
     db.flush()
     return people
@@ -1323,6 +1327,8 @@ class SeedResult:
     requests: int
     risks: int
     cleared: Cleared = field(default_factory=Cleared)
+    # What the reset did with PragMattie Sync's import (item 8.5); None without a reset.
+    imported: str | None = None
 
 
 def _upsert[T: (Client, Project, ProjectRequest)](
@@ -2037,16 +2043,593 @@ def _build_request(
         _pass_gate(db, gates, "approval", request, people, at + timedelta(days=2), reason=reason)
 
 
+# --- Past runs and decisions (item 8.6)
+
+# Every seeded history row says so, beside the agent or person it is recorded as.
+HISTORY_LABEL = "Demo history written by the seed"
+ROUTING, ROTA, INTAKE = DELIVERY_PROJECT, "project-brackenfold-rota", "project-brackenfold-intake"
+PLAYBOOK, YARD, STATEMENTS = (
+    "project-playbook-refresh",
+    "project-quillmere-yard",
+    "project-larchwick-statements",
+)
+REFERRALS, QUEUES, YARD_REQUEST = (
+    "request-brackenfold-referrals",
+    "request-larchwick-queues",
+    "request-quillmere-yard",
+)
+MODEL_STOPPED = "ValueError: the model stopped early (max_tokens)"
+DATABASE_BUSY = "OperationalError: the database was busy; nothing was saved"
+
+
+@dataclass(frozen=True)
+class Past:
+    """One row of the seeded history: an agent's run, an orchestrator hold or a person's
+    decision. `subject` is the seed key of what it was about (a status report's is its project's
+    key and the report's number), `project` the seed key of the project it belongs to, and `by`
+    a demo user's key for a person's row."""
+
+    agent: str
+    subject_type: str
+    subject: str
+    project: str | None
+    at: datetime
+    status: str = "ok"
+    by: str | None = None
+    action: dict[str, Any] = field(default_factory=dict)
+    signals: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    tokens: tuple[int, int] | None = None
+
+
+def _run(agent, subject_type, subject, project, at, status="ok", **fields) -> Past:
+    """An agent's run, started by the orchestrator. A failed run saved nothing."""
+    return Past(agent, subject_type, subject, project, at, status, **fields)
+
+
+def _hold(step: str, subject_type: str, subject: str, project, at, by: str, reason: str) -> Past:
+    """A person holding an agent's step: the orchestrator's `hold` row, as the hold route writes
+    it. The step ran later or is still to run; nothing else changed."""
+    return Past(
+        "orchestrator",
+        subject_type,
+        subject,
+        project,
+        at,
+        by=by,
+        signals={"step": step, "reason": f"the {step.replace('_', ' ')} step was planned"},
+        action={"action": "hold", "reason": reason},
+    )
+
+
+def _decided(agent, subject_type, subject, project, at, by: str, action, **fields) -> Past:
+    """A person's decision, as its route records it."""
+    return Past(agent, subject_type, subject, project, at, by=by, action=action, **fields)
+
+
+def history(start: date) -> list[Past]:
+    """The seeded history, oldest first. Each agent has runs (a failed one among them) and a
+    person's hold on one of its steps, so the Agents page has history (item 8.3); with the rows
+    the feature tables hold, the decision log has every kind of decision (item 8.2). A run that
+    worked agrees with the records: it drafted text the records label as the agent's, ran in
+    shadow and saved nothing, or skipped. Runs near the project in delivery are placed by
+    `start`, so they fall in the Agents page's windows on the day they are first written."""
+
+    def day(offset: int, hour: int) -> datetime:
+        return _at(start + timedelta(days=offset), hour)
+
+    shadow = {"mode": "shadow", "saved": False}
+    yard_request = next(r for r in REQUESTS if r["seed_key"] == YARD_REQUEST)
+    reviewed = yard_request["at"] + timedelta(days=1)
+    objection = {"key": "o1", **yard_request["ethics"]["objection"]}
+    go_ahead = FINISHED[YARD]["go_ahead"] - timedelta(days=1)
+    yard_closure, statements_closure = (
+        FINISHED[YARD]["closure_report"],
+        FINISHED[STATEMENTS]["closure_report"],
+    )
+    driver_hours = {"probability": 3, "impact": 4, "score": 12, "band": "Medium", "status": "open"}
+    rows = [
+        # The approval gate's ethics review round for the yard request, and the go-ahead's.
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            YARD_REQUEST,
+            None,
+            reviewed,
+            action={"action": "review", "gate": "approval", "pass": 1, "outcome": OBJECTIONS},
+            output={"outcome": OBJECTIONS, "objections": [objection]},
+            tokens=(2310, 240),
+        ),
+        _decided(
+            "ethics_review",
+            "request",
+            YARD_REQUEST,
+            None,
+            reviewed + timedelta(hours=4),
+            SECOND_PM,
+            {
+                "action": "objection_answered",
+                "gate": "approval",
+                "objection": "o1",
+                "answer": CHANGED,
+                "reason": yard_request["ethics"]["answer"],
+                "simulated_review": True,
+            },
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            YARD_REQUEST,
+            None,
+            reviewed + timedelta(hours=6),
+            action={"action": "review", "gate": "approval", "pass": 2, "outcome": NO_OBJECTION},
+            output={"outcome": NO_OBJECTION, "objections": []},
+            tokens=(2580, 60),
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "project",
+            YARD,
+            YARD,
+            go_ahead,
+            action={"action": "review", "gate": "go_ahead", "pass": 1, "outcome": NO_OBJECTION},
+            output={"outcome": NO_OBJECTION, "objections": []},
+            tokens=(2950, 55),
+        ),
+        # The closed project's closure report: the agent drafted `delivered` and a lesson, and
+        # the project manager confirmed them; the project in closure's likewise.
+        _run(
+            "closure_agent",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure - timedelta(hours=1),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(3120, 1500),
+        ),
+        _run(
+            "closure_agent",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure,
+            action={"action": "draft", "mode": "enforce", "sections": ["delivered"], "lessons": 1},
+            tokens=(3140, 610),
+        ),
+        _decided(
+            "closure",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure + timedelta(minutes=30),
+            PM,
+            {"action": "section_confirmed", "section": "delivered"},
+            signals={"source": "agent"},
+        ),
+        _decided(
+            "closure",
+            "lesson",
+            f"{STATEMENTS}:lesson-2",
+            STATEMENTS,
+            statements_closure + timedelta(minutes=40),
+            PM,
+            {"action": "lesson_confirmed"},
+            signals={"source": "agent", "status": "suggested"},
+            output={"source": "agent", "status": RECORDED},
+        ),
+        _hold(
+            "draft_closure_report",
+            "project",
+            YARD,
+            YARD,
+            yard_closure - timedelta(hours=6),
+            SECOND_PM,
+            "Wait for the last camera hire invoice before the report is drafted.",
+        ),
+        _run(
+            "closure_agent",
+            "closure_report",
+            YARD,
+            YARD,
+            yard_closure,
+            action={"action": "draft", "mode": "enforce", "sections": ["delivered"], "lessons": 1},
+            tokens=(2870, 540),
+        ),
+        _decided(
+            "closure",
+            "closure_report",
+            YARD,
+            YARD,
+            yard_closure + timedelta(minutes=30),
+            SECOND_PM,
+            {"action": "section_confirmed", "section": "delivered"},
+            signals={"source": "agent"},
+        ),
+        # The project in delivery: the risk agent's suggestion the project manager rejected,
+        # a risk re-scored into High, escalated and accepted by the sponsor, and the status
+        # report agent's drafts of the two published reports.
+        _run(
+            "risk_agent",
+            "project",
+            ROUTING,
+            ROUTING,
+            day(-3, 11),
+            action={"action": "suggest", "mode": "enforce", "saved_risks": [RISKS[-1]["seed_key"]]},
+            tokens=(1980, 430),
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-1]["seed_key"],
+            ROUTING,
+            day(-2, 9),
+            PM,
+            {"action": "reject", "reason": "The route view already keeps the day's route."},
+            signals={"status": "proposed", "source": "agent"},
+            output={"status": "rejected", "source": "agent"},
+        ),
+        _hold(
+            "draft_status_report",
+            "project",
+            ROUTING,
+            ROUTING,
+            day(4, 8),
+            PM,
+            "Wait for the carrier's call at nine before week one is drafted.",
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTING}:report-1",
+            ROUTING,
+            day(4, 10),
+            action={"action": "draft", "mode": "enforce", "sections": ["summary"]},
+            tokens=(2240, 380),
+        ),
+        _decided(
+            "status_report",
+            "status_report",
+            f"{ROUTING}:report-1",
+            ROUTING,
+            day(4, 15),
+            PM,
+            {"action": "section_confirmed", "section": "summary"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTING,
+            day(5, 11),
+            PM,
+            {"action": "update"},
+            signals=driver_hours,
+            output={**driver_hours, "probability": 4, "score": 16, "band": "High"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTING,
+            day(5, 11) + timedelta(minutes=1),
+            PM,
+            {"action": "escalate", "to": Role.SPONSOR.value, "band": "High"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTING,
+            day(6, 10),
+            SPONSOR,
+            {"action": "accept", "reason": "Planners check hours on every long route."},
+            signals={"status": "open", "escalated_to": Role.SPONSOR.value},
+            output={
+                "status": "accepted",
+                "escalated_to": None,
+                "review_date": RISKS[-2]["review_date"].isoformat(),
+            },
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTING}:report-2",
+            ROUTING,
+            day(11, 9),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(2410, 1200),
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTING}:report-2",
+            ROUTING,
+            day(11, 10),
+            action={"action": "draft", "mode": "enforce", "sections": ["summary", "next"]},
+            tokens=(2460, 520),
+        ),
+        *(
+            _decided(
+                "status_report",
+                "status_report",
+                f"{ROUTING}:report-2",
+                ROUTING,
+                day(11, 15) + timedelta(minutes=minute),
+                PM,
+                {"action": "section_confirmed", "section": section},
+            )
+            for minute, section in ((0, "summary"), (5, "next"))
+        ),
+        # The other agents: a failed run, a person's hold and a run that saved nothing.
+        _hold(
+            "propose_risks",
+            "project",
+            ROTA,
+            ROTA,
+            day(9, 16),
+            PM,
+            "Wait until Brackenfold confirms the clinics in scope.",
+        ),
+        _run(
+            "risk_agent",
+            "project",
+            ROTA,
+            ROTA,
+            day(12, 11),
+            "error",
+            action={"action": "suggest", "mode": "enforce", "saved_risk_ids": []},
+            error=MODEL_STOPPED,
+            tokens=(1870, 900),
+        ),
+        _hold(
+            "draft_plan",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(12, 9),
+            PM,
+            "Wait for the practice leads' notes on the current checklists.",
+        ),
+        _run(
+            "planner_agent",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(13, 9),
+            "error",
+            action={"action": "draft_plan", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(1520, 2000),
+        ),
+        _run(
+            "planner_agent",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(13, 14),
+            action={"action": "draft_plan", **shadow},
+            tokens=(1540, 1310),
+        ),
+        _hold(
+            "draft_value_case",
+            "request",
+            REFERRALS,
+            None,
+            day(13, 16),
+            SECOND_PM,
+            "Wait: the clinic is sending this year's referral volumes.",
+        ),
+        _hold(
+            "draft_proposal",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(13, 17),
+            SECOND_PM,
+            "Wait for the nurses' sign-off on the intake rules.",
+        ),
+        _run(
+            "proposal_agent",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(14, 9),
+            action={"action": "draft", **shadow},
+            tokens=(2650, 780),
+        ),
+        _run(
+            "intake_agent",
+            "project_request",
+            REFERRALS,
+            None,
+            day(14, 10),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": [], "skipped": []},
+            error=MODEL_STOPPED,
+            tokens=(1650, 1024),
+        ),
+        _run(
+            "proposal_agent",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(15, 9),
+            "error",
+            action={"action": "draft", "mode": "enforce", "replaced": [], "kept": []},
+            error=MODEL_STOPPED,
+            tokens=(2700, 1400),
+        ),
+        _run(
+            "intake_agent",
+            "project_request",
+            REFERRALS,
+            None,
+            day(15, 10),
+            action={"action": "draft", "mode": "shadow", "saved": [], "skipped": []},
+            tokens=(1700, 820),
+        ),
+        _hold(
+            "client_answer",
+            "proposal",
+            ROTA,
+            ROTA,
+            day(15, 16),
+            PM,
+            "Hold the simulated answer until the demo shows the proposal.",
+        ),
+        _run(
+            "simulated_client",
+            "proposal",
+            ROTA,
+            ROTA,
+            day(16, 9),
+            "error",
+            action={"action": "client_answer", "applied": False},
+            error=DATABASE_BUSY,
+        ),
+        _run(
+            "simulated_client",
+            "deliverable",
+            f"{ROUTING}:deliverable-1",
+            ROUTING,
+            day(16, 10),
+            "skipped",
+            action={
+                "action": "client_acceptance",
+                "applied": False,
+                "reason": "the deliverable isn't offered yet",
+            },
+        ),
+        _hold(
+            "ethics_review",
+            "request",
+            QUEUES,
+            None,
+            day(16, 10),
+            PM,
+            "Wait until the two branches' footfall gaps are written up.",
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            QUEUES,
+            None,
+            day(16, 15),
+            "error",
+            action={"action": "review", "gate": "approval", "simulated": True},
+            error=MODEL_STOPPED,
+            tokens=(2200, 1024),
+        ),
+    ]
+    return sorted(rows, key=lambda row: row.at)
+
+
+def _cost(agent: str, tokens: tuple[int, int] | None, settings: Any) -> Decimal | None:
+    """A run's cost at the agent's prices per million tokens in the settings, worked out as the
+    agents' own code does; None for a run with no tokens or an agent with no prices."""
+    from app.agents.intake_agent import COST_PLACES, PER_MTOK
+
+    price_in = getattr(settings, f"{agent}_input_usd_per_mtok", None)
+    price_out = getattr(settings, f"{agent}_output_usd_per_mtok", None)
+    if tokens is None or price_in is None or price_out is None:
+        return None
+    total = (tokens[0] * price_in + tokens[1] * price_out) / PER_MTOK
+    return total.quantize(COST_PLACES, rounding=ROUND_UP)
+
+
+def seed_history(db: Session, people: dict, start: date) -> int:
+    """Write the seeded history rows that aren't there yet; how many were written. A row is
+    keyed by its agent, subject and attempt, and its subject is a seed key, so it survives a
+    reset unchanged: the audit stays append-only and seeding again adds nothing. Each row names
+    its project's seed key, which the decision log follows to the project as it is now."""
+    from app.config import get_settings
+
+    settings = get_settings()
+    attempts: dict[tuple[str, str, str], int] = {}
+    written = 0
+    for past in history(start):
+        key = (past.agent, past.subject_type, past.subject)
+        attempts[key] = attempt = attempts.get(key, 0) + 1
+        found = db.scalar(
+            select(AuditDecision.id).where(
+                AuditDecision.agent == past.agent,
+                AuditDecision.subject_type == past.subject_type,
+                AuditDecision.subject_id == past.subject,
+                AuditDecision.version == 1,
+                AuditDecision.attempt == attempt,
+            )
+        )
+        if found is not None:
+            continue
+        person = past.by is not None
+        model = None if person else getattr(settings, f"{past.agent}_model", None)
+        tokens = past.tokens or (None, None)
+        db.add(
+            AuditDecision(
+                agent=past.agent,
+                trigger="human" if person else "orchestrator",
+                subject_type=past.subject_type,
+                subject_id=past.subject,
+                version=1,
+                attempt=attempt,
+                status=past.status,
+                actor_user_id=people[past.by].id if person else None,
+                signals={**(past.signals or {}), "label": HISTORY_LABEL},
+                output=past.output,
+                action_taken={**past.action, "seed_key": past.project, "label": HISTORY_LABEL},
+                model=model if isinstance(model, str) else None,
+                input_tokens=tokens[0],
+                output_tokens=tokens[1],
+                cost_usd=_cost(past.agent, past.tokens, settings),
+                error=past.error,
+                created_at=past.at,
+            )
+        )
+        written += 1
+    db.flush()
+    return written
+
+
 AUDIT_AGENT = "seed"
 PORTFOLIO_SUBJECT = "demo_portfolio"
 # The keys of a seeded request that describe its history, not its own columns.
 REQUEST_HISTORY = ("value_case", "readiness", "ratings", "actions", "at", "gate_reason", "ethics")
 
 
-def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) -> SeedResult:
-    """Create or restore the demo portfolio; with `reset`, clear it first. Risks are scored from
-    `policy`, by default the risk policy. The policies are loaded before anything is written, so
-    a `PolicyError` changes nothing. Adds one audit row for the run. The caller commits."""
+IMPORT_SKIPPED = "skipped: the committed export.json and milestones.json are missing"
+
+
+def _import_pragmattie_sync(db: Session, folder: Path | None) -> str:
+    """Import PragMattie Sync's record afresh from its committed files (item 8.5), as
+    `python -m app.imports.pragmattie_sync --reset` does; say what happened. Without both files
+    it is skipped and says so; a malformed one raises `ImportFailed`, so the seed fails."""
+    from app.imports.pragmattie_sync import importer  # the module, for its folder and file names
+
+    folder = folder or importer.HERE
+    files = (folder / importer.EXPORT_FILE, folder / importer.SNAPSHOT_FILE)
+    if not all(path.is_file() for path in files):
+        return IMPORT_SKIPPED
+    found = importer.run(db, folder=folder, reset=True)
+    return f"imported: project {found.project_id} in stage {found.stage}"
+
+
+def seed(
+    db: Session,
+    *,
+    reset: bool = False,
+    policy: RiskPolicy | None = None,
+    import_folder: Path | None = None,
+) -> SeedResult:
+    """Create or restore the demo portfolio; with `reset`, clear it first and import
+    PragMattie Sync's record afresh from the files in `import_folder` (by default the import's
+    own folder). Risks are scored from `policy`, by default the risk policy. The policies are
+    loaded before anything is written, so a `PolicyError` changes nothing. Adds the seeded
+    history rows not yet written and one audit row for the run. The caller commits."""
     policy = policy or risk_policy()
     gates, rules = get_policies().gates, get_changes()
     policies.get_reporting()  # the seeded status reports are rated from it
@@ -2088,7 +2671,10 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
             _build_project(db, project, people, gates, rules, start)
         else:
             _ensure_plan(db, project)
+    written = seed_history(db, people, start)
     result = SeedResult(len(CLIENTS), len(PROJECTS), len(REQUESTS), len(RISKS), cleared)
+    if reset:
+        result.imported = _import_pragmattie_sync(db, import_folder)
     reports = ROUTING["reports"]
     finished = FINISHED.values()
     record_decision(
@@ -2111,12 +2697,15 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
                 "closure_reports": len(FINISHED),
                 "lessons": sum(len(f["lessons"]) for f in finished),
             },
-            # Text seeded as the agents', labelled so on each row (the agents didn't run).
+            # Text seeded as the agents', labelled so on each row.
             "agent_labelled": {
                 "status_report_sections": sum(len(r["agent"]) for r in reports),
                 "closure_report_sections": sum(len(f["agent"]) for f in finished),
                 "lessons": sum(1 for f in finished for x in f["lessons"] if x["source"] == "agent"),
             },
+            # Past runs and decisions, labelled as seeded history; written once each (item 8.6).
+            "history_rows": {"written": written, "total": len(history(start))},
+            "pragmattie_sync_import": result.imported,
             "cleared": asdict(cleared) if reset else None,
         },
     )
@@ -2335,12 +2924,16 @@ def main(argv: list[str] | None = None) -> int:
     except PolicyError as exc:
         print(f"Seed failed: a policy could not be loaded: {exc}", file=sys.stderr)
         return 1
+    except ImportFailed as exc:
+        print(f"Seed failed: the PragMattie Sync import stopped: {exc}", file=sys.stderr)
+        return 1
     if args.reset:
         c = result.cleared
         print(
             f"Cleared {c.clients} clients, {c.projects} projects, {c.requests} requests, "
             f"{c.orchestrator_actions} orchestrator actions and {c.inbox_items} inbox items."
         )
+        print(f"PragMattie Sync import {result.imported}.")
     print(
         f"Seeded {result.clients} clients, {result.projects} projects, {result.requests} requests "
         f"and {result.risks} risks."
