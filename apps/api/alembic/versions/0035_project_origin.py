@@ -6,6 +6,9 @@ no route writes to it and the orchestrator never acts on it. `projects.import_ke
 record it was imported from, so importing again finds the same project; it is empty for a native
 project.
 
+`gate_decisions.decided_by` may now be empty: an imported project's gates were passed by v1's
+record (policy version `v1-record`), and no person here decided them.
+
 Revision ID: 0035
 Revises: 0034
 Create Date: 2026-12-04
@@ -24,6 +27,8 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 PROJECTS = table_name("projects")
+GATE_DECISIONS = table_name("gate_decisions")
+BASELINES = table_name("project_baselines")
 KEEP_IDS = {"sqlite_autoincrement": True}
 
 
@@ -35,9 +40,20 @@ def upgrade() -> None:
         batch.add_column(sa.Column("import_key", sa.String(length=64), nullable=True))
         batch.create_check_constraint("ck_projects_origin", "origin IN ('native', 'imported')")
         batch.create_unique_constraint("uq_projects_import_key", ["import_key"])
+    with op.batch_alter_table(GATE_DECISIONS) as batch:
+        batch.alter_column("decided_by", existing_type=sa.Integer(), nullable=True)
 
 
 def downgrade() -> None:
+    # A gate record with no decider (v1's) can't stay once a decider is required: it goes, with
+    # the baseline it anchors.
+    op.execute(
+        f"DELETE FROM {BASELINES} WHERE gate_decision_id IN "
+        f"(SELECT id FROM {GATE_DECISIONS} WHERE decided_by IS NULL)"
+    )
+    op.execute(f"DELETE FROM {GATE_DECISIONS} WHERE decided_by IS NULL")
+    with op.batch_alter_table(GATE_DECISIONS) as batch:
+        batch.alter_column("decided_by", existing_type=sa.Integer(), nullable=False)
     # MySQL refuses to drop a column a check constraint names, so the constraint goes first.
     with op.batch_alter_table(PROJECTS, table_kwargs=KEEP_IDS) as batch:
         batch.drop_constraint("ck_projects_origin", type_="check")

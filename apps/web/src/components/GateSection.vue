@@ -229,7 +229,11 @@ async function send() {
         @changed="load"
       />
 
-      <p v-if="decision" class="text-body-2 mt-2" data-test="gate-decision">
+      <p v-if="decision?.decided_by_v1" class="text-body-2 mt-2" data-test="gate-decision">
+        Decided by v1 governance on {{ new Date(decision.created_at).toLocaleString() }}:
+        {{ decision.reason }}
+      </p>
+      <p v-else-if="decision" class="text-body-2 mt-2" data-test="gate-decision">
         {{ outcomeText(decision.outcome, subject) }} by
         {{ decision.decided_by_name ?? `User ${decision.decided_by}` }} on
         {{ new Date(decision.created_at).toLocaleString() }}: {{ decision.reason }}

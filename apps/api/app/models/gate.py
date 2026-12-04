@@ -39,7 +39,9 @@ class GateDecision(Base):
     subject_type: Mapped[str] = mapped_column(String(16))
     subject_id: Mapped[int]
     outcome: Mapped[str] = mapped_column(String(16))
-    decided_by: Mapped[int] = mapped_column(
+    # Empty only for a gate passed by v1's record on an imported project (item 8.5, policy
+    # version `v1-record`): no person here decided it.
+    decided_by: Mapped[int | None] = mapped_column(
         ForeignKey(f"{USERS_TABLE}.id", name="fk_gate_decisions_decided_by"), index=True
     )
     reason: Mapped[str] = mapped_column(String(LONG_TEXT_MAX))

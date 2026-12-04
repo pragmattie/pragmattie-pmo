@@ -28,8 +28,10 @@ export interface GateDecision {
   id: number
   gate_id: string
   outcome: GateOutcome
-  decided_by: number
+  // null with `decided_by_v1` when v1's governance decided it (an imported project, item 8.5).
+  decided_by: number | null
   decided_by_name: string | null
+  decided_by_v1?: boolean
   reason: string
   criteria: GateCriterion[]
   policy_version: string

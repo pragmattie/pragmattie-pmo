@@ -448,12 +448,17 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
         assert {
             uq["name"]: uq["column_names"] for uq in inspector.get_unique_constraints("projects")
         }["uq_projects_import_key"] == ["import_key"]
+        # 0035: a gate passed by v1's record names no decider.
+        gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
+        assert gate_columns["decided_by"]["nullable"] is True
         # Fails if the models and the migrations disagree.
         command.check(config)
         command.downgrade(config, "0034")
         inspector = inspect(create_engine(get_settings().database_url))
         project_columns = {c["name"] for c in inspector.get_columns("projects")}
         assert not project_columns & {"origin", "import_key"}
+        gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
+        assert gate_columns["decided_by"]["nullable"] is False
         assert "ck_projects_origin" not in {
             ck["name"] for ck in inspector.get_check_constraints("projects")
         }
