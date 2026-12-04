@@ -2574,7 +2574,9 @@ def seed_history(db: Session, people: dict, start: date, run: str) -> int:
     from app.config import get_settings
 
     settings = get_settings()
-    risk_ids = dict(db.execute(select(Risk.seed_key, Risk.id).where(Risk.seed_key.is_not(None))))
+    risk_ids = dict(
+        db.execute(select(Risk.seed_key, Risk.id).where(Risk.seed_key.is_not(None))).all()
+    )
     written = 0
     for past in history(start):
         subject = str(risk_ids[past.subject]) if past.subject_type == "risk" else past.subject
