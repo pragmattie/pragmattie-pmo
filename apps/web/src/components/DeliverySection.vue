@@ -36,7 +36,8 @@ import { useAuthStore } from '../stores/auth'
 // means; nothing is sent from here), Record the answer on an offer waiting for one, and each
 // deliverable's history, every round. A simulated client's answers say "Simulated client". With no
 // client, the sponsor records the answer. `changed` tells the page the acceptance gate may move.
-const props = defineProps<{ projectId: number }>()
+// `readOnly`: an imported project (item 8.5) shows its progress with no actions.
+const props = defineProps<{ projectId: number; readOnly?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const auth = useAuthStore()
@@ -63,7 +64,8 @@ const missingText = ref('')
 const answerNote = ref('')
 
 const mayWrite = computed(
-  () => !!delivery.value && isOpen(delivery.value) && auth.can('project:write'),
+  () =>
+    !props.readOnly && !!delivery.value && isOpen(delivery.value) && auth.can('project:write'),
 )
 const offerReady = computed(
   () => !!offeredTo.value.trim() && !!offeredOn.value && !!means.value.trim(),
@@ -78,11 +80,16 @@ const answerChoices = [
 ]
 
 function mayOffer(deliverable: DeliverableProgress): boolean {
-  return !!delivery.value && canOffer(delivery.value, deliverable, auth.can('project:write'))
+  return (
+    !props.readOnly &&
+    !!delivery.value &&
+    canOffer(delivery.value, deliverable, auth.can('project:write'))
+  )
 }
 
 function mayAnswer(deliverable: DeliverableProgress): boolean {
   return (
+    !props.readOnly &&
     !!delivery.value &&
     canAnswer(delivery.value, deliverable, auth.user, (action) => auth.can(action))
   )

@@ -57,6 +57,8 @@ class ProjectDetailOut(BaseModel):
     pm: str
     pm_user_id: int | None
     request_id: int | None = None
+    # `native`, or `imported` from another product's record: then read-only (item 8.5).
+    origin: str = "native"
     created_at: datetime
 
 

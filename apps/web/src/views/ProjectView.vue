@@ -28,7 +28,9 @@ import {
 // change requests and delivery progress once in delivery (items 5.5 and 7.2), the acceptance gate
 // from delivery on (item 7.6), stakeholders and
 // assumptions, links to its status reports (item 7.3) and risks, and one back to its request.
-// The API guards every route; the baseline is read-only.
+// The API guards every route; the baseline is read-only. A project imported from PragMattie
+// Sync's record (item 8.5) is read-only for everyone: a banner says so and no section offers an
+// action (the API refuses any write on it).
 const route = useRoute()
 const projectId = computed(() => (route.params.id ? Number(route.params.id) : null))
 
@@ -46,6 +48,7 @@ const missing = ref<string[]>([])
 // Bumped when delivery progress or an acceptance answer is saved, so the acceptance gate's checks
 // are read again.
 const deliveryVersion = ref(0)
+const imported = computed(() => project.value?.origin === 'imported')
 // Item 7.6: the acceptance gate shows once the project is in delivery, and stays as a record after.
 const atAcceptance = computed(
   () => !!project.value && ['delivery', 'closure', 'closed'].includes(project.value.stage),
@@ -190,6 +193,16 @@ watch(projectId, load, { immediate: true })
           Risks
         </v-btn>
       </div>
+      <v-alert
+        v-if="imported"
+        type="info"
+        variant="tonal"
+        class="mb-4"
+        data-test="imported-banner"
+      >
+        Imported from PragMattie Sync's record. This project is read-only: its plan, gates, spend
+        and decisions are shown as v1 recorded them, and nothing here can change them.
+      </v-alert>
       <p class="text-body-2 text-medium-emphasis mb-4" data-test="project-summary">
         {{ label(project.stage) }}, {{ label(project.status) }}.
         <span v-if="project.client_name">Client: {{ project.client_name }}.</span>
@@ -241,12 +254,17 @@ watch(projectId, load, { immediate: true })
         </v-table>
       </section>
 
-      <PlanSection :project-id="project.id" />
-      <ProposalSection :project-id="project.id" :client-name="project.client_name" />
+      <PlanSection :project-id="project.id" :read-only="imported" />
+      <ProposalSection
+        :project-id="project.id"
+        :client-name="project.client_name"
+        :read-only="imported"
+      />
 
       <GateSection
         subject="project"
         :subject-id="project.id"
+        :read-only="imported"
         class="mb-6"
         @loaded="gateLoaded"
         @decided="gateDecided"
@@ -320,6 +338,7 @@ watch(projectId, load, { immediate: true })
         v-if="baseline"
         :project-id="project.id"
         :baseline="baseline"
+        :read-only="imported"
         @decided="gateDecided"
       />
 
@@ -328,6 +347,7 @@ watch(projectId, load, { immediate: true })
         v-if="project.stage === 'delivery'"
         :key="baseline?.number ?? 0"
         :project-id="project.id"
+        :read-only="imported"
         @changed="deliveryVersion++"
       />
 
@@ -336,6 +356,7 @@ watch(projectId, load, { immediate: true })
         subject="acceptance"
         :subject-id="project.id"
         :version="deliveryVersion"
+        :read-only="imported"
         class="mb-6"
         @decided="gateDecided"
         @conflict="gateConflict"
@@ -345,6 +366,7 @@ watch(projectId, load, { immediate: true })
         v-if="atCloseOut"
         subject="close_out"
         :subject-id="project.id"
+        :read-only="imported"
         class="mb-6"
         @decided="gateDecided"
         @conflict="gateConflict"

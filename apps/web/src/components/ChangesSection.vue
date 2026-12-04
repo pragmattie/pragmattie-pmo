@@ -30,7 +30,8 @@ import { useAuthStore } from '../stores/auth'
 // decide it, and read the change log. The buttons show only for whoever may use them; the API
 // checks every rule again. An approved change makes the next baseline: `decided` asks the page
 // to reload.
-const props = defineProps<{ projectId: number; baseline: Baseline | null }>()
+// `readOnly`: an imported project (item 8.5) takes no change requests.
+const props = defineProps<{ projectId: number; baseline: Baseline | null; readOnly?: boolean }>()
 const emit = defineEmits<{ decided: [message: string] }>()
 
 const auth = useAuthStore()
@@ -50,7 +51,10 @@ const decisionError = ref('')
 const pmUserId = computed(() => log.value?.pm_user_id ?? null)
 const sponsorDeciders = computed(() => log.value?.sponsor_deciders ?? [])
 const open = computed(
-  () => log.value?.project_stage === 'delivery' && log.value.project_status !== 'cancelled',
+  () =>
+    !props.readOnly &&
+    log.value?.project_stage === 'delivery' &&
+    log.value.project_status !== 'cancelled',
 )
 const mayRaise = computed(() => open.value && auth.can('project:write') && !!props.baseline)
 const changeSet = computed(() => changeSetFrom(form.value))

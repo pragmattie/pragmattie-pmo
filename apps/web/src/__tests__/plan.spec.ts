@@ -348,11 +348,11 @@ async function settle() {
   await flushPromises()
 }
 
-async function mountWritable(answers: Record<string, Answer> = {}) {
+async function mountWritable(answers: Record<string, Answer> = {}, readOnly = false) {
   const api = writableApi(answers)
   vi.stubGlobal('fetch', api)
   const wrapper = mount(PlanSection, {
-    props: { projectId: 5 },
+    props: { projectId: 5, readOnly },
     global: { plugins: [signedIn(WRITE), makeVuetify()] },
     attachTo: document.body,
   })
@@ -397,6 +397,12 @@ describe('editing the plan', () => {
     for (const control of CONTROLS) expect(findAll(control)).toHaveLength(0)
     expect(find('plan-baselined')).not.toBeNull()
     expect(findAll('plan-gap').map((gap) => gap.textContent)).toEqual(['No reporting plan'])
+  })
+
+  it('shows no edit controls on an imported project, even to project:write (item 8.5)', async () => {
+    await mountWritable({}, true)
+    for (const control of CONTROLS) expect(findAll(control)).toHaveLength(0)
+    expect(findAll('plan-deliverable').length).toBeGreaterThan(0)
   })
 
   it('shows project:write the edit controls in planning, with Confirm on agent items only', async () => {
