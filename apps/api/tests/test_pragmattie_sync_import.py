@@ -311,10 +311,14 @@ def test_the_delivery_view_shows_the_spend_as_from_v1s_record(db, inputs, client
         assert entry["created_by_name"] == "v1's record"
 
 
-def test_the_seed_and_its_reset_leave_the_imported_project_alone(db, inputs):
+def test_the_seed_and_its_reset_leave_the_imported_project_alone(db, inputs, tmp_path):
     result = _import(db, inputs)
     before = _state(db)
-    seed(db, reset=True)
+    # An empty import folder: this checks the seed's own clearing, whether or not the real
+    # files are committed (with them, `seed --reset` re-imports the project, item 8.6).
+    empty = tmp_path / "no-import"
+    empty.mkdir()
+    seed(db, reset=True, import_folder=empty)
     db.commit()
     project = db.get(Project, result.project_id)
     assert project is not None and project.origin == IMPORTED
