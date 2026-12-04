@@ -1244,7 +1244,8 @@ def _oversight(db: Session) -> dict:
     owners = {"request": requests, "project": projects}
     return {
         "risks": sorted(
-            (r.seed_key, r.status, r.source, r.band, r.review_date) for r in db.scalars(select(Risk))
+            (r.seed_key, r.status, r.source, r.band, r.review_date)
+            for r in db.scalars(select(Risk))
         ),
         "changes": sorted(
             (projects[c.project_id], c.title, c.status, c.decider)
@@ -1268,13 +1269,12 @@ def _oversight(db: Session) -> dict:
 
 
 def _portfolio_rows(db: Session):
-    from app import portfolio
-    from app import policy as policy_module
+    from app import policy, portfolio
     from app.agent_registry import effective_autonomy
     from app.risks import risk_policy
 
     db.expire_all()
-    rules = effective_autonomy(db, policy_module.get_autonomy())
+    rules = effective_autonomy(db, policy.get_autonomy())
     return portfolio.rows(db, rules, agent_mode="enforce", risk_rules=risk_policy())
 
 
