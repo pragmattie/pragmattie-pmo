@@ -56,13 +56,16 @@ def test_seed_and_reset_on_mysql(mysql_engine):
             seed(db)  # seeding again adds nothing
             db.commit()
             assert _seeded(db) == expected
+            ids = select(AuditDecision.id).order_by(AuditDecision.id)
+            seeded_ids = list(db.scalars(ids))
             for _ in range(2):  # a reset can be repeated
                 seed(db, reset=True)
                 db.commit()
                 assert _seeded(db) == expected
             assert _count(db, ChangeRequest, ChangeRequest.status == "submitted") >= 1
-            # Append-only but for the seeded history a reset writes afresh: each run adds rows.
+            # Append-only: each run adds rows and none is deleted, the seeded history included.
             assert _count(db, AuditDecision) > audit_before + 4
+            assert list(db.scalars(ids))[: len(seeded_ids)] == seeded_ids
         finally:
             db.rollback()
             clear_seeded(db)

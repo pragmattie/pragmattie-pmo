@@ -684,15 +684,12 @@ def test_reset_clears_orchestrator_actions_and_inbox_items_and_keeps_every_audit
     seed(db)
     db.commit()
     _drift(db)
-    # Every row but the seeded history (item 8.6), which a reset writes afresh.
-    history = {row.id for row in _seeded_history(db)}
-    ids = select(AuditDecision.id).order_by(AuditDecision.id)
-    before = [i for i in db.scalars(ids) if i not in history]
+    before = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
     result = seed(db, reset=True)
     db.commit()
     assert (result.cleared.orchestrator_actions, result.cleared.inbox_items) == (1, 1)
     assert _count(db, OrchestratorAction) == 0 and _count(db, InboxItem) == 0
-    after = list(db.scalars(ids))
+    after = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
     assert after[: len(before)] == before  # nothing deleted or reordered
     row = db.scalar(
         select(AuditDecision)
@@ -1289,21 +1286,17 @@ def test_seed_reset_twice_gives_the_same_oversight_data(db):
     seed(db, reset=True)
     db.commit()
     assert _oversight(db) == first
-    # A reset writes the history afresh, in place of the rows it had: nothing duplicates.
+    # The history is written once: the second reset finds every row and adds none.
     assert len(_seeded_history(db)) == rows
     run = db.scalar(
         select(AuditDecision)
         .where(AuditDecision.agent == "seed", AuditDecision.subject_type == "demo_portfolio")
         .order_by(AuditDecision.id.desc())
     )
-    assert run.action_taken["history_rows"] == {"written": rows, "total": rows}
-    # Seeding without a reset finds every row and adds none.
-    seed(db)
-    db.commit()
-    assert len(_seeded_history(db)) == rows
+    assert run.action_taken["history_rows"] == {"written": 0, "total": rows}
 
 
-def test_a_reset_in_a_later_week_moves_the_history_with_its_project(db, monkeypatch):
+def test_a_reset_in_a_later_week_keeps_the_history_as_first_seeded(db, monkeypatch):
     from datetime import date, timedelta
 
     from app import delivery
@@ -1327,22 +1320,21 @@ def test_a_reset_in_a_later_week_moves_the_history_with_its_project(db, monkeypa
     before = route_history()
     first_report = before["report"].period_start
     run_key = ("risk_agent", "project", DELIVERY_PROJECT, 1)
-    first_run = before["rows"][run_key].created_at
-    count = len(before["rows"])
+    first_run = before["rows"][run_key]
+    first = {key: (r.id, r.created_at, r.action_taken) for key, r in before["rows"].items()}
+    # The run names the risk it saved by its id, as the risk agent writes it.
+    risk = db.scalar(select(Risk).where(Risk.seed_key == RISKS[-1]["seed_key"]))
+    assert first_run.action_taken["saved_risk_ids"] == [risk.id]
+    assert "saved_risks" not in first_run.action_taken
 
     monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 18))
     seed(db, reset=True)
     db.commit()
     after = route_history()
-    # The project's first report and its risk agent run both moved on two weeks, together.
+    # The project moved on two weeks; its seeded history is audit, so it keeps its first dates.
     assert after["report"].period_start == first_report + timedelta(days=14)
-    run = after["rows"][run_key]
-    assert run.created_at == first_run + timedelta(days=14)
-    assert len(after["rows"]) == count
-    # The run names the risk it saved by its id now, as the risk agent writes it.
-    risk = db.scalar(select(Risk).where(Risk.seed_key == RISKS[-1]["seed_key"]))
-    assert run.action_taken["saved_risk_ids"] == [risk.id]
-    assert "saved_risks" not in run.action_taken
+    kept = {key: (r.id, r.created_at, r.action_taken) for key, r in after["rows"].items()}
+    assert kept == first
 
 
 def test_the_portfolio_needs_attention_for_some_projects_but_not_all(db):
@@ -1507,7 +1499,7 @@ def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(
     from collections import Counter
 
     from app.config import get_settings
-    from app.models import EthicsReview, GateDecision, ProjectRequest
+    from app.models import EthicsReview, ProjectRequest
     from app.orchestrator import run_pass
 
     seed(db, reset=True)
@@ -1515,7 +1507,7 @@ def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(
     settings = get_settings()
     monkeypatch.setattr(settings, "orchestrator_mode", "shadow")
     monkeypatch.setattr(settings, "agent_mode", "enforce")
-    before = (_count(db, GateDecision), _count(db, EthicsReview))
+    reviews = _count(db, EthicsReview)
     report = run_pass(db, settings, None)
     assert report.ran and report.agent_calls == 0
     steps = Counter(outcome.step for outcome in report.outcomes)
@@ -1525,8 +1517,20 @@ def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(
         select(ProjectRequest).where(ProjectRequest.seed_key == "request-larchwick-queues")
     )
     assert review.subject_id == queues.id
+    assert review.detail == "would run"  # the simulated ethics reviewer takes it
+    # At the waiting request's approval gate, the pass would run the ethics review and send the
+    # gate itself to a person: nothing would pass it.
+    on_queues = {
+        (o.step, o.detail)
+        for o in report.outcomes
+        if (o.subject_type, o.subject_id) == ("request", queues.id)
+    }
+    assert on_queues <= {("ethics_review", "would run"), ("pass_gate", "would send to a person")}
+    gates = [o for o in report.outcomes if o.step == "pass_gate"]
+    assert all(o.detail == "would send to a person" for o in gates)
     db.expire_all()
-    assert (_count(db, GateDecision), _count(db, EthicsReview)) == before
+    assert db.get(ProjectRequest, queues.id).status == "submitted"
+    assert _count(db, EthicsReview) == reviews
 
 
 class _ObjectingClient:

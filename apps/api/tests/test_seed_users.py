@@ -18,7 +18,16 @@ from app.authz import Role
 from app.db import engine
 from app.main import app
 from app.models import AuditDecision, Base, User, utcnow
-from app.seed import AUDIT_AGENT, AUDIT_SUBJECT, demo_users, main, seed_users, seeded_active
+from app.seed import (
+    AUDIT_AGENT,
+    AUDIT_SUBJECT,
+    DEMO_DOMAIN,
+    INACTIVE_ROLES,
+    demo_users,
+    main,
+    seed_users,
+    seeded_active,
+)
 
 HERE = Path(__file__).resolve().parent
 LOGIN = "/api/v1/auth/login"
@@ -210,10 +219,18 @@ def test_ci_with_a_password_file_is_allowed(db, repo, capsys, monkeypatch):
 def test_password_file_holds_the_passwords_and_the_terminal_does_not(db, repo, capsys):
     target = repo / "demo-passwords.txt"
     assert main(["users", "--password-file", str(target)]) == 0
-    written = _parse(target.read_text())
+    text = target.read_text()
+    written = _parse(text)
     assert set(written) == {u["email"] for u in demo_users()}
+    roles = {u["email"]: u["role"] for u in demo_users()}
+    inactive = [email for email in written if not seeded_active(roles[email])]
+    assert inactive == [f"demo.ethics.reviewer@{DEMO_DOMAIN}"]
     for email, password in written.items():
-        assert _logs_in(email, password), email
+        # Every active user's password signs in; the inactive one is refused.
+        assert _logs_in(email, password) is (email not in inactive), email
+    # The file marks the inactive user so, and says why.
+    role = Role.ETHICS_REVIEWER.value
+    assert f"Note: {inactive[0]} ({role}) is inactive: {INACTIVE_ROLES[role]}." in text
     out = capsys.readouterr().out
     assert f"Seeded {USERS} demo users" in out and str(target) in out
     assert not any(p in out for p in written.values())

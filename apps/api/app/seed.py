@@ -59,13 +59,13 @@ change requests, spend, acceptance rounds, status reports, closure reports, bene
 and a project made from a seeded request), then every orchestrator action and inbox item, then
 the seeded clients nothing else uses; rows on anything people made are never touched, except
 that a person's risk drawn from a seeded lesson loses that link, since the lesson is gone. The
-audit table stays append-only with one exception: the seeded history rows (item 8.6), labelled as
-written by the seed and never anyone's decision, are deleted and written again from the same
-`delivery_start`, so they move with the projects, reports and spend they belong to. Every run
-adds one row saying what it seeded and, on a reset, what it cleared. The demo users the data needs
-are made if missing (with a random password nobody is shown) and set active with their roles,
-except the demo ethics reviewer, who is left inactive (`INACTIVE_ROLES`); their passwords are
-left alone.
+audit table stays append-only: nothing in it is updated or deleted, and every run adds one row
+saying what it seeded and, on a reset, what it cleared. The seeded history rows (item 8.6) are
+audit rows too, so each is written once, on the first seed, and never rewritten: they keep their
+first-seed dates, and a later reset, whose project in delivery moves with today, leaves them as
+they are. The demo users the data needs are made if missing (with a random password nobody is
+shown) and set active with their roles, except the demo ethics reviewer, who is left inactive
+(`INACTIVE_ROLES`); their passwords are left alone.
 
 The internal "PragMattie Sync" project is not seeded: it is imported from its own record
 (`python -m app.imports.pragmattie_sync`, item 8.5). The import marks it `imported` and leaves
@@ -2132,8 +2132,8 @@ def history(start: date) -> list[Past]:
     the feature tables hold, the decision log has every kind of decision (item 8.2). A run that
     worked agrees with the records: it drafted text the records label as the agent's, ran in
     shadow and saved nothing, or skipped. Runs near the project in delivery are placed by
-    `start`, so they fall in the Agents page's windows on the day they are written, and a reset
-    writes them again from its own `start`."""
+    `start`, so they fall in the Agents page's windows on the day they are first written; they
+    keep those dates after a later reset."""
 
     def day(offset: int, hour: int) -> datetime:
         return _at(start + timedelta(days=offset), hour)
@@ -2562,45 +2562,14 @@ def _cost(agent: str, tokens: tuple[int, int] | None, settings: Any) -> Decimal 
     return total.quantize(COST_PLACES, rounding=ROUND_UP)
 
 
-def clear_history(db: Session) -> int:
-    """Delete the seeded history rows; how many there were. Only rows the seed wrote go: each
-    has a seeded history key and the seed's label, and is nobody's decision. They are deleted on
-    the plain connection, as a reset does with the other append-only rows of what it rebuilds,
-    so they can be written again from the reset's `delivery_start`."""
-    rows = history(SEEDED_AT.date())
-    keys = {(past.agent, past.subject_type, past.subject) for past in rows}
-    agents = {past.agent for past in rows}
-
-    def seeded(row: Any) -> bool:
-        key = (row.agent, row.subject_type, row.subject_id)
-        return key in keys and (row.action_taken or {}).get("label") == HISTORY_LABEL
-
-    # Read as plain columns, so no deleted row is left in the session.
-    columns = (
-        AuditDecision.id,
-        AuditDecision.agent,
-        AuditDecision.subject_type,
-        AuditDecision.subject_id,
-        AuditDecision.action_taken,
-    )
-    query = select(*columns).where(AuditDecision.agent.in_(agents), AuditDecision.version == 1)
-    ids = [row.id for row in db.execute(query) if seeded(row)]
-    if ids:
-        table = AuditDecision.__table__
-        db.connection().execute(delete(table).where(table.c.id.in_(ids)))
-    return len(ids)
-
-
-def seed_history(db: Session, people: dict, start: date, *, replace: bool = False) -> int:
-    """Write the seeded history rows that aren't there yet, or with `replace` (a reset) all of
-    them afresh; how many were written. A row is keyed by its agent, subject and attempt, and
-    its subject is a seed key, so seeding again adds nothing, and a reset puts every row back
-    from the same `start` as the projects it rebuilds. Each row names its project's seed key,
-    which the decision log follows to the project as it is now."""
+def seed_history(db: Session, people: dict, start: date) -> int:
+    """Write the seeded history rows that aren't there yet; how many were written. A row is
+    keyed by its agent, subject and attempt, and its subject is a seed key, so it survives a
+    reset unchanged: the audit stays append-only, seeding again adds nothing, and each row keeps
+    the dates it was first written with. Each row names its project's seed key, which the
+    decision log follows to the project as it is now."""
     from app.config import get_settings
 
-    if replace:
-        clear_history(db)
     settings = get_settings()
     attempts: dict[tuple[str, str, str], int] = {}
     written = 0
@@ -2685,8 +2654,8 @@ def seed(
     PragMattie Sync's record afresh from the files in `import_folder` (by default the import's
     own folder). Risks are scored from `policy`, by default the risk policy. The policies are
     loaded before anything is written, so a `PolicyError` changes nothing. Adds the seeded
-    history rows not yet written (with `reset`, writes them all afresh) and one audit row for the
-    run. The caller commits."""
+    history rows not yet written (never rewriting one) and one audit row for the run. The caller
+    commits."""
     policy = policy or risk_policy()
     gates, rules = get_policies().gates, get_changes()
     policies.get_reporting()  # the seeded status reports are rated from it
@@ -2728,7 +2697,7 @@ def seed(
             _build_project(db, project, people, gates, rules, start)
         else:
             _ensure_plan(db, project)
-    written = seed_history(db, people, start, replace=reset)
+    written = seed_history(db, people, start)
     result = SeedResult(len(CLIENTS), len(PROJECTS), len(REQUESTS), len(RISKS), cleared)
     if reset:
         result.imported = _import_pragmattie_sync(db, import_folder)
@@ -2760,8 +2729,8 @@ def seed(
                 "closure_report_sections": sum(len(f["agent"]) for f in finished),
                 "lessons": sum(1 for f in finished for x in f["lessons"] if x["source"] == "agent"),
             },
-            # Past runs and decisions, labelled as seeded history (item 8.6): written once each,
-            # and afresh on a reset so they move with the projects.
+            # Past runs and decisions, labelled as seeded history (item 8.6): written once each
+            # and never rewritten, so a reset keeps their first-seed dates.
             "history_rows": {"written": written, "total": len(history(start))},
             "pragmattie_sync_import": result.imported,
             "cleared": asdict(cleared) if reset else None,
