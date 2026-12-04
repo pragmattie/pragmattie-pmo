@@ -12,7 +12,7 @@ simulated client (`app.simulated_client`) answers only its proposals.
 
 A project's `origin` (item 8.5) is `native`, or `imported` for one made from another product's
 record by an import command (`app.imports`). An imported project is read-only: every write route
-refuses it (`app.projects.refuse_if_imported`) and the orchestrator never acts on it.
+refuses it (`app.projects.read_only_if_imported`) and the orchestrator never acts on it.
 `import_key` names the record it came from, so importing again finds the same project.
 """
 

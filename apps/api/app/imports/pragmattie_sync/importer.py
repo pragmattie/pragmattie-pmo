@@ -16,7 +16,8 @@ snapshot, in the caller's transaction:
   so later snapshots never move its dates.
 - **Spend**: one entry per day that has implementer or reviewer runs, in USD. Each entry is the
   running total to that day (spend entries are figures to date), summed as `Decimal` and rounded to
-  the cent once, so the newest entry equals the export's run costs to the cent.
+  the cent once, so the newest entry equals the export's run costs to the cent. No person here
+  entered them, so their `created_by` is empty and the delivery view shows them as v1's record.
 - **Decisions**: each v1 decision row (risk tier, gate verdict, review, release; implementer runs
   are spend, not decisions), and each decided approval, is one `v1_governance` audit row
   keeping v1's time, actor and tier, matched by its v1 key, so it is never added twice. It names
@@ -440,6 +441,18 @@ def _gate_times(milestones: list[Milestone], created: datetime) -> dict[str, dat
     return {"go_ahead": created, "acceptance": finished, "close_out": finished}
 
 
+def check_gates(stage: str) -> None:
+    """Stop the import, before anything is written, when the gates file lacks a gate the stage
+    has passed: the record would otherwise be missing a gate with nothing to say so."""
+    known = get_policies().gates.gates
+    for gate_id in PASSED[stage]:
+        if gate_id not in known:
+            raise ImportFailed(
+                f"The gates file has no gate '{gate_id}', which the project's {stage} stage has "
+                "passed, so the import can't record it. Add the gate or check the gates file."
+            )
+
+
 def _gates(
     db: Session,
     project: Project,
@@ -449,9 +462,8 @@ def _gates(
     counts: Counts,
 ) -> None:
     """Record each gate the stage has passed, as passed by v1's record with no person as its
-    decider, and baseline 1 from the go-ahead record. A gate the gates file doesn't have is left
-    out."""
-    known = get_policies().gates.gates
+    decider, and baseline 1 from the go-ahead record. `run` has already checked that the gates
+    file has every one (`check_gates`)."""
     have = set(
         db.scalars(
             select(GateDecision.gate_id).where(
@@ -460,7 +472,7 @@ def _gates(
         )
     )
     for gate_id in PASSED[stage]:
-        if gate_id in have or gate_id not in known:
+        if gate_id in have:
             continue
         decision = GateDecision(
             gate_id=gate_id,
@@ -483,9 +495,10 @@ def _gates(
     db.flush()
 
 
-def _spend(db: Session, project: Project, days: list[tuple[date, Decimal, int]], pm: User) -> int:
+def _spend(db: Session, project: Project, days: list[tuple[date, Decimal, int]]) -> int:
     """Add the day entries that are missing or differ, oldest first. Once one differs, every
-    later day is written again, so the newest entry is always the export's total."""
+    later day is written again, so the newest entry is always the export's total. No person here
+    entered them, so `created_by` is empty: they are v1's record."""
     newest: dict[date, ProjectSpend] = {}
     stmt = select(ProjectSpend).where(ProjectSpend.project_id == project.id)
     for row in db.scalars(stmt.order_by(ProjectSpend.id)):
@@ -503,7 +516,7 @@ def _spend(db: Session, project: Project, days: list[tuple[date, Decimal, int]],
                 as_of=day,
                 note=f"Agent run costs to date in USD from v1's record ({runs} runs this day).",
                 supersedes_id=current.id if current is not None else None,
-                created_by=pm.id,
+                created_by=None,
                 created_at=datetime.combine(day, datetime.max.time()).replace(microsecond=0),
             )
         )
@@ -660,6 +673,7 @@ def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Resu
     decisions = list(export.get("decisions") or [])
     days = daily_spend(decisions)
     stage, status = stage_of(milestones, decisions)
+    check_gates(stage)
     created = min(
         (m.created_at for m in milestones if m.created_at is not None),
         default=_when(snapshot.get("taken_at"), f"{SNAPSHOT_FILE} taken_at"),
@@ -675,7 +689,7 @@ def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Resu
     counts.project_created, counts.project_updated = made, updated
     _gates(db, project, plan, stage, _gate_times(milestones, created), counts)
     _progress(db, plan, milestones, counts)
-    counts.spend_entries = _spend(db, project, days, pm)
+    counts.spend_entries = _spend(db, project, days)
     counts.decisions, linked = _decisions(db, export)
     if counts.changed or reset:
         record_decision(

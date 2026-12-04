@@ -5,6 +5,7 @@ it and every write route refusing it. No test reaches GitHub or v1."""
 
 import json
 import shutil
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -16,8 +17,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import decisions
-from app.authz import passes_guard
 from app import policy as policy_module
+from app.authz import passes_guard
 from app.db import engine
 from app.delivery import newest_spend
 from app.imports.pragmattie_sync import __main__ as command
@@ -165,6 +166,8 @@ def test_the_import_makes_the_project_its_plan_spend_and_decisions(db, inputs):
         (date(2026, 1, 12), Decimal("1.63")),
         (date(2026, 2, 3), Decimal("1.64")),
     ]
+    # No person here entered them: they are v1's record, not the demo project manager's.
+    assert {s.created_by for s in spend} == {None}
     # Six decisions (risk tier, gate verdicts, reviews, release) and the two decided approvals.
     # The two implementer runs are spend, not decisions; the pending approval is not a decision.
     assert len(_v1_rows(db)) == 8 == result.decisions_linked
@@ -284,6 +287,28 @@ def test_a_missing_input_stops_with_a_plain_message(db, inputs, capsys, monkeypa
     assert command.main([]) == 2
     err = capsys.readouterr().err
     assert "export.json is missing" in err and "sdlc.export_rebuild" in err
+
+
+def test_a_gate_missing_from_the_gates_file_stops_the_import(db, inputs, monkeypatch):
+    real = policy_module.get_policies()
+    without = {gate_id: g for gate_id, g in real.gates.gates.items() if gate_id != "go_ahead"}
+    policies = replace(real, gates=replace(real.gates, gates=without))
+    monkeypatch.setattr(importer, "get_policies", lambda: policies)
+    with pytest.raises(importer.ImportFailed, match="no gate 'go_ahead'"):
+        importer.run(db, folder=inputs)
+    # It stops before anything is written.
+    assert db.scalar(select(func.count()).select_from(Project)) == 0
+
+
+def test_the_delivery_view_shows_the_spend_as_from_v1s_record(db, inputs, client, sign_in):
+    result = _import(db, inputs)
+    sign_in(client, db, "auditor")
+    delivery = client.get(f"/api/v1/projects/{result.project_id}/delivery").json()
+    assert delivery["spend"]["items"]
+    for entry in delivery["spend"]["items"]:
+        assert entry["created_by"] is None
+        assert entry["from_v1_record"] is True
+        assert entry["created_by_name"] == "v1's record"
 
 
 def test_the_seed_and_its_reset_leave_the_imported_project_alone(db, inputs):

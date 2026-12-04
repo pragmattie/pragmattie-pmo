@@ -86,6 +86,8 @@ PROJECT_NOT_FOUND = "project not found"
 MILESTONE_NOT_FOUND = "milestone not found"
 DELIVERABLE_NOT_FOUND = "deliverable not found"
 STALE = "this has changed since you read it; reload it and try again"
+# Who entered an imported project's spend (item 8.5): nobody here, it is v1's run costs.
+V1_SPEND_BY = "v1's record"
 FUTURE_DATE = "a milestone can't be reached after today"
 ACCEPTED_HERE = "only the acceptance step sets a deliverable to accepted"
 ALREADY_ACCEPTED = "this deliverable is accepted; only the acceptance step changes it"
@@ -333,10 +335,17 @@ def _locked_project(db: Session, user: User, project_id: int, action: str) -> Pr
 
 
 def _spend_out(db: Session, rows: list[ProjectSpend]) -> list[SpendOut]:
-    people = _names(db, User, {r.created_by for r in rows}, User.display_name)
+    # An entry with no author is an imported project's (item 8.5): v1's run costs.
+    people: dict[int | None, str] = {
+        None: V1_SPEND_BY,
+        **_names(db, User, {r.created_by for r in rows} - {None}, User.display_name),
+    }
     return [
         SpendOut.model_validate(row).model_copy(
-            update={"created_by_name": people.get(row.created_by)}
+            update={
+                "created_by_name": people.get(row.created_by),
+                "from_v1_record": row.created_by is None,
+            }
         )
         for row in rows
     ]

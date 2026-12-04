@@ -570,7 +570,8 @@ async function spend() {
                 (corrects entry {{ entry.supersedes_id }})
               </span>
             </td>
-            <td>{{ entry.created_by_name ?? 'Unknown' }}</td>
+            <td v-if="entry.from_v1_record" data-test="spend-by-v1">From v1's record</td>
+            <td v-else>{{ entry.created_by_name ?? 'Unknown' }}</td>
           </tr>
         </tbody>
       </v-table>

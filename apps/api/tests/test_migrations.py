@@ -451,6 +451,9 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
         # 0035: a gate passed by v1's record names no decider.
         gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
         assert gate_columns["decided_by"]["nullable"] is True
+        # 0035: an imported project's spend entry (v1's run costs) names no author.
+        spend_columns = {c["name"]: c for c in inspector.get_columns("project_spend")}
+        assert spend_columns["created_by"]["nullable"] is True
         # Fails if the models and the migrations disagree.
         command.check(config)
         command.downgrade(config, "0034")
@@ -459,6 +462,8 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
         assert not project_columns & {"origin", "import_key"}
         gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
         assert gate_columns["decided_by"]["nullable"] is False
+        spend_columns = {c["name"]: c for c in inspector.get_columns("project_spend")}
+        assert spend_columns["created_by"]["nullable"] is False
         assert "ck_projects_origin" not in {
             ck["name"] for ck in inspector.get_check_constraints("projects")
         }

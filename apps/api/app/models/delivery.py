@@ -82,7 +82,9 @@ class ProjectSpend(Base):
     supersedes_id: Mapped[int | None] = mapped_column(
         ForeignKey(f"{SPEND_TABLE}.id", name="fk_project_spend_supersedes"), index=True
     )
-    created_by: Mapped[int] = mapped_column(
+    # Empty only for an imported project's entry (item 8.5): v1's run costs, entered by no
+    # person here.
+    created_by: Mapped[int | None] = mapped_column(
         ForeignKey(f"{USERS_TABLE}.id", name="fk_project_spend_created_by"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
