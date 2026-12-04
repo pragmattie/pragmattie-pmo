@@ -2140,6 +2140,11 @@ def history(start: date) -> list[Past]:
     def day(offset: int, hour: int) -> datetime:
         return _at(start + timedelta(days=offset), hour)
 
+    # The project in delivery's first two report periods, as its reports have them: the period
+    # holding `start`, then the next. Each draft run falls on its own period's last day.
+    kind, due_day = PLANS[ROUTE]["report_period"], PLANS[ROUTE]["report_due_day"]
+    week_one = report_rules.periods(kind, due_day, start, start)[-1]
+    week_two = report_rules.next_period(kind, due_day, week_one)
     shadow = {"mode": "shadow", "saved": False}
     yard_request = next(r for r in REQUESTS if r["seed_key"] == YARD_REQUEST)
     reviewed = yard_request["at"] + timedelta(days=1)
@@ -2298,7 +2303,7 @@ def history(start: date) -> list[Past]:
             "project",
             ROUTE,
             ROUTE,
-            day(4, 8),
+            _at(week_one.end, 8),
             PM,
             "Wait for the carrier's call at nine before week one is drafted.",
         ),
@@ -2307,7 +2312,7 @@ def history(start: date) -> list[Past]:
             "status_report",
             f"{ROUTE}:report-1",
             ROUTE,
-            day(4, 10),
+            _at(week_one.end, 10),
             action={"action": "draft", "mode": "enforce", "sections": ["summary"]},
             tokens=(2240, 380),
         ),
@@ -2360,7 +2365,7 @@ def history(start: date) -> list[Past]:
             "status_report",
             f"{ROUTE}:report-2",
             ROUTE,
-            day(11, 9),
+            _at(week_two.end, 9),
             "error",
             action={"action": "draft", "mode": "enforce", "saved": False},
             error=MODEL_STOPPED,
@@ -2371,7 +2376,7 @@ def history(start: date) -> list[Past]:
             "status_report",
             f"{ROUTE}:report-2",
             ROUTE,
-            day(11, 10),
+            _at(week_two.end, 10),
             action={"action": "draft", "mode": "enforce", "sections": ["summary", "next"]},
             tokens=(2460, 520),
         ),
