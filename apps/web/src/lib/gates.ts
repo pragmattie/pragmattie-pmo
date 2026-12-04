@@ -5,6 +5,7 @@
 // (the gates policy); the web only shows them and hides the decision buttons from roles that
 // can't use them. The API checks everything again.
 
+import type { EthicsSeat } from './ethics'
 import { call, type Page, type Person } from './risks'
 
 export type GateOutcome = 'pass' | 'return' | 'decline'
@@ -50,6 +51,8 @@ interface GateBase {
   checks_met: boolean
   policy_version: string
   latest_decision: GateDecision | null
+  // The ethics review seat (item 8.4) on a covered gate of high-impact AI work; null elsewhere.
+  ethics_review?: EthicsSeat | null
 }
 
 // A request at the approval gate.

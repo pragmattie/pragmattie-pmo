@@ -109,10 +109,28 @@ const AGENT = decision({
   },
 })
 
+// Item 8.4: the simulated ethics reviewer's review, never shown as a person's.
+const ETHICS = decision({
+  kind: 'ethics_review',
+  kind_title: 'Ethics review',
+  summary: 'Simulated ethics review at the approval gate: objections raised',
+  subject_type: 'request',
+  subject_id: '6',
+  subject_title: 'Request 6',
+  project_id: null,
+  project_name: null,
+  request_id: 6,
+  actor: 'Simulated ethics review',
+  actor_kind: 'simulated',
+  outcome: 'reviewed',
+  reason: null,
+  source_ref: 'audit:5',
+})
+
 function page(): DecisionPage {
   return {
-    items: [decision(), SIMULATED, V1, AGENT],
-    total: 4,
+    items: [decision(), SIMULATED, V1, AGENT, ETHICS],
+    total: 5,
     limit: 50,
     offset: 0,
     kinds: [{ id: 'risk_acceptance', title: 'Risk acceptance' }],
@@ -205,6 +223,7 @@ describe('decision log words', () => {
     expect(actorText(SIMULATED)).toBe('Simulated client (simulated)')
     expect(actorText(V1)).toBe('v1 governance')
     expect(actorText(AGENT)).toBe('Planner agent (agent)')
+    expect(actorText(ETHICS)).toBe('Simulated ethics review (simulated)')
   })
 
   it("opens an agent's entry to its inputs, output, model, tokens and cost", () => {
@@ -284,5 +303,8 @@ describe('the decision log page', () => {
     expect(wrapper.find('[data-test="actor-audit:2"]').text()).toBe('Simulated client (simulated)')
     expect(wrapper.find('[data-test="actor-audit:3"]').text()).toBe('v1 governance')
     expect(wrapper.find('[data-test="actor-audit:4"]').text()).toBe('Planner agent (agent)')
+    expect(wrapper.find('[data-test="actor-audit:5"]').text()).toBe(
+      'Simulated ethics review (simulated)',
+    )
   })
 })

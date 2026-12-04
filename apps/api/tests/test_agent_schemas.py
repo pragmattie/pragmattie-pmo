@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from policy_files import policies_dir
 from sqlalchemy.orm import Session
 
 from app import risks
 from app.agents import (
     closure_agent,
+    ethics_reviewer_agent,
     intake_agent,
     planner_agent,
     proposal_agent,
@@ -41,6 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 # Every schema an agent sends as `output_config.format.schema`.
 SCHEMAS = {
     "closure_agent.OUTPUT_SCHEMA": closure_agent.OUTPUT_SCHEMA,
+    "ethics_reviewer_agent.OUTPUT_SCHEMA": ethics_reviewer_agent.OUTPUT_SCHEMA,
     "intake_agent.OUTPUT_SCHEMA": intake_agent.OUTPUT_SCHEMA,
     "planner_agent.OUTPUT_SCHEMA": planner_agent.OUTPUT_SCHEMA,
     "proposal_agent.OUTPUT_SCHEMA": proposal_agent.OUTPUT_SCHEMA,
@@ -156,7 +159,7 @@ def _sent_schemas(db: Session) -> dict[str, dict]:
     """Run every agent task once against a capturing client and return the schema each request
     actually sends as `output_config.format.schema`, by task."""
     settings = get_settings()
-    policy = load_policies(REPO_ROOT / "policies").risk
+    policy = load_policies(policies_dir()).risk
     user = User(
         email="pm@pmo.example", display_name="PM", password_hash="x", role="project_manager"
     )

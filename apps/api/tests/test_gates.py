@@ -3,6 +3,7 @@
 import hashlib
 
 import pytest
+from ethics_files import add_clear_review
 from fastapi.testclient import TestClient
 from policy_files import gates_file
 from sqlalchemy import select
@@ -192,12 +193,14 @@ def test_a_sponsor_passes_a_request_when_every_criterion_is_met(web, db, pm, spo
 
 def test_an_ai_request_passes_with_green_and_owned_yellow(web, db, pm, sponsor):
     rid = _submitted(web, pm, uses_ai=True)
+    add_clear_review("request", rid)  # a yellow area makes it high-impact (item 8.4)
     assert _decide(sponsor, rid).status_code == 200
     assert _status(db, rid) == "approved"
 
 
 def test_a_red_readiness_check_blocks_pass_with_a_409_naming_it(web, db, pm, sponsor):
     rid = _submitted(web, pm, uses_ai=True, approach_rating="red")
+    add_clear_review("request", rid)  # so only the readiness check is unmet
     response = _decide(sponsor, rid)
     assert _unmet_ids(response) == ["readiness_not_red"]
     [unmet] = response.json()["detail"]["unmet"]
@@ -214,6 +217,7 @@ def test_a_red_readiness_check_blocks_pass_with_a_409_naming_it(web, db, pm, spo
 
 def test_an_unowned_yellow_area_blocks_pass(web, db, sign_in, pm, sponsor):
     rid = _submitted(web, pm, uses_ai=True)
+    add_clear_review("request", rid)
     _, other_pm = _client(db, sign_in, "project_manager", "other.pm@pmo.example")
     pm.is_active = False  # the action's owner leaves
     db.commit()
@@ -472,10 +476,12 @@ def placeholder(tmp_path, monkeypatch):
 
 
 def test_the_routes_answer_503_until_the_gates_file_is_applied(web, db, pm, sponsor, placeholder):
-    from app.policy import get_policies
+    """Fail closed (item 8.4): the live file without its `ethics_review` section is refused, so
+    the gate routes answer 503 until a person applies the draft."""
+    from policy_files import APPLIED_POLICIES
 
-    if get_policies().gates.gates:
-        pytest.skip("the gates file has been applied")
+    if "ethics_review:" in (APPLIED_POLICIES / "gates.yaml").read_text():
+        pytest.skip("the gates file with the ethics review seat has been applied")
     rid = _submitted(web, pm)
     for response in (web.get(f"{URL}/{rid}/gate"), _decide(sponsor, rid)):
         assert response.status_code == 503

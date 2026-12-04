@@ -203,3 +203,9 @@ export function states(board: Board): Map<string, string> {
 export const boardApi = {
   get: (filters: BoardFilters) => call<Board>(`/api/v1/board${boardQuery(filters)}`),
 }
+
+// A card whose ethics review step the simulated ethics reviewer takes, or whose open objections it
+// raised (item 8.4): labelled "Simulated ethics review", never "Simulated client".
+export function ethicsSimulated(card: Pick<Card, 'waiting'>): boolean {
+  return card.waiting.some((w) => w.step === 'ethics_review' && w.simulated)
+}

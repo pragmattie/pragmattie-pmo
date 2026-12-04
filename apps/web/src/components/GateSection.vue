@@ -18,6 +18,7 @@ import {
   readyToPass,
 } from '../lib/gates'
 import { ApiError, type Person } from '../lib/risks'
+import EthicsReviewSection from './EthicsReviewSection.vue'
 import { useAuthStore } from '../stores/auth'
 
 // A stage gate: the approval gate on a request, or the go-ahead or acceptance gate on a project. Each criterion
@@ -210,6 +211,14 @@ async function send() {
           </div>
         </v-list-item>
       </v-list>
+
+      <EthicsReviewSection
+        v-if="gate.ethics_review && (subject === 'request' || subject === 'project')"
+        :seat="gate.ethics_review"
+        :subject="subject"
+        :subject-id="subjectId"
+        @changed="load"
+      />
 
       <p v-if="decision" class="text-body-2 mt-2" data-test="gate-decision">
         {{ outcomeText(decision.outcome, subject) }} by

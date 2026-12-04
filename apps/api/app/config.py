@@ -120,6 +120,12 @@ class Settings(BaseSettings):
     closure_agent_max_tokens: int = Field(default=4096, ge=256, le=32000)
     closure_agent_input_usd_per_mtok: Decimal = Field(default=Decimal("2"), ge=0)
     closure_agent_output_usd_per_mtok: Decimal = Field(default=Decimal("10"), ge=0)
+    # The simulated ethics reviewer (app/agents/ethics_reviewer_agent.py, item 8.4), set the
+    # same way.
+    ethics_reviewer_agent_model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    ethics_reviewer_agent_max_tokens: int = Field(default=2048, ge=256, le=32000)
+    ethics_reviewer_agent_input_usd_per_mtok: Decimal = Field(default=Decimal("2"), ge=0)
+    ethics_reviewer_agent_output_usd_per_mtok: Decimal = Field(default=Decimal("10"), ge=0)
 
     # The planner agent (app/agents/planner_agent.py), set the same way as the risk agent.
     planner_agent_model: str = Field(default="claude-sonnet-5-5", min_length=1)

@@ -8,6 +8,7 @@ from app.models.baseline import ProjectBaseline
 from app.models.change import ChangeRequest
 from app.models.closure import ClosureBenefit, ClosureReport, Lesson
 from app.models.delivery import DeliverableAcceptance, ProjectSpend
+from app.models.ethics import EthicsReview
 from app.models.gate import GateDecision
 from app.models.intake import (
     ProjectRequest,
@@ -33,6 +34,7 @@ __all__ = [
     "ClosureBenefit",
     "ClosureReport",
     "DeliverableAcceptance",
+    "EthicsReview",
     "GateDecision",
     "InboxItem",
     "Lesson",

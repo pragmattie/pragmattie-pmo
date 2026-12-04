@@ -16,6 +16,7 @@ from app.api import (
     closure,
     decisions,
     delivery,
+    ethics,
     gates,
     health,
     inbox,
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     api.include_router(changes.router)
     api.include_router(closure.router)
     api.include_router(decisions.router)
+    api.include_router(ethics.router)
     api.include_router(delivery.router)
     api.include_router(inbox.router)
     api.include_router(intake.router)

@@ -17,6 +17,25 @@ os.environ["ARGON2_PARALLELISM"] = "1"
 # the Secure flag turn this on themselves; the real default is on (see app/config.py).
 os.environ["COOKIE_SECURE"] = "false"
 
+
+def _policies_with_drafts() -> str:
+    """A policies directory for the run: the applied files, with each draft pending in
+    ci/proposed/policies/ in its place, so the code is tested against the files it was built for
+    (item 8.4 makes the gates file's `ethics_review` section required). Once a person applies the
+    drafts, this is a copy of policies/."""
+    import shutil
+
+    root = Path(__file__).resolve().parents[3]
+    target = Path(tempfile.mkdtemp()) / "policies"
+    target.mkdir()
+    for folder in (root / "policies", root / "ci" / "proposed" / "policies"):
+        for path in folder.glob("*.yaml"):
+            shutil.copy(path, target)
+    return str(target)
+
+
+os.environ["POLICIES_DIR"] = _policies_with_drafts()
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402

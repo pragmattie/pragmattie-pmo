@@ -155,13 +155,28 @@ class Gate:
     criteria: tuple[Criterion, ...]
 
 
+# The ethics review seat (item 8.4): the gates it may cover, and what can make work high-impact.
+ETHICS_GATES = ("approval", "go_ahead")
+ETHICS_TRIGGERS = ("readiness_not_green", "needs_judgement_risk", "high_impact_flag")
+
+
+@dataclass(frozen=True)
+class EthicsReviewRule:
+    """Which gates have an ethics review seat, and the triggers that make AI work high-impact."""
+
+    gates: tuple[str, ...]
+    triggers: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class GatesPolicy:
     """The stage gates, by id in file order. `digest` is the SHA-256 of the file as loaded, so a
-    decision records exactly which rules applied. An empty `gates` is the placeholder."""
+    decision records exactly which rules applied. An empty `gates` is the placeholder, and only
+    the placeholder may leave out `ethics_review` (item 8.4)."""
 
     gates: Mapping[str, Gate]
     digest: str = ""
+    ethics_review: EthicsReviewRule | None = None
 
 
 @dataclass(frozen=True)
@@ -488,10 +503,33 @@ def _parse_criterion(entry: Any, at: str) -> Criterion:
     return Criterion(id=criterion_id, text=text, check=check)
 
 
+def _names_list(value: Any, where: str, allowed: tuple[str, ...], what: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise PolicyError(f"{where}: expected a non-empty list of {what}s")
+    for name in value:
+        _choice(name, where, allowed, what)
+    if len(set(value)) != len(value):
+        raise PolicyError(f"{where}: {what}s must not repeat")
+    return tuple(value)
+
+
+def _parse_ethics_review(raw: Any, gates: Mapping[str, Gate], where: str) -> EthicsReviewRule:
+    at = f"{where} ethics_review"
+    raw = _mapping(raw, at)
+    _keys(raw, at, ("gates", "triggers"))
+    covered = _names_list(raw["gates"], f"{at}.gates", ETHICS_GATES, "gate")
+    undefined = [gate for gate in covered if gate not in gates]
+    if undefined:
+        raise PolicyError(f"{at}.gates: not defined in this file: {', '.join(undefined)}")
+    triggers = _names_list(raw["triggers"], f"{at}.triggers", ETHICS_TRIGGERS, "trigger")
+    return EthicsReviewRule(gates=covered, triggers=triggers)
+
+
 def parse_gates(data: dict, where: str = "gates.yaml", digest: str = "") -> GatesPolicy:
-    """The gates; an empty list is the placeholder (no gate can be decided yet)."""
+    """The gates; an empty list is the placeholder (no gate can be decided yet). Any other file
+    needs the `ethics_review` section (item 8.4): without it the file is refused."""
     roles = tuple(role.value for role in Role)
-    _keys(data, where, ("version", "gates"))
+    _keys(data, where, ("version", "gates"), ("ethics_review",))
     raw = data["gates"]
     if not isinstance(raw, list):
         raise PolicyError(f"{where} gates: expected a list of gates")
@@ -548,7 +586,15 @@ def parse_gates(data: dict, where: str = "gates.yaml", digest: str = "") -> Gate
             deciders=tuple(deciders),
             criteria=tuple(criteria),
         )
-    return GatesPolicy(gates=MappingProxyType(gates), digest=digest)
+    ethics = None
+    if "ethics_review" in data:
+        ethics = _parse_ethics_review(data["ethics_review"], gates, where)
+    elif gates:
+        raise PolicyError(
+            f"{where}: missing keys: ethics_review (the ethics review seat, item 8.4, is required "
+            "once any gate is defined)"
+        )
+    return GatesPolicy(gates=MappingProxyType(gates), digest=digest, ethics_review=ethics)
 
 
 def load_policies(directory: Path | str) -> Policies:
@@ -784,7 +830,7 @@ def _parse_autonomy_step(step_id: str, entry: Any, where: str) -> Step:
     permission = autonomy.who_permission(step_id)
     if not can(who, Action(permission)):
         raise PolicyError(f"{at}.who: {who} can't take {step_id}: it needs {permission}")
-    fixed = autonomy.FLAG_WHO.get(step_id)
+    fixed = autonomy.FLAG_WHO.get(step_id) or autonomy.FIXED_WHO.get(step_id)
     if fixed is not None and who != fixed:
         raise PolicyError(f"{at}.who: {who} can't take {step_id}: it always goes to the {fixed}")
 

@@ -47,3 +47,11 @@ def reporting_dir() -> Path:
     if (DRAFT_POLICIES / "reporting.yaml").exists():
         return DRAFT_POLICIES
     return APPLIED_POLICIES
+
+
+def policies_dir() -> Path:
+    """The run's policies directory (conftest): the applied files with any pending draft in its
+    place, so a test reads the files the code was built for."""
+    import os
+
+    return Path(os.environ["POLICIES_DIR"])

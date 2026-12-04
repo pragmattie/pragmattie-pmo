@@ -41,6 +41,9 @@ export interface InboxEntry {
   gate_id?: string | null
   facts: InboxFact[]
   recommendation: string
+  // An ethics review item about the simulated ethics reviewer's review (item 8.4).
+  simulated?: boolean
+  label?: string | null
 }
 
 export const POLL_MS = 15_000
@@ -87,6 +90,7 @@ const STEP_TITLES: Record<string, string> = {
   client_answer: "Record the client's answer",
   client_acceptance: 'Record the answer on a deliverable',
   pass_gate: 'Decide the gate',
+  ethics_review: 'Ethics review',
   decide_change_pm: 'Decide a change request',
   decide_change_sponsor: 'Decide a change request',
   draft_status_report: 'Write the status report',
@@ -142,7 +146,8 @@ export function gateSubjectFor(entry: Pick<InboxEntry, 'subject_type' | 'gate_id
 export type DecisionForm = 'gate' | 'risk' | 'proposal' | 'changes' | 'link'
 
 export function formFor(entry: Pick<InboxEntry, 'step' | 'subject_type'>): DecisionForm {
-  if (entry.step === 'pass_gate') return 'gate'
+  // An ethics review item (item 8.4) opens the gate, whose ethics review section has its form.
+  if (entry.step === 'pass_gate' || entry.step === 'ethics_review') return 'gate'
   if (entry.subject_type === 'risk') return 'risk'
   if (entry.subject_type === 'proposal') return 'proposal'
   if (entry.subject_type === 'change_request') return 'changes'

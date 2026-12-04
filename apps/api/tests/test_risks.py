@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from policy_files import policies_dir
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -102,7 +103,7 @@ def _expected_from_yaml(probability: int, impact: int) -> tuple[int, str]:
 
 
 def test_the_impact_5_floor_raises_a_low_score():
-    policy = load_policies(REPO_ROOT / "policies").risk
+    policy = load_policies(policies_dir()).risk
     assert score_risk(policy, 1, 5) == (5, "Medium")
     assert score_risk(policy, 5, 1) == (5, "Low")
     assert score_risk(policy, None, 3) == (None, None)
@@ -599,7 +600,7 @@ def test_rescore_updates_changed_risks_with_one_audit_row_each(web, db, pm, proj
 
     # A stricter policy: Low now stops at 5.
     for name in ("approvers.yaml", "tiers.yaml", "gates.yaml", "risk.yaml"):
-        (tmp_path / name).write_text((REPO_ROOT / "policies" / name).read_text())
+        (tmp_path / name).write_text((policies_dir() / name).read_text())
     data = yaml.safe_load(RISK_YAML.read_text())
     data["priority_bands"][0]["max_score"] = 5
     data["priority_bands"][1]["min_score"] = 6
@@ -673,7 +674,7 @@ def _actions(db: Session) -> list[str]:
 
 
 def test_the_band_owner_rank_decides_who_may_accept():
-    policy = load_policies(REPO_ROOT / "policies").risk
+    policy = load_policies(policies_dir()).risk
     assert may_accept_band("project_manager", "Low", policy)
     assert not may_accept_band("project_manager", "Medium", policy)
     assert not may_accept_band("project_manager", "High", policy)
@@ -1079,7 +1080,7 @@ def test_rescore_reopens_an_accepted_risk_that_rises(web, db, pm, project, tmp_p
     risk = _create(web, project.id, probability=2, impact=3).json()  # 6: Low
     _accept(web, project.id, risk)
     for name in ("approvers.yaml", "tiers.yaml", "gates.yaml", "risk.yaml"):
-        (tmp_path / name).write_text((REPO_ROOT / "policies" / name).read_text())
+        (tmp_path / name).write_text((policies_dir() / name).read_text())
     data = yaml.safe_load(RISK_YAML.read_text())
     data["priority_bands"][0]["max_score"] = 5
     data["priority_bands"][1]["min_score"] = 6

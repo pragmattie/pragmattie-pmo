@@ -99,6 +99,9 @@ class Project(Base):
         ForeignKey(f"{USERS_TABLE}.id", name="fk_projects_pm_user"), index=True
     )
     seed_key: Mapped[str | None] = mapped_column(String(64))
+    # Set by its sponsor or project manager: the project is high-impact AI work, so its
+    # go-ahead gate has an ethics review (item 8.4).
+    high_impact: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

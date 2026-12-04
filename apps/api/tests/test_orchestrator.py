@@ -11,7 +11,7 @@ from policy_files import reporting_dir
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_intake import add_value_case
+from test_intake import add_readiness, add_value_case
 from test_intake_agent import FakeClaude
 from test_intake_agent import _reply as intake_reply
 from test_risk_agent import _score_reply as score_reply
@@ -346,6 +346,10 @@ def _world(db: Session) -> dict[str, int]:
         "request_gate": _request(db, pm, status="submitted"),
     }
     add_value_case(ids["draft_readiness"], pm.id)
+    # Item 8.4: a submitted AI request with a yellow readiness area is high-impact AI work, so its
+    # approval gate's ethics review seat is a step.
+    ids["ethics_review"] = _request(db, pm, status="submitted", uses_ai=True)
+    add_readiness(ids["ethics_review"], pm.id, pm.id)
     bare = _project(db)
     ids["bare_project"] = bare.id
     ready = _project(db)

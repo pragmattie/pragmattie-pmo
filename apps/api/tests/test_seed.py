@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from policy_files import policies_dir
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -151,13 +152,13 @@ def test_every_project_with_seeded_risks_has_ai_and_ordinary_ones(db):
 def test_every_band_has_a_seeded_risk(db):
     seed(db)
     db.commit()
-    bands = [band.name for band in load_policies(REPO_ROOT / "policies").risk.priority_bands]
+    bands = [band.name for band in load_policies(policies_dir()).risk.priority_bands]
     assert bands == ["Low", "Medium", "High"]
     assert set(db.scalars(select(Risk.band))) == set(bands)
 
 
 def test_seeded_risks_are_scored_from_the_policy_and_valid(db):
-    policy = load_policies(REPO_ROOT / "policies").risk
+    policy = load_policies(policies_dir()).risk
     seed(db)
     db.commit()
     for risk in db.scalars(select(Risk)):

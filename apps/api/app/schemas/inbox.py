@@ -39,6 +39,10 @@ class InboxEntryOut(BaseModel):
     # The agent's case: the facts, and a recommendation code wrote from them.
     facts: list[FactOut]
     recommendation: str
+    # An ethics review item about the simulated ethics reviewer's review (item 8.4): always
+    # labelled "Simulated ethics review".
+    simulated: bool = False
+    label: str | None = None
 
 
 class InboxCountOut(BaseModel):

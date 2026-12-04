@@ -7,6 +7,7 @@ import {
   type BoardFilters,
   boardApi,
   cardLink,
+  ethicsSimulated,
   HIGHLIGHT_MS,
   healthColor,
   healthText,
@@ -22,6 +23,7 @@ import {
   updatedText,
   WAITING_CHOICES,
 } from '../lib/board'
+import { SIMULATED_ETHICS_LABEL } from '../lib/ethics'
 import { bandColor } from '../lib/risks'
 
 // The portfolio board: every request and project as a card in a column by stage, with what each
@@ -242,13 +244,22 @@ onUnmounted(() => {
                   Stopped
                 </v-chip>
                 <v-chip
-                  v-if="card.simulated"
+                  v-if="card.client_simulated || (card.simulated && !ethicsSimulated(card))"
                   size="small"
                   color="secondary"
                   variant="outlined"
                   data-test="card-simulated"
                 >
                   Simulated client
+                </v-chip>
+                <v-chip
+                  v-if="ethicsSimulated(card)"
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  data-test="card-simulated-ethics"
+                >
+                  {{ SIMULATED_ETHICS_LABEL }}
                 </v-chip>
               </div>
               <div class="text-body-2 d-flex align-center ga-1" data-test="card-risks">

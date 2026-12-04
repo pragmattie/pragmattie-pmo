@@ -404,6 +404,13 @@ def test_no_route_can_approve_decline_or_return_to_draft(web, db, pm):
         ("POST", "/api/v1/requests/{request_id}/gate"),
         # The intake agent drafts sections of a draft request; it never moves one (item 4.5).
         ("POST", "/api/v1/requests/{request_id}/draft"),
+        # The ethics review seat records reviews, answers and overrules, and the high-impact flag;
+        # the gate stays the sponsor's decision (item 8.4).
+        ("GET", "/api/v1/requests/{subject_id}/ethics-review"),
+        ("POST", "/api/v1/requests/{subject_id}/ethics-review"),
+        ("POST", "/api/v1/requests/{subject_id}/ethics-review/objections/{key}/answer"),
+        ("POST", "/api/v1/requests/{subject_id}/ethics-review/objections/{key}/overrule"),
+        ("PUT", "/api/v1/requests/{subject_id}/high-impact"),
     }
     rid = _ready(web, pm)
     _move(web, rid, "submit", 1)

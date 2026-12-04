@@ -224,6 +224,28 @@ describe('the Inbox page', () => {
     wrapper.unmount()
   })
 
+  it('labels an objection from the simulated ethics reviewer "Simulated ethics review"', async () => {
+    // Item 8.4: the project manager answers the simulated reviewer's objections from the inbox.
+    const objection = entry({
+      id: 31,
+      step: 'ethics_review',
+      who: 'project_manager',
+      reason: 'the simulated ethics reviewer raised 1 objection at the approval gate',
+      facts: [],
+      recommendation: 'Answer each objection: a change made, or a reason it stands.',
+      simulated: true,
+      label: 'Simulated ethics review',
+    })
+    vi.stubGlobal('fetch', signedInAs('project_manager', [objection, ITEMS.project_manager[1]]))
+    const { wrapper } = await mountAt('/inbox')
+    const found = wrapper.get('[data-test="inbox-item-item-31"]')
+    expect(found.get('[data-test="inbox-title"]').text()).toContain('Ethics review')
+    expect(found.get('[data-test="inbox-simulated"]').text()).toBe('Simulated ethics review')
+    const plain = wrapper.get('[data-test="inbox-item-item-2"]')
+    expect(plain.find('[data-test="inbox-simulated"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('links to the subject with from=inbox, and returns with that item expanded', async () => {
     vi.stubGlobal('fetch', signedInAs('project_manager'))
     const { wrapper } = await mountAt('/inbox?open=item-2')

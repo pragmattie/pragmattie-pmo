@@ -13,7 +13,9 @@ what it is waiting on, computed fresh on each read from the existing tables. Not
   plan"; a window step "Agent will submit the proposal at 14:20 UTC unless held"; a person step
   "Waiting on the sponsor: go-ahead gate". An agent step a person held, or that failed after its
   retries, has an open inbox item and waits on a person. A step the simulated client takes is
-  labelled simulated, and so is every card whose client is simulated (item 6.8: its contact email
+  labelled simulated, and so is a step the simulated ethics reviewer takes or whose objections it
+  raised (item 8.4, "Simulated ethics review"), and every card whose client is simulated (item
+  6.8: its contact email
   is in the demo domain), so the board always says when an answer came from the simulation.
 - **Grouped lines** (item 7.9): lines with the same step, the same person or agent and the same
   holder are one line with a count and the subject ids it covers ("Waiting on the project
@@ -38,7 +40,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import delivery, orchestrator
+from app import delivery, ethics, orchestrator
 from app.autonomy import PERSON, WINDOW, AutonomyPolicy
 from app.gates import GO_AHEAD_CHECKS, PROJECT_CHECKS, REQUEST_CHECKS
 from app.models import (
@@ -151,6 +153,7 @@ STEP_WORDS: dict[str, tuple[str, str, str]] = {
     "report_overdue_pm": ("", "", "status report overdue"),
     "report_overdue_sponsor": ("", "", "status report overdue"),
     "report_unread": ("", "", "status report to read"),
+    "ethics_review": ("reviewing the ethics", "review the ethics", "ethics review"),
 }
 GATE_NAMES = {REQUEST: "approval gate", PROJECT: "go-ahead gate"}
 # By the gate a `pass_gate` step names (items 7.6 and 7.7 add the acceptance and close-out
@@ -182,6 +185,7 @@ PLURAL_WORDS: dict[str, str] = {
     "report_overdue_pm": "status reports overdue",
     "report_overdue_sponsor": "status reports overdue",
     "report_unread": "status reports to read",
+    "ethics_review": "ethics reviews",
 }
 
 # What moves a card (item 7.9), from the column rules above. A gate decision moves a card to the
@@ -320,6 +324,13 @@ def _person_label(step: NextStep) -> str:
     return STEP_WORDS[step.step][2]
 
 
+def _actor(agent: str) -> str:
+    """Who an agent step's line names: a simulated actor by its own label, any other "Agent"."""
+    return {SIMULATED_AGENT: "Simulated client", ethics.AGENT: ethics.SIMULATED_LABEL}.get(
+        agent, "Agent"
+    )
+
+
 def waiting_for(
     policy: AutonomyPolicy,
     step: NextStep,
@@ -338,11 +349,14 @@ def waiting_for(
     # stays open). A hand-off item (the agent couldn't act) gives way once the agent can.
     if step.mode == PERSON or (item is not None and not item.handoff):
         who = orchestrator.person_who(policy, step)
-        text = f"Waiting on the {_role(who)}: {_person_label(step)}"
-        return Waiting(**base, holder=PERSON_HOLDER, who=who, text=text)
+        label = _person_label(step)
+        if step.simulated:  # objections the simulated ethics reviewer raised (item 8.4)
+            label = f"{label} ({ethics.SIMULATED_LABEL})"
+        text = f"Waiting on the {_role(who)}: {label}"
+        return Waiting(**base, holder=PERSON_HOLDER, who=who, text=text, simulated=step.simulated)
     agent = step.waits_on
-    simulated = agent == SIMULATED_AGENT
-    actor = "Simulated client" if simulated else "Agent"
+    simulated = agent in (SIMULATED_AGENT, ethics.AGENT)
+    actor = _actor(agent)
     doing, will_do, _ = STEP_WORDS[step.step]
     if step.mode == WINDOW:
         due = action.due_at if action is not None else None
@@ -352,6 +366,8 @@ def waiting_for(
             **base, holder=AGENT_HOLDER, who=agent, text=text, due_at=due, simulated=simulated
         )
     text = f"{actor} {doing}"
+    if agent == ethics.AGENT:
+        text = f"{ethics.SIMULATED_LABEL} in progress"
     return Waiting(**base, holder=AGENT_HOLDER, who=agent, text=text, simulated=simulated)
 
 
@@ -383,16 +399,29 @@ def grouped(lines: list[Waiting]) -> list[Waiting]:
         what = _plural(first, count)
         dues = [line.due_at for line in same if line.due_at is not None]
         due = min(dues) if dues else None
+        simulated = any(line.simulated for line in same)
         if first.holder == PERSON_HOLDER:
             text = f"Waiting on the {_role(first.who)}: {what}"
+            if simulated and first.step == ethics.STEP:
+                # Objections the simulated ethics reviewer raised keep its label (item 8.4).
+                text = f"{text} ({ethics.SIMULATED_LABEL})"
         else:
-            actor = "Simulated client" if first.simulated else "Agent"
+            actor = _actor(first.who)
             if any(line.text.endswith("unless held") for line in same):
                 when = f" from {due:%H:%M} UTC" if due is not None else ""
                 text = f"{actor} will act on {what}{when} unless held"
             else:
                 text = f"{actor} working on {what}"
-        found.append(replace(first, text=text, due_at=due, count=count, subject_ids=ids))
+        found.append(
+            replace(
+                first,
+                text=text,
+                due_at=due,
+                count=count,
+                subject_ids=ids,
+                simulated=simulated,
+            )
+        )
     return found
 
 

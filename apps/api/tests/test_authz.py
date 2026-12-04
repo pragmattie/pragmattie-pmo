@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from test_intake import add_readiness, add_value_case
 
 import app.api.users as users_api
-from app import delivery, reports
+from app import delivery, ethics, reports
 from app.authz import (
     OPEN_PATHS,
     PERMISSIONS,
@@ -37,6 +37,7 @@ from app.models import (
     Client,
     ClosureReport,
     DeliverableAcceptance,
+    EthicsReview,
     GateDecision,
     Lesson,
     OrchestratorAction,
@@ -1187,6 +1188,136 @@ SAMPLES = {
 }
 
 
+# Item 8.4: the ethics review seat. An AI request (approach yellow) raised by the target, and for
+# a project one made from it (no project manager named, so any may answer; the signed-in
+# sponsor named as its sponsor, since only the project's own sponsor reviews or overrules),
+# with the seat in the state the route needs: no review yet, objections waiting for answers, or
+# objections with the sponsor after the re-review.
+ETHICS_OBJECTION = {"key": "o1", "point": "People scored are not told", "change": "Tell them"}
+
+
+def _caller(target: int) -> int:
+    """The signed-in caller: the newest user other than the target (the target, without one)."""
+    with Session(engine) as session:
+        stmt = select(User.id).where(User.id != target).order_by(User.id.desc()).limit(1)
+        return session.scalar(stmt) or target
+
+
+def _ethics_sample(
+    subject: str,
+    suffix: str = "",
+    body: dict | None = None,
+    state: str = "",
+    raised_by_caller: bool = False,
+):
+    def sample(target: int) -> dict:
+        # On a request only the one who raised it answers an objection or sets the flag.
+        by = _caller(target) if raised_by_caller else target
+        rid = _project_request(by, "submitted", value_case=True, uses_ai=True, readiness=True)
+        subject_id = rid
+        with Session(engine) as session:
+            if subject == "project":
+                # Its sponsor is the signed-in sponsor, if that is who calls: only the project's
+                # own sponsor reviews in the reviewer's place or overrules.
+                sponsor = session.scalar(select(User.id).where(User.role == Role.SPONSOR))
+                project = Project(
+                    name="Ethics",
+                    stage="planning",
+                    sponsor="S",
+                    pm="P",
+                    status="on_track",
+                    sponsor_user_id=sponsor,
+                )
+                session.add(project)
+                session.flush()
+                session.get(ProjectRequest, rid).project_id = project.id
+                subject_id = project.id
+            gate = "approval" if subject == "request" else "go_ahead"
+            rows = {"subject_type": subject, "subject_id": subject_id, "gate_id": gate}
+            # Every row names the inputs as they were when it was written.
+            session.flush()
+            row = ethics.subject_row(session, subject, subject_id)
+            digest = ethics.inputs_hash(ethics.inputs(session, subject, row))
+            if state:
+                first = EthicsReview(
+                    **rows,
+                    kind="review",
+                    inputs_hash=digest,
+                    pass_number=1,
+                    reviewer="simulated",
+                    outcome="objections",
+                    objections=[ETHICS_OBJECTION],
+                )
+                session.add(first)
+                session.flush()
+            if state == "sponsor":
+                session.add(
+                    EthicsReview(
+                        **rows,
+                        kind="answer",
+                        inputs_hash=digest,
+                        review_id=first.id,
+                        objection_key="o1",
+                        answer="stands",
+                        text="It is in the contract",
+                    )
+                )
+                session.add(
+                    EthicsReview(
+                        **rows,
+                        kind="review",
+                        inputs_hash=digest,
+                        pass_number=2,
+                        reviewer="simulated",
+                        outcome="objections",
+                        objections=[ETHICS_OBJECTION],
+                    )
+                )
+            session.commit()
+        plural = "requests" if subject == "request" else "projects"
+        url = f"/api/v1/{plural}/{subject_id}{suffix}"
+        return {"url": url, "json": body} if body is not None else {"url": url}
+
+    return sample
+
+
+ETHICS = {"request": "/api/v1/requests/{subject_id}", "project": "/api/v1/projects/{subject_id}"}
+ETHICS_SAMPLES = {}
+ETHICS_DECIDERS = {}
+for _subject, _base in ETHICS.items():
+    ETHICS_SAMPLES |= {
+        ("GET", f"{_base}/ethics-review"): _ethics_sample(_subject, "/ethics-review"),
+        ("POST", f"{_base}/ethics-review"): _ethics_sample(
+            _subject, "/ethics-review", {"outcome": "no_objection", "objections": []}
+        ),
+        ("POST", f"{_base}/ethics-review/objections/{{key}}/answer"): _ethics_sample(
+            _subject,
+            "/ethics-review/objections/o1/answer",
+            {"answer": "changed", "text": "A notice now goes out"},
+            state="answers",
+            raised_by_caller=True,
+        ),
+        ("POST", f"{_base}/ethics-review/objections/{{key}}/overrule"): _ethics_sample(
+            _subject,
+            "/ethics-review/objections/o1/overrule",
+            {"reason": "Legal has signed off the notice wording"},
+            state="sponsor",
+        ),
+        ("PUT", f"{_base}/high-impact"): _ethics_sample(
+            _subject, "/high-impact", {"high_impact": True}, raised_by_caller=True
+        ),
+    }
+    # The sponsor reviews only in the reviewer's place (no reviewer on staff, agents off), and
+    # only the sponsor overrules; the flag is the sponsor's or project manager's.
+    ETHICS_DECIDERS |= {
+        ("POST", f"{_base}/ethics-review"): {Role.SPONSOR, Role.ETHICS_REVIEWER},
+        ("POST", f"{_base}/ethics-review/objections/{{key}}/overrule"): {Role.SPONSOR},
+        ("PUT", f"{_base}/high-impact"): {Role.SPONSOR, Role.PROJECT_MANAGER},
+    }
+
+SAMPLES |= ETHICS_SAMPLES
+
+
 def _request(web: TestClient, method: str, path: str, target: int):
     sample = SAMPLES.get((method, path))
     if sample is None:
@@ -1250,6 +1381,7 @@ GATE_DECIDERS = {
     ("POST", CLOSE_OUT_GATE): {Role.SPONSOR},
     # Only the step's `who` may hold it: the project manager, for score_risk.
     ("POST", HOLD): {Role.PROJECT_MANAGER},
+    **ETHICS_DECIDERS,
 }
 
 

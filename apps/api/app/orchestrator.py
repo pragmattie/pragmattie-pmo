@@ -53,6 +53,15 @@ agent steps the autonomy policy allows, and hands every other step to a person.
   is written. Once every code check of the close-out gate (`app.gates.CLOSE_OUT_CHECKS`) is met,
   `pass_gate` asks the sponsor for the close-out gate.
 
+- Ethics review (item 8.4): `ethics_review` is a submitted request's or planning project's step
+  while its gate's ethics review seat (`app.ethics`) isn't clear. A review or the one re-review
+  goes to the ethics reviewer when one is on staff; otherwise the simulated ethics reviewer
+  (`app.agents.ethics_reviewer_agent`) does it, once per review (the reason names the inputs'
+  hash), and with that agent unable to act the step goes to the sponsor, marked as such. Each
+  open objection is its own step for the project manager (keyed by the review and objection, so
+  its item opens once and closes when that objection is answered); objections still open after
+  the re-review go to the sponsor together.
+
 Run it with `python -m app.orchestrator once` (one pass) or `run` (a pass every
 `ORCHESTRATOR_INTERVAL_SECONDS` until Ctrl+C).
 """
@@ -63,7 +72,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -72,12 +81,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import acceptance, closure, delivery, simulated_client
+from app import acceptance, closure, delivery, ethics, simulated_client
 from app import policy as policies
 from app import proposals as proposal_rules
 from app import reports as report_rules
 from app.agents import (
     closure_agent,
+    ethics_reviewer_agent,
     intake_agent,
     planner_agent,
     proposal_agent,
@@ -119,7 +129,7 @@ from app.models.orchestrator import REASON_MAX, open_key
 from app.models.portfolio import CANCELLED, LIVE_STAGES, is_live
 from app.models.report import DRAFT, PUBLISHED, StatusReportRead
 from app.plans import missing
-from app.policy import ReportFlags, ReportingPolicy, RiskPolicy, score_risk
+from app.policy import PolicyError, ReportFlags, ReportingPolicy, RiskPolicy, score_risk
 from app.proposals import empty_sections, plan_facts, submit_refusal, unreviewed_sections
 from app.risks import (
     apply_score,
@@ -165,7 +175,7 @@ PERSON_ONLY = FLOOR_STEPS | {step for step, agents in STEP_AGENTS.items() if not
 
 # Steps that come back for the same subject on a new occasion (a project's report each period):
 # their reason names the occasion, and an action already done counts only for the same reason.
-RECURRING_STEPS = frozenset({"draft_status_report"})
+RECURRING_STEPS = frozenset({"draft_status_report", "ethics_review"})
 
 NO_AGENT = "no agent does this yet"
 AGENT_ALREADY_RAN = "an agent already did this step, but it is still open"
@@ -191,7 +201,10 @@ class NextStep:
     gives an agent goes to a person instead (its agent is off, no agent does it yet, and so on).
     `unavailable` is set when that is only because the agent can't act (switched off, not built
     yet, or `AGENT_MODE` not `enforce`), so the inbox item can be cancelled when it can again.
-    `gate` names the gate a `pass_gate` step asks for.
+    `gate` names the gate a `pass_gate` or `ethics_review` step is for. `simulated` marks an
+    `ethics_review` step the simulated ethics reviewer takes, or whose objections it raised.
+    `part` names one of several steps of the same kind on the subject (an ethics objection the
+    project manager answers: `<review id>:<objection key>`), so each has its own key and item.
     """
 
     step: str
@@ -203,10 +216,13 @@ class NextStep:
     handoff: str | None = None
     unavailable: bool = False
     gate: str | None = None
+    simulated: bool = False
+    part: str | None = None
 
     @property
     def key(self) -> str:
-        return open_key(self.step, self.subject_type, str(self.subject_id))
+        key = open_key(self.step, self.subject_type, str(self.subject_id))
+        return f"{key}:{self.part}" if self.part else key
 
     @property
     def full_reason(self) -> str:
@@ -293,16 +309,70 @@ def _exists(db: Session, model: type, request_id: int) -> bool:
     return db.scalar(select(model.id).where(model.request_id == request_id).limit(1)) is not None
 
 
+ETHICS_STEP = ethics.STEP
+ON_STAFF = "an ethics reviewer is on staff, so a person reviews it"
+NO_REVIEWER = "there is no ethics reviewer on staff, so the sponsor reviews it in their place"
+TO_PM = "each objection goes to the project manager to answer"
+TO_SPONSOR = "objections still open after the re-review go to the sponsor, who may overrule them"
+
+
+def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> list[NextStep]:
+    """The ethics review seat's step at the subject's gate (item 8.4), while it isn't clear: a
+    review or the one re-review (the ethics reviewer when one is on staff; otherwise the
+    simulated reviewer, or the sponsor when it can't act), an answer to each objection (the
+    project manager, one step per open objection), or an overrule (the sponsor). None while the
+    gates file is refused: the gate routes answer 503 then, so nothing can pass."""
+    try:
+        found = ethics.seat(db, subject_type, row)
+    except PolicyError:
+        return []
+    if not found.applies or found.status == ethics.CLEAR:
+        return []
+    gate = found.gate_id
+    where = ethics.GATE_NAMES[gate]
+    if found.needs_review:
+        what = "an ethics review" if found.next_pass == 1 else "its one ethics re-review"
+        why = "; ".join(found.triggers)
+        reason = f"the {where} needs {what} ({why}); inputs {found.inputs_hash[:8]}"
+        if ethics.reviewers_on_staff(db):
+            return [make(ETHICS_STEP, subject_type, row.id, reason, person=ON_STAFF, gate=gate)]
+        step = make(ETHICS_STEP, subject_type, row.id, reason, gate=gate)
+        if step.mode == PERSON:
+            handoff = f"{step.handoff}; {NO_REVIEWER}" if step.handoff else NO_REVIEWER
+            return [replace(step, waits_on=SPONSOR, handoff=handoff)]
+        return [replace(step, simulated=True)]
+    label = ethics.SIMULATED_LABEL if found.simulated else ethics.PERSON_LABEL
+    objections = found.open_objections()
+    count = len(objections)
+    if found.status == ethics.WAITING_ANSWERS:
+        # One item per open objection, keyed by it: it closes once that objection is answered.
+        review_id = found.latest.id
+        steps = []
+        for objection in objections:
+            point = objection["point"]
+            reason = f"{label}: objection at the {where} waiting for an answer: {point}"
+            step = make(
+                ETHICS_STEP, subject_type, row.id, reason, person=TO_PM, who=PROJECT_MANAGER
+            )
+            part = f"{review_id}:{objection['key']}"
+            steps.append(replace(step, gate=gate, simulated=found.simulated, part=part))
+        return steps
+    reason = f"{label}: {count} objection(s) at the {where} still open after the re-review"
+    step = make(ETHICS_STEP, subject_type, row.id, reason, person=TO_SPONSOR, who=SPONSOR)
+    return [replace(step, gate=gate, simulated=found.simulated)]
+
+
 def _request_steps(db: Session, request: ProjectRequest, make: Callable) -> list[NextStep]:
     if request.status == "submitted":
         return [
+            *ethics_steps(db, REQUEST, request, make),
             make(
                 "pass_gate",
                 REQUEST,
                 request.id,
                 "the request is waiting at the approval gate",
                 gate="approval",
-            )
+            ),
         ]
     if request.status != "draft":
         return []
@@ -354,6 +424,7 @@ def _planning_steps(db: Session, project: Project, make: Callable) -> list[NextS
     if not _agent_ran(db, risk_agent.AGENT, risk_agent.AUDIT_SUBJECT, project.id):
         reason = "the risk agent hasn't looked at this project yet"
         steps.append(make("propose_risks", PROJECT, project.id, reason))
+    steps.extend(ethics_steps(db, PROJECT, project, make))
     if all(PROJECT_CHECKS[name](db, project).met for name in GO_AHEAD_CHECKS):
         reason = f"the {len(GO_AHEAD_CHECKS)} go-ahead checks are met"
         steps.append(make("pass_gate", PROJECT, project.id, reason, gate=GO_AHEAD_GATE))
@@ -1270,6 +1341,32 @@ def _draft_closure_report(ctx: Context, project_id: int) -> int:
     return result.audit_id
 
 
+ETHICS_CHANGED = (
+    "the ethics review is no longer needed by the simulated reviewer (recorded since, an ethics "
+    "reviewer is now on staff, or the inputs changed)"
+)
+
+
+def _ethics_review(ctx: Context, subject_id: int) -> int:
+    """The simulated ethics reviewer's review or re-review (item 8.4), only while the seat still
+    needs one, the inputs are the ones planned, and no ethics reviewer is on staff."""
+    db = ctx.db
+    subject_type = ctx.subject_type
+    row = ethics.subject_row(db, subject_type, subject_id)
+    found = ethics.seat(db, subject_type, row) if row is not None else None
+    if (
+        found is None
+        or not found.needs_review
+        or ethics.reviewers_on_staff(db)
+        or found.inputs_hash[:8] not in ctx.planned_reason
+    ):
+        return _skipped(ctx, ETHICS_STEP, subject_id, ETHICS_CHANGED, subject=subject_type)
+    result = ethics_reviewer_agent.run(
+        db, ctx.client, found, row, settings=ctx.settings, trigger=TRIGGER
+    )
+    return result.audit_id
+
+
 SCORE_RISK_SKIPPED = "the risk agent may no longer score this risk"
 LOW_RISK_CHANGED = (
     "the risk changed while the window waited (no longer proposed, scored by a person, needs "
@@ -1366,6 +1463,7 @@ ACTIONS: dict[str, StepAction] = {
     "client_acceptance": StepAction(_client_acceptance, uses_claude=False),
     "draft_status_report": StepAction(_draft_status_report),
     "draft_closure_report": StepAction(_draft_closure_report),
+    "ethics_review": StepAction(_ethics_review),
 }
 assert not PERSON_ONLY & ACTIONS.keys(), "a person always takes these steps (R1)"
 
