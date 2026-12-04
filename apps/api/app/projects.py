@@ -23,7 +23,7 @@ transaction, so a failure anywhere leaves nothing behind.
 
 An imported project (item 8.5) is read-only for everyone: `read_only_if_imported` guards every
 project router, so an unsafe request naming one gets a 409 with a plain reason, after the
-sign-in check and before the route's own permission check.
+sign-in check and the route's own permission check: a user without the permission still gets 403.
 """
 
 import re
@@ -34,7 +34,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.intake import readiness_of, value_case_of
-from app.authz import PERMISSIONS, Action, current_user
+from app.authz import PERMISSIONS, Action, can, current_user
 from app.db import get_db
 from app.models import (
     Client,
@@ -108,14 +108,39 @@ def _named_project_id(request: Request) -> int | None:
         return None
 
 
+def _route_guards(dependant: Any) -> list[Any]:
+    """The `pmo_guard` of each guard (app.authz) the route depends on, nested ones included."""
+    found = []
+    for dep in getattr(dependant, "dependencies", []):
+        guard = getattr(dep.call, "pmo_guard", None)
+        if guard is not None:
+            found.append(guard)
+        found += _route_guards(dep)
+    return found
+
+
+def _route_permits(request: Request, user: User) -> bool:
+    """Whether the route's own guard lets the user in: each `Action` guard needs the action, each
+    set of actions needs one of them, and "signed_in" needs nothing more."""
+    route = request.scope.get("route")
+    for guard in _route_guards(getattr(route, "dependant", None)):
+        if isinstance(guard, Action) and not can(user.role, guard):
+            return False
+        if isinstance(guard, frozenset) and not any(can(user.role, a) for a in guard):
+            return False
+    return True
+
+
 def read_only_if_imported(
     request: Request,
-    _user: Annotated[User, Depends(current_user)],
+    user: Annotated[User, Depends(current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
     """A router guard: an unsafe request on an imported project gets a 409 (item 8.5). It needs
-    a signed-in user first, so it tells nobody else which projects are imported."""
-    if request.method in SAFE_METHODS:
+    a signed-in user first, so it tells nobody else which projects are imported, and the route's
+    own permission comes first: a user without it is left to the route's guard and gets its 403
+    (and its audited refusal, where the route records one)."""
+    if request.method in SAFE_METHODS or not _route_permits(request, user):
         return
     project_id = _named_project_id(request)
     if project_id is not None:
