@@ -18,8 +18,10 @@ nothing here writes.
 
 Who decided is a named person, an agent, the simulated client or the simulated ethics reviewer
 (item 8.4, "Simulated ethics review", never a person), or "v1 governance" for decisions
-imported from the earlier product (item 8.5 adds those). Only decisions recorded as done (`ok`)
-count: a refused attempt changed nothing.
+imported from the earlier product (item 8.5, `app.imports.pragmattie_sync`). An imported decision
+is a `v1_governance` audit row that keeps v1's time, actor and tier; it names its project by the
+project's `import_key`, so it follows the project when a re-import replaces it. Only decisions
+recorded as done (`ok`) count: a refused attempt changed nothing.
 """
 
 from collections.abc import Callable, Collection, Iterable
@@ -56,6 +58,12 @@ SIMULATED_SOURCE = "simulated"
 SIMULATED_CLIENT = "Simulated client"
 ETHICS_AGENT = "ethics_reviewer_agent"
 SIMULATED_ETHICS = "Simulated ethics review"
+V1_AGENT = "v1_governance"
+V1_GOVERNANCE = "v1 governance"
+# An imported project's gates are recorded as passed by v1's record, not decided here (item 8.5):
+# their gate decision rows carry this in place of the gates file's digest.
+V1_RECORD = "v1-record"
+V1_GATE_WORDS = "Passed the {gate} in v1's record"
 
 # Each kind of decision, in plain words (R12).
 KINDS: dict[str, str] = {
@@ -77,6 +85,7 @@ KINDS: dict[str, str] = {
     "agent_hold": "Agent step held",
     "ethics_review": "Ethics review",
     "ethics_objection": "Ethics objection answered or overruled",
+    "v1_decision": "Decision by v1 governance",
 }
 
 SUBJECT_WORDS = {
@@ -202,6 +211,11 @@ AUDIT_RULES: dict[str, dict[str, Rule]] = {
     "ethics_reviewer_agent": {
         "review": Rule("ethics_review", "Simulated ethics review at the {gate}", "reviewed"),
     },
+    # Imported from v1's record (item 8.5); the row's own `summary` and `outcome` say more.
+    V1_AGENT: {
+        "v1_decision": Rule("v1_decision", "Decided by v1 governance", "decided"),
+        "v1_approval": Rule("v1_decision", "Approval decided in v1", "decided"),
+    },
     "intake_agent": {"draft": DRAFT},
     "planner_agent": {"draft_plan": DRAFT},
     "proposal_agent": {"draft": DRAFT},
@@ -220,6 +234,8 @@ NOT_DECISIONS: dict[str, str] = {
     "intake": "a request's edits and moves; it is decided at the approval gate (agent `gate`)",
     "agent_registry": "an admin switching an agent off or on (item 8.3), not about a request or "
     "project; shown on the Agents page and in the audit log",
+    "v1_import": "a person's run of the PragMattie Sync import (item 8.5); the decisions it brings "
+    "are `v1_governance` rows",
 }
 
 # Outcomes a gate gives a request, in the request's words.
@@ -294,6 +310,8 @@ class Decision:
     rank: tuple[int, int] = (0, 0)
     # A proposal decision's event, which holds the reason the person gave.
     event_id: int | None = None
+    # An imported decision's project, by its `import_key` (item 8.5).
+    import_key: str | None = None
 
     @property
     def kind_title(self) -> str:
@@ -320,6 +338,7 @@ def outcomes() -> list[str]:
     found = {r.outcome for rules in AUDIT_RULES.values() for r in rules.values()}
     found |= {outcome for _, outcome in REQUEST_WORDS.values()}
     found |= {"accepted", "declined", "not_accepted"}  # a client's answers
+    found |= set(V1_OUTCOMES)
     return sorted(found)
 
 
@@ -367,6 +386,10 @@ def _audit_record(row: AuditDecision, person: bool) -> dict[str, Any]:
     }
 
 
+# The outcomes an imported v1 decision may give; any other is shown as `decided`.
+V1_OUTCOMES = ("approved", "rejected", "passed", "decided")
+
+
 def _actor(row: AuditDecision) -> tuple[str, str]:
     """Who took the decision on an audit row, and what kind of actor: (name, kind). A person's
     name is filled in later from `actor_user_id`."""
@@ -375,6 +398,8 @@ def _actor(row: AuditDecision) -> tuple[str, str]:
         return SIMULATED_CLIENT, SIMULATED
     if row.agent == ETHICS_AGENT:  # item 8.4: never a person
         return SIMULATED_ETHICS, SIMULATED
+    if row.agent == V1_AGENT:  # item 8.5: v1's own actor is in the summary and the record
+        return V1_GOVERNANCE, V1
     if row.actor_user_id is not None:
         return "", PERSON
     by = action.get("by")
@@ -425,6 +450,14 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
     if kind == "ethics_review":
         said = _mapping(row.action_taken).get("outcome")
         words += ": objections raised" if said == "objections" else ": no objection"
+    import_key = None
+    if row.agent == V1_AGENT:
+        action_taken = _mapping(row.action_taken)
+        said, summary = action_taken.get("outcome"), action_taken.get("summary")
+        outcome = said if said in V1_OUTCOMES else outcome
+        words = summary if isinstance(summary, str) and summary else words
+        key = action_taken.get("import_key")
+        import_key = key if isinstance(key, str) else None
     name, actor_kind = _actor(row)
     numbered = subject_type == "request" and row.subject_id.isdigit()
     return Decision(
@@ -444,6 +477,7 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         actor_user_id=row.actor_user_id if actor_kind == PERSON else None,
         rank=(0, row.id),
         event_id=_int(_mapping(row.action_taken).get("event_id")),
+        import_key=import_key,
     )
 
 
@@ -519,23 +553,26 @@ def _gate_decisions(db: Session, recorded: _Recorded) -> Iterable[Decision]:
             kind = "gate_decision"
             rule = AUDIT_RULES["gate"].get(action)
             words = rule.words if rule else "Decided at the {gate}"
+            if row.policy_version == V1_RECORD:
+                words = V1_GATE_WORDS
             words = words.format(gate=GATE_NAMES_BY_ID.get(row.gate_id, "gate"))
             outcome = rule.outcome if rule else row.outcome
+        v1 = row.policy_version == V1_RECORD
         yield Decision(
             when=row.created_at,
             kind=kind,
             summary=words,
             subject_type=row.subject_type,
             subject_id=str(row.subject_id),
-            actor="",
-            actor_kind=PERSON,
+            actor=V1_GOVERNANCE if v1 else "",
+            actor_kind=V1 if v1 else PERSON,
             outcome=outcome,
             reason=row.reason,
             source_ref=f"gate_decisions:{row.id}",
             project_id=row.subject_id if row.subject_type == "project" else None,
             request_id=row.subject_id if row.subject_type == "request" else None,
             record=_table_record({"criteria": row.criteria}),
-            actor_user_id=row.decided_by,
+            actor_user_id=None if v1 else row.decided_by,
             rank=(1, row.id),
         )
 
@@ -701,6 +738,13 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
     for d in found:
         if d.project_id is None and d.subject_id.isdigit():
             d.project_id = owners.get((d.subject_type, int(d.subject_id)))
+    keys = {d.import_key for d in found if d.import_key is not None}
+    if keys:
+        stmt = select(Project.import_key, Project.id).where(Project.import_key.in_(keys))
+        imported = dict(db.execute(stmt).all())
+        for d in found:
+            if d.import_key is not None:
+                d.project_id = imported.get(d.import_key)
 
     project_ids = {d.project_id for d in found if d.project_id is not None}
     names: dict[int, str] = {}

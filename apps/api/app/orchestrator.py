@@ -126,7 +126,7 @@ from app.models import (
     utcnow,
 )
 from app.models.orchestrator import REASON_MAX, open_key
-from app.models.portfolio import CANCELLED, LIVE_STAGES, is_live
+from app.models.portfolio import CANCELLED, LIVE_STAGES, NATIVE, is_imported, is_live
 from app.models.report import DRAFT, PUBLISHED, StatusReportRead
 from app.plans import missing
 from app.policy import PolicyError, ReportFlags, ReportingPolicy, RiskPolicy, score_risk
@@ -843,7 +843,8 @@ CLOSURE_DUE = "the project is in closure and its closure report's text isn't dra
 
 
 def in_closure(project: Project | None) -> bool:
-    return project is not None and closure.refusal(project) is None
+    """In closure, and native: the orchestrator never acts on an imported project (item 8.5)."""
+    return project is not None and not is_imported(project) and closure.refusal(project) is None
 
 
 def _closure_drafted(db: Session, report_id: int) -> bool:
@@ -965,7 +966,10 @@ def next_steps(
     requests = select(ProjectRequest).where(ProjectRequest.status.in_(("draft", "submitted")))
     for request in db.scalars(requests.order_by(ProjectRequest.id)):
         steps.extend(_request_steps(db, request, make))
-    projects = select(Project).where(Project.status != CANCELLED, Project.stage.in_(LIVE_STAGES))
+    # An imported project is never acted on (item 8.5).
+    projects = select(Project).where(
+        Project.origin == NATIVE, Project.status != CANCELLED, Project.stage.in_(LIVE_STAGES)
+    )
     for project in db.scalars(projects.order_by(Project.id)):
         if project.stage == "planning":
             steps.extend(_planning_steps(db, project, make))
@@ -989,7 +993,9 @@ def next_steps(
         )
         for report in db.scalars(reports.order_by(StatusReport.id)):
             steps.extend(_report_steps(db, report, make, flags))
-    closing = select(Project).where(Project.status != CANCELLED, Project.stage == closure.CLOSURE)
+    closing = select(Project).where(
+        Project.origin == NATIVE, Project.status != CANCELLED, Project.stage == closure.CLOSURE
+    )
     for project in db.scalars(closing.order_by(Project.id)):
         steps.extend(_closure_steps(db, project, make))
     return steps
