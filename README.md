@@ -225,7 +225,9 @@ the audit trail records that the users were seeded (roles and a count, no passwo
 is logged. No password is ever written in this repository, including here.
 
 Each run also puts every demo user back as seeded: role, display name, active, and no lockout.
-To rotate the passwords, run it again; the old ones stop working at once (sessions already signed
+The demo ethics reviewer is left inactive, by this command and by `seed --reset` alike, because the
+simulated ethics reviewer takes the review seat only while no ethics reviewer is active; the
+printed list says so. To rotate the passwords, run it again; the old ones stop working at once (sessions already signed
 in are not ended, see the known gaps in `docs/security.md`).
 
 **Write them to a git-ignored file** (from `apps/api` on the host, with the API settings from your

@@ -61,7 +61,7 @@ def test_seed_and_reset_on_mysql(mysql_engine):
                 db.commit()
                 assert _seeded(db) == expected
             assert _count(db, ChangeRequest, ChangeRequest.status == "submitted") >= 1
-            # Append-only: each run adds rows and none is deleted.
+            # Append-only but for the seeded history a reset writes afresh: each run adds rows.
             assert _count(db, AuditDecision) > audit_before + 4
         finally:
             db.rollback()

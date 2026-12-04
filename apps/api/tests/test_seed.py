@@ -684,12 +684,15 @@ def test_reset_clears_orchestrator_actions_and_inbox_items_and_keeps_every_audit
     seed(db)
     db.commit()
     _drift(db)
-    before = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
+    # Every row but the seeded history (item 8.6), which a reset writes afresh.
+    history = {row.id for row in _seeded_history(db)}
+    ids = select(AuditDecision.id).order_by(AuditDecision.id)
+    before = [i for i in db.scalars(ids) if i not in history]
     result = seed(db, reset=True)
     db.commit()
     assert (result.cleared.orchestrator_actions, result.cleared.inbox_items) == (1, 1)
     assert _count(db, OrchestratorAction) == 0 and _count(db, InboxItem) == 0
-    after = list(db.scalars(select(AuditDecision.id).order_by(AuditDecision.id)))
+    after = list(db.scalars(ids))
     assert after[: len(before)] == before  # nothing deleted or reordered
     row = db.scalar(
         select(AuditDecision)
@@ -1286,14 +1289,60 @@ def test_seed_reset_twice_gives_the_same_oversight_data(db):
     seed(db, reset=True)
     db.commit()
     assert _oversight(db) == first
-    # The history is written once: the second reset finds every row and adds none.
+    # A reset writes the history afresh, in place of the rows it had: nothing duplicates.
     assert len(_seeded_history(db)) == rows
     run = db.scalar(
         select(AuditDecision)
         .where(AuditDecision.agent == "seed", AuditDecision.subject_type == "demo_portfolio")
         .order_by(AuditDecision.id.desc())
     )
-    assert run.action_taken["history_rows"] == {"written": 0, "total": rows}
+    assert run.action_taken["history_rows"] == {"written": rows, "total": rows}
+    # Seeding without a reset finds every row and adds none.
+    seed(db)
+    db.commit()
+    assert len(_seeded_history(db)) == rows
+
+
+def test_a_reset_in_a_later_week_moves_the_history_with_its_project(db, monkeypatch):
+    from datetime import date, timedelta
+
+    from app import delivery
+    from app.models import StatusReport
+    from app.seed import DELIVERY_PROJECT, RISKS
+
+    def route_history() -> dict:
+        db.expire_all()
+        project = _project(db, DELIVERY_PROJECT)
+        report = db.scalars(
+            select(StatusReport)
+            .where(StatusReport.project_id == project.id)
+            .order_by(StatusReport.period_start)
+        ).first()
+        rows = {(r.agent, r.subject_type, r.subject_id, r.attempt): r for r in _seeded_history(db)}
+        return {"report": report, "rows": rows}
+
+    monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 4))
+    seed(db, reset=True)
+    db.commit()
+    before = route_history()
+    first_report = before["report"].period_start
+    run_key = ("risk_agent", "project", DELIVERY_PROJECT, 1)
+    first_run = before["rows"][run_key].created_at
+    count = len(before["rows"])
+
+    monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 18))
+    seed(db, reset=True)
+    db.commit()
+    after = route_history()
+    # The project's first report and its risk agent run both moved on two weeks, together.
+    assert after["report"].period_start == first_report + timedelta(days=14)
+    run = after["rows"][run_key]
+    assert run.created_at == first_run + timedelta(days=14)
+    assert len(after["rows"]) == count
+    # The run names the risk it saved by its id now, as the risk agent writes it.
+    risk = db.scalar(select(Risk).where(Risk.seed_key == RISKS[-1]["seed_key"]))
+    assert run.action_taken["saved_risk_ids"] == [risk.id]
+    assert "saved_risks" not in run.action_taken
 
 
 def test_the_portfolio_needs_attention_for_some_projects_but_not_all(db):
@@ -1403,6 +1452,35 @@ def test_reset_skips_the_import_and_says_so_without_its_files(db, tmp_path, caps
     assert f"PragMattie Sync import {IMPORT_SKIPPED}." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("users_last", [False, True], ids=["reset-last", "users-last"])
+def test_the_demo_ethics_reviewer_stays_inactive_whichever_command_runs_last(
+    db, monkeypatch, capsys, users_last
+):
+    from app import ethics
+    from app.authz import Role
+    from app.models import User
+    from app.seed import INACTIVE_ROLES, seed_users
+
+    monkeypatch.delenv("CI", raising=False)  # `seed users` refuses to print where CI is set
+    commands = [lambda: seed(db, reset=True), lambda: seed_users(db)]
+    for command in reversed(commands) if users_last else commands:
+        command()
+        db.commit()
+    db.expire_all()
+    reviewer = _demo_user(db, Role.ETHICS_REVIEWER.value)
+    assert reviewer.is_active is False
+    assert not ethics.reviewers_on_staff(db)
+    others = [u for u in db.scalars(select(User)) if u.role != Role.ETHICS_REVIEWER.value]
+    assert others and all(u.is_active for u in others)
+    # The printed list says the demo ethics reviewer is inactive, and why.
+    assert main(["users"]) == 0
+    out = capsys.readouterr().out
+    reason = INACTIVE_ROLES[Role.ETHICS_REVIEWER.value]
+    assert f"{reviewer.email} ({Role.ETHICS_REVIEWER.value}) is inactive: {reason}." in out
+    db.expire_all()
+    assert _demo_user(db, Role.ETHICS_REVIEWER.value).is_active is False
+
+
 def test_the_yellow_request_waits_at_its_approval_gate_on_the_ethics_review(db):
     from app import ethics
     from app.models import ProjectRequest
@@ -1425,9 +1503,7 @@ def test_the_yellow_request_waits_at_its_approval_gate_on_the_ethics_review(db):
     assert ethics.seat(db, ethics.PROJECT, project).status == ethics.CLEAR
 
 
-def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(
-    db, monkeypatch
-):
+def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(db, monkeypatch):
     from collections import Counter
 
     from app.config import get_settings
@@ -1473,9 +1549,7 @@ class _ObjectingClient:
         return ClaudeReply(json.dumps(reply), 1000, 200, "end_turn")
 
 
-def test_the_first_enforce_pass_runs_the_simulated_review_and_raises_one_objection(
-    db, monkeypatch
-):
+def test_the_first_enforce_pass_runs_the_simulated_review_and_raises_one_objection(db, monkeypatch):
     from app import autonomy, ethics
     from app.config import get_settings
     from app.models import AgentSwitch, GateDecision, ProjectRequest

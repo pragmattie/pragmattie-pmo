@@ -59,10 +59,13 @@ change requests, spend, acceptance rounds, status reports, closure reports, bene
 and a project made from a seeded request), then every orchestrator action and inbox item, then
 the seeded clients nothing else uses; rows on anything people made are never touched, except
 that a person's risk drawn from a seeded lesson loses that link, since the lesson is gone. The
-audit table stays append-only: nothing in it is deleted, and every run adds one row saying what it
-seeded and, on a reset, what it cleared. The demo users the data needs are made if
-missing (with a random password nobody is shown) and set active with their roles; their
-passwords are left alone.
+audit table stays append-only with one exception: the seeded history rows (item 8.6), labelled as
+written by the seed and never anyone's decision, are deleted and written again from the same
+`delivery_start`, so they move with the projects, reports and spend they belong to. Every run
+adds one row saying what it seeded and, on a reset, what it cleared. The demo users the data needs
+are made if missing (with a random password nobody is shown) and set active with their roles,
+except the demo ethics reviewer, who is left inactive (`INACTIVE_ROLES`); their passwords are
+left alone.
 
 The internal "PragMattie Sync" project is not seeded: it is imported from its own record
 (`python -m app.imports.pragmattie_sync`, item 8.5). The import marks it `imported` and leaves
@@ -71,9 +74,9 @@ seed made under the seed key `project-pragmattie-sync`, with everything hung on 
 
 `users` creates or restores the demo users, one per role plus a second project manager, on
 `.example` addresses. Every run gives each of them a new random password, sets the role, display
-name and active flag back to their seed values and clears any lockout. The passwords exist only in
-memory: the database holds argon2id hashes, the audit row holds the roles and a count, and nothing
-is logged. After the commit they are printed once to the terminal, or with `--password-file`
+name and active flag back to their seed values (the demo ethics reviewer inactive, and the printed
+list says why) and clears any lockout. The passwords exist only in memory: the database holds
+argon2id hashes, the audit row holds the roles and a count, and nothing is logged. After the commit they are printed once to the terminal, or with `--password-file`
 written to a git-ignored file only. Because public CI logs would show them, printing is refused
 when `CI` is set. Every refusal happens before the database is touched, so a refused run rotates
 nothing.
@@ -1152,10 +1155,26 @@ def demo_users() -> tuple[dict[str, str], ...]:
     return tuple(users)
 
 
+# No ethics reviewer is on staff in the demo, so the simulated ethics reviewer takes the seat,
+# which it does only while no ethics reviewer is active (item 8.4). `seed --reset` and
+# `seed users` both leave the demo ethics reviewer inactive, whichever runs last.
+INACTIVE_ROLES = {
+    Role.ETHICS_REVIEWER.value: (
+        "the simulated ethics reviewer takes the ethics review seat only while no ethics "
+        "reviewer is active, so the demo's yellow request gets its simulated review"
+    ),
+}
+
+
+def seeded_active(role: str) -> bool:
+    """Whether the seed leaves a demo user with this role active."""
+    return role not in INACTIVE_ROLES
+
+
 def demo_people(db: Session) -> dict[str, User]:
-    """The demo users by key, each active with its seed role and name. One that is missing is
-    made with a random password nobody is shown (`seed users` hands out ones to sign in with);
-    an existing one keeps its password."""
+    """The demo users by key, each with its seed role and name, and active unless its role is in
+    `INACTIVE_ROLES`. One that is missing is made with a random password nobody is shown
+    (`seed users` hands out ones to sign in with); an existing one keeps its password."""
     people = {}
     for values in demo_users():
         user = db.scalar(select(User).where(User.email == values["email"]))
@@ -1165,10 +1184,7 @@ def demo_people(db: Session) -> dict[str, User]:
             db.add(user)
         user.display_name = values["display_name"]
         user.role = values["role"]
-        # No ethics reviewer is on staff in the demo, so the simulated ethics reviewer takes the
-        # seat (item 8.4); `seed users` makes the demo ethics reviewer active again to show a
-        # person taking it.
-        user.is_active = values["role"] != Role.ETHICS_REVIEWER
+        user.is_active = seeded_active(values["role"])
         people[values["key"]] = user
     db.flush()
     return people
@@ -2067,7 +2083,8 @@ class Past:
     """One row of the seeded history: an agent's run, an orchestrator hold or a person's
     decision. `subject` is the seed key of what it was about (a status report's is its project's
     key and the report's number), `project` the seed key of the project it belongs to, and `by`
-    a demo user's key for a person's row."""
+    a demo user's key for a person's row. `saved_risks` are the seed keys of the risks a risk
+    agent run saved; the row records their ids in `saved_risk_ids`, as the agent does."""
 
     agent: str
     subject_type: str
@@ -2081,6 +2098,7 @@ class Past:
     output: dict[str, Any] | None = None
     error: str | None = None
     tokens: tuple[int, int] | None = None
+    saved_risks: tuple[str, ...] = ()
 
 
 def _run(agent, subject_type, subject, project, at, status="ok", **fields) -> Past:
@@ -2114,7 +2132,8 @@ def history(start: date) -> list[Past]:
     the feature tables hold, the decision log has every kind of decision (item 8.2). A run that
     worked agrees with the records: it drafted text the records label as the agent's, ran in
     shadow and saved nothing, or skipped. Runs near the project in delivery are placed by
-    `start`, so they fall in the Agents page's windows on the day they are first written."""
+    `start`, so they fall in the Agents page's windows on the day they are written, and a reset
+    writes them again from its own `start`."""
 
     def day(offset: int, hour: int) -> datetime:
         return _at(start + timedelta(days=offset), hour)
@@ -2257,7 +2276,8 @@ def history(start: date) -> list[Past]:
             ROUTE,
             ROUTE,
             day(-3, 11),
-            action={"action": "suggest", "mode": "enforce", "saved_risks": [RISKS[-1]["seed_key"]]},
+            action={"action": "suggest", "mode": "enforce"},
+            saved_risks=(RISKS[-1]["seed_key"],),
             tokens=(1980, 430),
         ),
         _decided(
@@ -2542,13 +2562,45 @@ def _cost(agent: str, tokens: tuple[int, int] | None, settings: Any) -> Decimal 
     return total.quantize(COST_PLACES, rounding=ROUND_UP)
 
 
-def seed_history(db: Session, people: dict, start: date) -> int:
-    """Write the seeded history rows that aren't there yet; how many were written. A row is
-    keyed by its agent, subject and attempt, and its subject is a seed key, so it survives a
-    reset unchanged: the audit stays append-only and seeding again adds nothing. Each row names
-    its project's seed key, which the decision log follows to the project as it is now."""
+def clear_history(db: Session) -> int:
+    """Delete the seeded history rows; how many there were. Only rows the seed wrote go: each
+    has a seeded history key and the seed's label, and is nobody's decision. They are deleted on
+    the plain connection, as a reset does with the other append-only rows of what it rebuilds,
+    so they can be written again from the reset's `delivery_start`."""
+    rows = history(SEEDED_AT.date())
+    keys = {(past.agent, past.subject_type, past.subject) for past in rows}
+    agents = {past.agent for past in rows}
+
+    def seeded(row: Any) -> bool:
+        key = (row.agent, row.subject_type, row.subject_id)
+        return key in keys and (row.action_taken or {}).get("label") == HISTORY_LABEL
+
+    # Read as plain columns, so no deleted row is left in the session.
+    columns = (
+        AuditDecision.id,
+        AuditDecision.agent,
+        AuditDecision.subject_type,
+        AuditDecision.subject_id,
+        AuditDecision.action_taken,
+    )
+    query = select(*columns).where(AuditDecision.agent.in_(agents), AuditDecision.version == 1)
+    ids = [row.id for row in db.execute(query) if seeded(row)]
+    if ids:
+        table = AuditDecision.__table__
+        db.connection().execute(delete(table).where(table.c.id.in_(ids)))
+    return len(ids)
+
+
+def seed_history(db: Session, people: dict, start: date, *, replace: bool = False) -> int:
+    """Write the seeded history rows that aren't there yet, or with `replace` (a reset) all of
+    them afresh; how many were written. A row is keyed by its agent, subject and attempt, and
+    its subject is a seed key, so seeding again adds nothing, and a reset puts every row back
+    from the same `start` as the projects it rebuilds. Each row names its project's seed key,
+    which the decision log follows to the project as it is now."""
     from app.config import get_settings
 
+    if replace:
+        clear_history(db)
     settings = get_settings()
     attempts: dict[tuple[str, str, str], int] = {}
     written = 0
@@ -2567,6 +2619,10 @@ def seed_history(db: Session, people: dict, start: date) -> int:
         if found is not None:
             continue
         person = past.by is not None
+        action = dict(past.action)
+        if past.saved_risks:
+            risks = select(Risk.id).where(Risk.seed_key.in_(past.saved_risks)).order_by(Risk.id)
+            action["saved_risk_ids"] = list(db.scalars(risks))
         model = None if person else getattr(settings, f"{past.agent}_model", None)
         tokens = past.tokens or (None, None)
         db.add(
@@ -2581,7 +2637,7 @@ def seed_history(db: Session, people: dict, start: date) -> int:
                 actor_user_id=people[past.by].id if person else None,
                 signals={**(past.signals or {}), "label": HISTORY_LABEL},
                 output=past.output,
-                action_taken={**past.action, "seed_key": past.project, "label": HISTORY_LABEL},
+                action_taken={**action, "seed_key": past.project, "label": HISTORY_LABEL},
                 model=model if isinstance(model, str) else None,
                 input_tokens=tokens[0],
                 output_tokens=tokens[1],
@@ -2629,7 +2685,8 @@ def seed(
     PragMattie Sync's record afresh from the files in `import_folder` (by default the import's
     own folder). Risks are scored from `policy`, by default the risk policy. The policies are
     loaded before anything is written, so a `PolicyError` changes nothing. Adds the seeded
-    history rows not yet written and one audit row for the run. The caller commits."""
+    history rows not yet written (with `reset`, writes them all afresh) and one audit row for the
+    run. The caller commits."""
     policy = policy or risk_policy()
     gates, rules = get_policies().gates, get_changes()
     policies.get_reporting()  # the seeded status reports are rated from it
@@ -2671,7 +2728,7 @@ def seed(
             _build_project(db, project, people, gates, rules, start)
         else:
             _ensure_plan(db, project)
-    written = seed_history(db, people, start)
+    written = seed_history(db, people, start, replace=reset)
     result = SeedResult(len(CLIENTS), len(PROJECTS), len(REQUESTS), len(RISKS), cleared)
     if reset:
         result.imported = _import_pragmattie_sync(db, import_folder)
@@ -2703,7 +2760,8 @@ def seed(
                 "closure_report_sections": sum(len(f["agent"]) for f in finished),
                 "lessons": sum(1 for f in finished for x in f["lessons"] if x["source"] == "agent"),
             },
-            # Past runs and decisions, labelled as seeded history; written once each (item 8.6).
+            # Past runs and decisions, labelled as seeded history (item 8.6): written once each,
+            # and afresh on a reset so they move with the projects.
             "history_rows": {"written": written, "total": len(history(start))},
             "pragmattie_sync_import": result.imported,
             "cleared": asdict(cleared) if reset else None,
@@ -2723,6 +2781,7 @@ class DemoLogin:
     role: str
     email: str
     password: str
+    active: bool = True
 
     def __repr__(self) -> str:
         # Never show the password, even by accident in a traceback or a debugger.
@@ -2730,7 +2789,8 @@ class DemoLogin:
 
 
 def seed_users(db: Session) -> list[DemoLogin]:
-    """Create or restore the demo users with new random passwords, and add one audit row.
+    """Create or restore the demo users with new random passwords, and add one audit row. Each
+    is active unless its role is in `INACTIVE_ROLES`, as `seed` leaves it.
 
     The passwords are returned and nowhere else. The caller commits, then hands them over."""
     logins = []
@@ -2742,12 +2802,12 @@ def seed_users(db: Session) -> list[DemoLogin]:
         password = secrets.token_urlsafe(PASSWORD_BYTES)
         user.display_name = values["display_name"]
         user.role = values["role"]
-        user.is_active = True
+        user.is_active = seeded_active(values["role"])
         user.password_hash = hash_password(password)
         user.failed_logins = 0
         user.failed_window_started_at = None
         user.locked_until = None
-        logins.append(DemoLogin(values["role"], values["email"], password))
+        logins.append(DemoLogin(values["role"], values["email"], password, user.is_active))
     db.flush()
     record_decision(
         db,
@@ -2830,6 +2890,11 @@ def format_logins(logins: list[DemoLogin]) -> str:
     rows = [("role", "email", "password"), *((x.role, x.email, x.password) for x in logins)]
     widths = [max(len(row[i]) for row in rows) for i in range(2)]
     lines = [f"{r[0]:<{widths[0]}}  {r[1]:<{widths[1]}}  {r[2]}" for r in rows]
+    lines += [
+        f"Note: {x.email} ({x.role}) is inactive: {INACTIVE_ROLES[x.role]}."
+        for x in logins
+        if not x.active
+    ]
     return "\n".join(lines) + "\n"
 
 
