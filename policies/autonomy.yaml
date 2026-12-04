@@ -32,6 +32,10 @@
 #   is refused. Each agent has `enabled`, `purpose` (one sentence, 200 characters or fewer, shown on
 #   the Agents page) and `owner` (the role answerable for it; never a read-only role: auditor,
 #   admin). Only the simulated client also has `answer` and `acceptance_answer`.
+# - ethics_review (item 8.4) may be done only by the ethics_reviewer_agent, and only while no
+#   active user holds the ethics_reviewer role: a real reviewer always takes the seat. Its `who`
+#   must be ethics_reviewer; when the agent is off, the step goes to the ethics reviewer, and with
+#   no such user to the sponsor, marked as such.
 # - An admin can also switch an agent off on the Agents page (item 8.3), with a reason. That switch
 #   only turns an agent off: an agent this file disables stays off whatever the page says.
 version: 1
@@ -137,6 +141,14 @@ steps:
     mode: agent
     agent: closure_agent
     who: project_manager
+  # Item 8.4: high-impact AI work has an ethics review at the approval and go-ahead gates
+  # (policies/gates.yaml, ethics_review). The simulated ethics reviewer records it, labelled
+  # simulated, when there is no ethics reviewer on staff; objections go to the project manager to
+  # answer, and after the one re-review to the sponsor, who may overrule one with a reason.
+  ethics_review:
+    mode: agent
+    agent: ethics_reviewer_agent
+    who: ethics_reviewer
 agents:
   intake_agent:
     enabled: true
@@ -170,3 +182,7 @@ agents:
     enabled: true
     purpose: Drafts a closure report's text and suggests lessons; a person reviews them and the sponsor closes.
     owner: project_manager
+  ethics_reviewer_agent:
+    enabled: true
+    purpose: Stands in as a simulated ethics reviewer at the approval and go-ahead gates when no ethics reviewer is on staff.
+    owner: sponsor
