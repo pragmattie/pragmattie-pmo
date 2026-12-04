@@ -90,6 +90,8 @@ WAITING_ANSWERS = "waiting_answers"  # the project manager answers each objectio
 RE_REVIEW = "re_review"  # every objection answered; the reviewer re-reviews once
 WITH_SPONSOR = "with_sponsor"  # objections still open after the re-review; the sponsor's
 CLEAR = "clear"
+# A review round still open: nobody clears the high-impact flag while it is.
+OPEN_ROUND = (WAITING_ANSWERS, RE_REVIEW, WITH_SPONSOR)
 
 TRIGGER_WORDS = {
     "readiness_not_green": "a readiness area is rated yellow or red",

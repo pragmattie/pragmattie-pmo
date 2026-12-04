@@ -324,6 +324,13 @@ def _person_label(step: NextStep) -> str:
     return STEP_WORDS[step.step][2]
 
 
+def _actor(agent: str) -> str:
+    """Who an agent step's line names: a simulated actor by its own label, any other "Agent"."""
+    return {SIMULATED_AGENT: "Simulated client", ethics.AGENT: ethics.SIMULATED_LABEL}.get(
+        agent, "Agent"
+    )
+
+
 def waiting_for(
     policy: AutonomyPolicy,
     step: NextStep,
@@ -349,9 +356,7 @@ def waiting_for(
         return Waiting(**base, holder=PERSON_HOLDER, who=who, text=text, simulated=step.simulated)
     agent = step.waits_on
     simulated = agent in (SIMULATED_AGENT, ethics.AGENT)
-    actor = {SIMULATED_AGENT: "Simulated client", ethics.AGENT: ethics.SIMULATED_LABEL}.get(
-        agent, "Agent"
-    )
+    actor = _actor(agent)
     doing, will_do, _ = STEP_WORDS[step.step]
     if step.mode == WINDOW:
         due = action.due_at if action is not None else None
@@ -394,16 +399,29 @@ def grouped(lines: list[Waiting]) -> list[Waiting]:
         what = _plural(first, count)
         dues = [line.due_at for line in same if line.due_at is not None]
         due = min(dues) if dues else None
+        simulated = any(line.simulated for line in same)
         if first.holder == PERSON_HOLDER:
             text = f"Waiting on the {_role(first.who)}: {what}"
+            if simulated and first.step == ethics.STEP:
+                # Objections the simulated ethics reviewer raised keep its label (item 8.4).
+                text = f"{text} ({ethics.SIMULATED_LABEL})"
         else:
-            actor = "Simulated client" if first.simulated else "Agent"
+            actor = _actor(first.who)
             if any(line.text.endswith("unless held") for line in same):
                 when = f" from {due:%H:%M} UTC" if due is not None else ""
                 text = f"{actor} will act on {what}{when} unless held"
             else:
                 text = f"{actor} working on {what}"
-        found.append(replace(first, text=text, due_at=due, count=count, subject_ids=ids))
+        found.append(
+            replace(
+                first,
+                text=text,
+                due_at=due,
+                count=count,
+                subject_ids=ids,
+                simulated=simulated,
+            )
+        )
     return found
 
 

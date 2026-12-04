@@ -12,13 +12,17 @@ isn't clear (`app.api.gates`).
   sponsor, so any sponsor may there, never on a request they raised. The simulated reviewer has no
   route: the orchestrator runs it.
 - `POST .../ethics-review/objections/{key}/answer` (`project:write`): the project manager's answer
-  to an objection of the first review (the project's own project manager, for a project).
+  to an objection of the first review (the project's own project manager, for a project; the
+  project manager who raised it, for a request).
 - `POST .../ethics-review/objections/{key}/overrule` (`gate:decide`): the sponsor overrules an
   objection still open after the re-review, with a reason of at least 20 characters (only the
   project's own sponsor, for a project; any sponsor for a request, never on one they raised).
-- `PUT /requests/{id}/high-impact` and `/projects/{id}/high-impact` (`project:read`, then a
-  sponsor or project manager: the project's own, for a project): set the `high_impact` flag,
-  while the subject is still before its gate.
+- `PUT /requests/{id}/high-impact` and `/projects/{id}/high-impact` (`project:read`): the
+  `high_impact` flag, while the subject is still before its gate. A sponsor or project manager
+  sets it (the project's own, for a project; for a request, only the one who raised it). Only
+  the sponsor clears it (the project's `sponsor_user_id`; for a request, a user with the sponsor
+  role), and nobody while a review round is open (objections waiting for answers, the re-review
+  due, or objections with the sponsor): 409 with the reason.
 
 Each change is one `ethics_reviews` row (append-only) and one audit row; each refused attempt is
 one audit row (`status: rejected`) and changes nothing. A gates file without its
@@ -71,7 +75,11 @@ NOT_THE_PM = "only the project manager answers an objection"
 NOT_THE_SPONSOR = "only this project's sponsor overrules an objection"
 NOT_THIS_SPONSOR = "only this project's sponsor records the ethics review in the reviewer's place"
 OWN_REQUEST = "you cannot review or overrule on a request you raised"
+NOT_THE_REQUESTER = "only the project manager who raised this request answers an objection"
 NOT_FLAGGER = "only the sponsor or project manager sets the high-impact flag"
+NOT_REQUEST_FLAGGER = "only the person who raised this request sets the high-impact flag"
+NOT_CLEARER = "only the sponsor clears the high-impact flag"
+ROUND_OPEN = "the high-impact flag can't be cleared while an ethics review round is open: {detail}"
 FLAG_CLOSED = "the high-impact flag is set only before the gate is decided"
 SIMULATED_ACTOR = "Simulated ethics reviewer"
 
@@ -251,6 +259,9 @@ def _answer(
 ) -> EthicsSeatOut:
     row, seat = _locked_seat(db, subject_type, subject_id)
     is_pm = user.role == Role.PROJECT_MANAGER
+    if subject_type == REQUEST and not (is_pm and row.requested_by == user.id):
+        # Only the requester's side answers on a request: the one who raised it.
+        raise _refuse(db, seat, user, "answer", "not_the_requester", 403, NOT_THE_REQUESTER)
     if subject_type == PROJECT and row.pm_user_id is not None:
         is_pm = is_pm and row.pm_user_id == user.id
     if not is_pm:
@@ -284,17 +295,31 @@ def _high_impact(
     subject_type: str, subject_id: int, body: HighImpactIn, user: User, db: Session
 ) -> HighImpactOut:
     row, seat = _locked_seat(db, subject_type, subject_id)
-    allowed = user.role in (Role.SPONSOR, Role.PROJECT_MANAGER)
-    if subject_type == PROJECT:
+    flagger = user.role in (Role.SPONSOR, Role.PROJECT_MANAGER)
+    if not body.high_impact:
+        # Only the sponsor clears the flag: the project's own, or for a request any sponsor.
+        if not _is_subject_sponsor(subject_type, row, user):
+            raise _refuse(db, seat, user, "high_impact", "not_the_sponsor", 403, NOT_CLEARER)
+    elif subject_type == REQUEST:
+        # Only the requester's side sets it on a request: the one who raised it.
+        if not (flagger and row.requested_by == user.id):
+            raise _refuse(
+                db, seat, user, "high_impact", "not_the_requester", 403, NOT_REQUEST_FLAGGER
+            )
+    else:
         named = {row.sponsor_user_id, row.pm_user_id} - {None}
-        allowed = allowed and (not named or user.id in named)
+        if not (flagger and (not named or user.id in named)):
+            raise _refuse(db, seat, user, "high_impact", "not_a_flagger", 403, NOT_FLAGGER)
+    if subject_type == PROJECT:
         open_ = row.stage == "planning"
     else:
         open_ = row.status in ("draft", "submitted")
-    if not allowed:
-        raise _refuse(db, seat, user, "high_impact", "not_a_flagger", 403, NOT_FLAGGER)
     if not open_:
         raise _refuse(db, seat, user, "high_impact", "gate_decided", 409, FLAG_CLOSED)
+    if not body.high_impact and seat.status in ethics.OPEN_ROUND:
+        # Clearing the flag mid-round would drop the seat, and its objections with it.
+        message = ROUND_OPEN.format(detail=seat.detail)
+        raise _refuse(db, seat, user, "high_impact", "round_open", 409, message)
     before = row.high_impact
     row.high_impact = body.high_impact
     db.flush()
