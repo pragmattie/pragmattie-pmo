@@ -26,7 +26,13 @@ import { useAuthStore } from '../stores/auth'
 // Decline for a role the gate lists (never on the person's own request or project). Each decision
 // asks for a reason. The ticks stay in the form until a decision is sent, and the API records them
 // with it. The API checks every rule again. `version` reloads the gate when its subject changes.
-const props = defineProps<{ subject: GateSubject; subjectId: number; version?: number }>()
+// `readOnly`: an imported project's gates are v1's record (item 8.5), never decided here.
+const props = defineProps<{
+  subject: GateSubject
+  subjectId: number
+  version?: number
+  readOnly?: boolean
+}>()
 const emit = defineEmits<{
   decided: [message: string]
   conflict: [message: string, items: string[]]
@@ -46,7 +52,10 @@ const projectManagers = ref<Person[]>([])
 const projectManagerId = ref<number | null>(null)
 
 const mayDecide = computed(
-  () => !!gate.value && canDecideGate(gate.value, auth.user, auth.can('gate:decide')),
+  () =>
+    !props.readOnly &&
+    !!gate.value &&
+    canDecideGate(gate.value, auth.user, auth.can('gate:decide')),
 )
 const passReady = computed(() => !!gate.value && readyToPass(gate.value, ticks.value))
 const reasonValid = computed(() => reason.value.trim().length >= MIN_GATE_REASON)
@@ -220,7 +229,11 @@ async function send() {
         @changed="load"
       />
 
-      <p v-if="decision" class="text-body-2 mt-2" data-test="gate-decision">
+      <p v-if="decision?.decided_by_v1" class="text-body-2 mt-2" data-test="gate-decision">
+        Decided by v1 governance on {{ new Date(decision.created_at).toLocaleString() }}:
+        {{ decision.reason }}
+      </p>
+      <p v-else-if="decision" class="text-body-2 mt-2" data-test="gate-decision">
         {{ outcomeText(decision.outcome, subject) }} by
         {{ decision.decided_by_name ?? `User ${decision.decided_by}` }} on
         {{ new Date(decision.created_at).toLocaleString() }}: {{ decision.reason }}

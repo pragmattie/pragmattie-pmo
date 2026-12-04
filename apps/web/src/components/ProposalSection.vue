@@ -15,6 +15,7 @@ import {
   flagsFor,
   type Proposal,
   proposalApi,
+  type ProposalButtons,
   type ProposalVersion,
   ruleText,
   STATUS_TEXT,
@@ -32,7 +33,8 @@ import { useAuthStore } from '../stores/auth'
 // section it wrote shows "Agent draft, not reviewed" until a person edits or confirms it. Each
 // decision (submit, approve, return, mark sent, the client's answer, withdraw) emits `decided`, so
 // a page listing it (the inbox) refreshes at once.
-const props = defineProps<{ projectId: number; clientName: string | null }>()
+// `readOnly`: an imported project (item 8.5) has no proposal actions.
+const props = defineProps<{ projectId: number; clientName: string | null; readOnly?: boolean }>()
 const emit = defineEmits<{ decided: [message: string] }>()
 
 const auth = useAuthStore()
@@ -57,9 +59,20 @@ const reason = ref('')
 const sent = reactive({ to: '', on: '', means: '' })
 const answer = reactive({ value: 'accepted' as 'accepted' | 'declined', on: '', note: '' })
 
-const buttons = computed(() =>
-  proposal.value ? buttonsFor(proposal.value, auth.can, auth.user?.id ?? null) : null,
-)
+const buttons = computed(() => {
+  if (!proposal.value) return null
+  if (!props.readOnly) return buttonsFor(proposal.value, auth.can, auth.user?.id ?? null)
+  const none: ProposalButtons = {
+    edit: false,
+    agent: false,
+    submit: false,
+    decide: false,
+    sent: false,
+    answer: false,
+    withdraw: false,
+  }
+  return none
+})
 const approved = computed(() => approvedCopy(versions.value))
 
 async function load(id: number) {
@@ -189,7 +202,7 @@ const withdraw = () =>
         ticked to show from the plan.
       </p>
       <v-btn
-        v-if="auth.can('project:write')"
+        v-if="!readOnly && auth.can('project:write')"
         color="primary"
         :loading="busy"
         data-test="proposal-create"
@@ -234,6 +247,7 @@ const withdraw = () =>
       <p
         v-if="
           proposal.status === 'submitted' &&
+          !readOnly &&
           auth.can('proposal:approve') &&
           contributed(proposal, auth.user?.id ?? null)
         "

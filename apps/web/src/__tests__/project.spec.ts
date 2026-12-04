@@ -29,6 +29,7 @@ const PROJECT = {
   pm: 'Pat Manager',
   pm_user_id: 7,
   request_id: 1,
+  origin: 'native',
   created_at: '2026-11-03T09:00:00',
 }
 
@@ -86,6 +87,7 @@ interface FakeOptions {
   assumptions?: unknown[]
   noBrief?: boolean
   request?: Partial<ProjectRequest>
+  project?: Record<string, unknown>
 }
 
 function fakeApi(options: FakeOptions = {}) {
@@ -94,7 +96,7 @@ function fakeApi(options: FakeOptions = {}) {
     const path = new URL(input, 'http://localhost').pathname
     if (path === '/api/v1/auth/me') return json({ ...user, actions: ACTIONS })
     if (path === '/api/v1/projects') return json(page([PROJECT]))
-    if (path === '/api/v1/projects/5') return json(PROJECT)
+    if (path === '/api/v1/projects/5') return json({ ...PROJECT, ...options.project })
     if (path === '/api/v1/projects/5/brief') {
       return options.noBrief ? json({ detail: 'this project has no brief' }, 404) : json(BRIEF)
     }
@@ -223,6 +225,17 @@ describe('the project page', () => {
     expect(row.textContent).toContain('Pat Manager')
     expect(row.textContent).toContain('2026-12-01')
     expect(row.textContent).toContain('Open')
+  })
+
+  it('says an imported project is from PragMattie Sync\'s record and read-only (item 8.5)', async () => {
+    await mountAt('/projects/5', { project: { origin: 'imported' } })
+    expect(find('imported-banner')?.textContent).toContain("Imported from PragMattie Sync's record")
+    expect(find('imported-banner')?.textContent).toContain('read-only')
+  })
+
+  it('shows no imported banner on a native project', async () => {
+    await mountAt('/projects/5')
+    expect(find('imported-banner')).toBeNull()
   })
 
   it('links to the project risks and back to its request', async () => {

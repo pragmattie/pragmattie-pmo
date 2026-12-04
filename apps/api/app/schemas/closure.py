@@ -142,6 +142,8 @@ class ClosureOut(BaseModel):
     project_name: str
     project_stage: str
     project_status: str
+    # `native`, or `imported` from another product's record: then read-only (item 8.5).
+    project_origin: str = "native"
     report: ClosureReportOut | None
     benefits: list[BenefitOut]
     lessons: list[LessonOut]

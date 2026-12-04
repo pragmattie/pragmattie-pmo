@@ -76,6 +76,7 @@ from app.audit import next_attempt, record_decision, record_refusal
 from app.authz import FORBIDDEN, Action, can, not_own_submission, require, require_audited
 from app.baselines import freeze, latest_baseline
 from app.db import get_db
+from app.decisions import V1_GOVERNANCE, V1_RECORD
 from app.delivery import DELIVERY
 from app.gates import CHECKS_BY_SUBJECT
 from app.models import GateDecision, Project, ProjectPlan, ProjectRequest, User
@@ -512,13 +513,16 @@ def _latest(db: Session, subject: Subject) -> GateDecisionOut | None:
     latest = db.scalar(stmt)
     if latest is None:
         return None
-    names = _names(db, User, {latest.decided_by}, User.display_name)
+    # A gate passed by v1's record (item 8.5) names no person: v1's governance decided it.
+    v1 = latest.policy_version == V1_RECORD
+    names = {} if v1 else _names(db, User, {latest.decided_by}, User.display_name)
     return GateDecisionOut(
         id=latest.id,
         gate_id=latest.gate_id,
         outcome=latest.outcome,
-        decided_by=latest.decided_by,
-        decided_by_name=names.get(latest.decided_by),
+        decided_by=None if v1 else latest.decided_by,
+        decided_by_name=V1_GOVERNANCE if v1 else names.get(latest.decided_by),
+        decided_by_v1=v1,
         reason=latest.reason,
         criteria=[CriterionOut.model_validate(c) for c in latest.criteria],
         policy_version=latest.policy_version,

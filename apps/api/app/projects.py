@@ -20,16 +20,22 @@ concern marks its risk `needs_judgement` (R9).
 
 Everything is only flushed, never committed: the gate route commits it with the decision in one
 transaction, so a failure anywhere leaves nothing behind.
+
+An imported project (item 8.5) is read-only for everyone: `read_only_if_imported` guards every
+project router, so an unsafe request naming one gets a 409 with a plain reason, after the
+sign-in check and the route's own permission check: a user without the permission still gets 403.
 """
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.intake import readiness_of, value_case_of
-from app.authz import PERMISSIONS, Action
+from app.authz import PERMISSIONS, Action, current_user, passes_guard
+from app.db import get_db
 from app.models import (
     Client,
     Project,
@@ -42,6 +48,7 @@ from app.models import (
     ValueCaseBenefit,
 )
 from app.models.intake import LONG_TEXT_MAX, READINESS_AREAS
+from app.models.portfolio import is_imported
 from app.plans import new_plan
 from app.policy import get_policies
 from app.roles import Role
@@ -73,6 +80,67 @@ REQUEST_RISK_EFFECT = "To be described when this risk is scored."
 RESPONSE_PLAN = "To be decided when this risk is scored."
 # A readiness note naming one of these needs a person's judgement, not a number (R9).
 JUDGEMENT = re.compile(r"ethic|legal|reputation", re.IGNORECASE)
+
+IMPORTED_READ_ONLY = (
+    "This project is imported from PragMattie Sync's record, so it is read-only: nothing on it "
+    "can be changed here."
+)
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# The route paths that name a project as their subject, other than by `project_id`.
+PROJECT_SUBJECT = "/projects/{subject_id}"
+
+
+def refuse_if_imported(project: Project | None) -> None:
+    """409 with a plain reason when the project is imported (item 8.5); nothing otherwise."""
+    if is_imported(project):
+        raise HTTPException(status.HTTP_409_CONFLICT, IMPORTED_READ_ONLY)
+
+
+def _named_project_id(request: Request) -> int | None:
+    params = request.path_params
+    route = request.scope.get("route")
+    value = params.get("project_id")
+    if value is None and PROJECT_SUBJECT in getattr(route, "path", ""):
+        value = params.get("subject_id")
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def route_guards(dependant: Any) -> list[Any]:
+    """The `pmo_guard` of each guard (app.authz) the route depends on, nested ones included."""
+    found = []
+    for dep in getattr(dependant, "dependencies", []):
+        guard = getattr(dep.call, "pmo_guard", None)
+        if guard is not None:
+            found.append(guard)
+        found += route_guards(dep)
+    return found
+
+
+def _route_permits(request: Request, user: User) -> bool:
+    """Whether the user's role gets past every guard on the route, decided as the guards
+    themselves decide (`passes_guard`)."""
+    route = request.scope.get("route")
+    guards = route_guards(getattr(route, "dependant", None))
+    return all(passes_guard(user.role, guard) for guard in guards)
+
+
+def read_only_if_imported(
+    request: Request,
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """A router guard: an unsafe request on an imported project gets a 409 (item 8.5). It needs
+    a signed-in user first, so it tells nobody else which projects are imported, and the route's
+    own permission comes first: a user without it is left to the route's guard and gets its 403
+    (and its audited refusal, where the route records one)."""
+    if request.method in SAFE_METHODS or not _route_permits(request, user):
+        return
+    project_id = _named_project_id(request)
+    if project_id is not None:
+        refuse_if_imported(db.get(Project, project_id))
 
 
 @dataclass

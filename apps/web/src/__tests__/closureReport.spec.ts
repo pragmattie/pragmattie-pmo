@@ -342,6 +342,18 @@ describe('the closure report page', () => {
     expect(find('draft')).toBeNull()
   })
 
+  it('shows an imported project read-only, even to its project manager (item 8.5)', async () => {
+    await mountAt(closure({ project_origin: 'imported' }))
+    expect(find('figures')).not.toBeNull()
+    expect(find('measure')).toBeNull()
+    expect(find('confirm-delivered')).toBeNull()
+    expect(find('save')).toBeNull()
+    expect(find('draft')).toBeNull()
+    expect(find('lesson-form')).toBeNull()
+    expect(find('record-lesson')).toBeNull()
+    expect(find('edit-lesson')).toBeNull()
+  })
+
   it('shows a closed project frozen, with nothing to change', async () => {
     await mountAt(
       closure({

@@ -91,6 +91,8 @@ export interface HistoryEntry {
 export interface Project {
   id: number
   name: string
+  // `imported` from another product's record (item 8.5): its register is read-only.
+  origin?: 'native' | 'imported'
 }
 
 export interface Person {

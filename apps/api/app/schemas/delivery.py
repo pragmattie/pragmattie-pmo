@@ -153,8 +153,11 @@ class SpendOut(BaseModel):
     as_of: date
     note: str
     supersedes_id: int | None
-    created_by: int
+    # None when the entry is an imported project's run costs (item 8.5): then `from_v1_record` is
+    # true and `created_by_name` is "v1's record".
+    created_by: int | None
     created_by_name: str | None = None
+    from_v1_record: bool = False
     created_at: datetime
 
 

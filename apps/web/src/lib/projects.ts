@@ -17,6 +17,8 @@ export interface ProjectDetail {
   pm: string
   pm_user_id: number | null
   request_id: number | null
+  // `imported` from another product's record (item 8.5): read-only.
+  origin: 'native' | 'imported'
   created_at: string
 }
 

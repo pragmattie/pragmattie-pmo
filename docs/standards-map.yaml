@@ -246,6 +246,10 @@ features:
     title: Simulated ethics reviewer seat
     rules: [R1, R3, R9, R11]
     notes: High-impact AI work needs an ethics review at approval and go-ahead, by a real reviewer or else a simulated one, always labelled. The sponsor may overrule.
+  - id: P8-pragmattie-sync-import
+    title: PragMattie Sync as the live project
+    rules: [R1, R5, R12]
+    notes: A person runs the import. The project is read-only; no agent acts on it. v1's decisions keep their time, actor and tier, marked v1 governance. Each run is audited.
   # --- P9 Demo
   - id: P9-standards-lens
     title: Standards lens

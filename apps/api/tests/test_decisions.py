@@ -402,8 +402,9 @@ def test_one_project_through_each_kind_of_decision(web, db, sign_in):
     assert [(d["kind"], d["actor_kind"], d["source_ref"]) for d in found] == planned[::-1]
     times = [d["when"] for d in found]
     assert times == sorted(times, reverse=True)
-    # Every kind the code has today (agent switches and v1 decisions arrive in 8.3 and 8.5).
-    assert {d["kind"] for d in found} == set(decisions.KINDS)
+    # Every kind the code has today but v1's, which the PragMattie Sync import brings (item 8.5,
+    # tests/test_pragmattie_sync_import.py).
+    assert {d["kind"] for d in found} == set(decisions.KINDS) - {"v1_decision"}
     assert all(d["project_id"] == project.id for d in found)
     assert all(d["project_name"] == "Warehouse forecasting" for d in found)
 

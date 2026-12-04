@@ -43,7 +43,8 @@ import { useAuthStore } from '../stores/auth'
 // marks it a person's without changing it. A stale version (409) shows the API's message and
 // reloads the plan. Everyone else, and everyone once the project leaves planning, reads only. The
 // web only hides the controls; the API checks every write.
-const props = defineProps<{ projectId: number }>()
+// `readOnly`: an imported project (item 8.5) shows its plan with no actions.
+const props = defineProps<{ projectId: number; readOnly?: boolean }>()
 const auth = useAuthStore()
 
 const plan = ref<Plan | null>(null)
@@ -57,7 +58,9 @@ const conflict = ref('')
 const formError = ref('')
 const busy = ref(false)
 
-const editable = computed(() => canEditPlan(plan.value, auth.can('project:write')))
+const editable = computed(
+  () => !props.readOnly && canEditPlan(plan.value, auth.can('project:write')),
+)
 const agentCount = computed(
   () =>
     [...milestones.value, ...deliverables.value, ...lines.value].filter((i) => i.source === 'agent')

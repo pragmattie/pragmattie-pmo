@@ -9,6 +9,11 @@ is `cancelled`, and takes no further plan, proposal or gate writes.
 
 A client is `simulated` (item 6.8) exactly when its contact email ends in `.example`: the
 simulated client (`app.simulated_client`) answers only its proposals.
+
+A project's `origin` (item 8.5) is `native`, or `imported` for one made from another product's
+record by an import command (`app.imports`). An imported project is read-only: every write route
+refuses it (`app.projects.read_only_if_imported`) and the orchestrator never acts on it.
+`import_key` names the record it came from, so importing again finds the same project.
 """
 
 from datetime import datetime
@@ -36,6 +41,9 @@ USERS_TABLE = table_name("users")
 STAGES = ("intake", "planning", "delivery", "closure", "closed")
 STATUSES = ("on_track", "at_risk", "off_track", "on_hold", "complete", "cancelled")
 CANCELLED = "cancelled"
+NATIVE = "native"
+IMPORTED = "imported"
+ORIGINS = (NATIVE, IMPORTED)
 # The reserved demo domain: an address in it never reaches a real person.
 DEMO_DOMAIN = ".example"
 
@@ -74,6 +82,8 @@ class Project(Base):
         UniqueConstraint("seed_key", name="uq_projects_seed_key"),
         Index("ix_projects_created_at", "created_at"),
         CheckConstraint(column("status").in_(STATUSES), name="ck_projects_status"),
+        CheckConstraint(column("origin").in_(ORIGINS), name="ck_projects_origin"),
+        UniqueConstraint("import_key", name="uq_projects_import_key"),
         # Audit rows name a project by id, and a demo reset makes the seeded projects again, so
         # an id is never reused. MySQL never reuses one; SQLite needs AUTOINCREMENT for that.
         {"sqlite_autoincrement": True},
@@ -102,6 +112,9 @@ class Project(Base):
     # Set by its sponsor or project manager: the project is high-impact AI work, so its
     # go-ahead gate has an ethics review (item 8.4).
     high_impact: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Native, or imported from another product's record (item 8.5): then read-only.
+    origin: Mapped[str] = mapped_column(String(16), default=NATIVE, server_default=NATIVE)
+    import_key: Mapped[str | None] = mapped_column(String(64))
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -112,7 +125,17 @@ class Project(Base):
 LIVE_STAGES = ("planning", "delivery")
 
 
+def is_imported(project: Project | None) -> bool:
+    """Whether the project was imported from another product's record, so is read-only."""
+    return project is not None and project.origin == IMPORTED
+
+
 def is_live(project: Project | None) -> bool:
-    """Whether the project is live: not cancelled, and in planning or delivery. The orchestrator
-    and the simulated client (item 6.8) both act only on a live project."""
-    return project is not None and project.status != CANCELLED and project.stage in LIVE_STAGES
+    """Whether the project is live: native, not cancelled, and in planning or delivery. The
+    orchestrator and the simulated client (item 6.8) both act only on a live project."""
+    return (
+        project is not None
+        and not is_imported(project)
+        and project.status != CANCELLED
+        and project.stage in LIVE_STAGES
+    )

@@ -62,6 +62,8 @@ export interface Closure {
   project_name: string
   project_stage: string
   project_status: string
+  // `imported` from another product's record (item 8.5): read-only for everyone.
+  project_origin?: 'native' | 'imported'
   report: ClosureReport | null
   benefits: Benefit[]
   lessons: Lesson[]

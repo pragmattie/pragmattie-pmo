@@ -384,6 +384,26 @@ describe('the Gate section', () => {
     expect(find('missing')?.textContent).toContain('No area is rated red: rated red: data')
   })
 
+  it("shows a gate passed by v1's record as decided by v1 governance, naming no person", async () => {
+    const latest = {
+      id: 1,
+      gate_id: 'approval',
+      outcome: 'pass' as const,
+      decided_by: null,
+      decided_by_name: 'v1 governance',
+      decided_by_v1: true,
+      reason: "Recorded as passed from v1's record of the PragMattie Sync rebuild, not decided here.",
+      criteria: [],
+      policy_version: 'v1-record',
+      created_at: '2026-01-10T09:00:00',
+    }
+    await mountAt('auditor', { gate: gate({ latest_decision: latest }) })
+    const text = find('gate-decision')?.textContent ?? ''
+    expect(text).toContain('Decided by v1 governance')
+    expect(text).toContain("v1's record")
+    expect(text).not.toContain('User')
+  })
+
   it("shows the API's message while the gates policy isn't applied", async () => {
     await mountAt('sponsor', { gateStatus: 503 })
     expect(find('gate-error')?.textContent).toContain("the approval gate isn't available yet")

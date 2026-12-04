@@ -21,7 +21,8 @@ the function the project's own pages and the board already use.
 - **Flags** are the report flags (item 7.5): overdue and unread reports, from the same steps.
 - **Needs attention**: red or amber health, any late milestone, any open High risk or escalation
   to the sponsor, or any flag.
-- **Simulated** follows the board (item 6.4); **imported** marks the PragMattie Sync project.
+- **Simulated** follows the board (item 6.4); **imported** marks a project imported from
+  another product's record (item 8.5: PragMattie Sync), from its `origin`.
 
 The dashboard decides nothing and changes nothing (R1).
 """
@@ -37,7 +38,7 @@ from app import board, delivery
 from app.autonomy import AutonomyPolicy
 from app.baselines import latest_baseline
 from app.models import Client, PlanMilestone, Project, ProjectPlan, Risk
-from app.models.portfolio import CANCELLED
+from app.models.portfolio import CANCELLED, is_imported
 from app.orchestrator import PROJECT
 from app.policy import RiskPolicy
 from app.reports import AMBER, HIGH_BAND, RED
@@ -49,9 +50,6 @@ NEXT_GATE = {"planning": "go_ahead", "delivery": "acceptance", "closure": "close
 FLAG_STEPS = ("report_overdue_pm", "report_overdue_sponsor", "report_unread")
 NO_REPORT = "none"
 HEALTH_CHOICES = ("green", "amber", "red", NO_REPORT)
-# The PragMattie Sync project is imported from its own record (roadmap item 8.2); until that
-# import writes its own marker, it is known by its seed key.
-IMPORTED_SEED_KEYS = frozenset({"project-pragmattie-sync"})
 
 
 @dataclass(frozen=True)
@@ -214,7 +212,7 @@ def rows(
             client_id=project.client_id,
             client_name=clients.get(project.client_id) if project.client_id else None,
             simulated=bool(card and card.simulated),
-            imported=project.seed_key in IMPORTED_SEED_KEYS,
+            imported=is_imported(project),
             sponsor=project.sponsor,
             project_manager=project.pm,
             report_rating=card.report_rating if card else None,

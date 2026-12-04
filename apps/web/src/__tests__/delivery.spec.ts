@@ -217,6 +217,23 @@ describe('the Delivery section', () => {
     expect(find('spend-add')).toBeNull()
   })
 
+  it("shows an imported project's spend as from v1's record, naming no person", async () => {
+    const v1 = entry({
+      created_by: null,
+      created_by_name: "v1's record",
+      from_v1_record: true,
+      note: "Agent run costs to date in USD from v1's record (2 runs this day).",
+    })
+    await mountSection(
+      'auditor',
+      delivery({ current_spend: v1, spend: { items: [v1], total: 1, limit: 50, offset: 0 } }),
+    )
+    const row = findAll('spend-entry')[0]
+    expect(row.querySelector('[data-test="spend-by-v1"]')?.textContent).toBe("From v1's record")
+    expect(row.textContent).not.toContain('Pat Manager')
+    expect(row.textContent).not.toContain('Unknown')
+  })
+
   it('hides every action once the project is cancelled', async () => {
     await mountSection('project_manager', delivery({ project_status: 'cancelled' }))
     expect(find('milestone-reach')).toBeNull()

@@ -31,15 +31,17 @@ import { useAuthStore } from '../stores/auth'
 // lessons, an agent's suggestion counting only once a person records it. A project manager
 // (`report:publish`) writes the report and measures benefits; anyone with `project:write`
 // records lessons and asks the agent for a draft. Once the sponsor passes the close-out gate the
-// report is frozen and nothing here changes. The API enforces all of it.
+// report is frozen and nothing here changes. A project imported from PragMattie Sync's record
+// (item 8.5) is read-only for everyone: no actions. The API enforces all of it.
 const route = useRoute()
 const auth = useAuthStore()
 
 const projectId = computed(() => Number(route.params.id))
-const canReport = computed(() => auth.can('report:publish'))
-const canWrite = computed(() => auth.can('project:write'))
-
 const closure = ref<Closure | null>(null)
+const imported = computed(() => closure.value?.project_origin === 'imported')
+const canReport = computed(() => !imported.value && auth.can('report:publish'))
+const canWrite = computed(() => !imported.value && auth.can('project:write'))
+
 const people = ref<Person[]>([])
 const text = ref<Partial<Record<ClosureSectionName, string>>>({})
 const error = ref('')

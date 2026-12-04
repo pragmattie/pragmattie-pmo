@@ -104,8 +104,11 @@ class GateDecisionOut(BaseModel):
     id: int
     gate_id: str
     outcome: str
-    decided_by: int
+    # None when v1's governance decided it (an imported project's gate, item 8.5): then
+    # `decided_by_v1` is true and `decided_by_name` is "v1 governance".
+    decided_by: int | None
     decided_by_name: str | None
+    decided_by_v1: bool = False
     reason: str
     criteria: list[CriterionOut]
     policy_version: str

@@ -191,7 +191,7 @@ interface FakeOptions {
   suggestion?: RiskSuggestion
   patchStatus?: number
   stored?: Risk
-  projects?: { id: number; name: string }[]
+  projects?: { id: number; name: string; origin?: 'native' | 'imported' }[]
   // The register's list, when a test needs other risks than RISKS.
   risks?: Risk[]
   // Risk ids the API doesn't know (404).
@@ -600,6 +600,21 @@ describe('role-based buttons', () => {
     expect(wrapper.find('[data-test="risk-drawer"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="edit-risk"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="close-risk"]').exists()).toBe(false)
+  })
+
+  it('hides every action on an imported project, even from its project manager (item 8.5)', async () => {
+    const { wrapper } = await mountRisks('project_manager', {
+      projects: [{ id: 3, name: 'Harbour Analytics', origin: 'imported' }],
+    })
+    expect(has(wrapper, 'add-risk')).toBe(false)
+    expect(has(wrapper, 'add-from-library')).toBe(false)
+    expect(has(wrapper, 'suggest-risks')).toBe(false)
+    // Risk 5 is Low: a project manager would otherwise get Accept, Edit and Close on it.
+    await openRow(wrapper, 5)
+    expect(has(wrapper, 'risk-drawer')).toBe(true)
+    expect(has(wrapper, 'accept-risk')).toBe(false)
+    expect(has(wrapper, 'edit-risk')).toBe(false)
+    expect(has(wrapper, 'close-risk')).toBe(false)
   })
 
   it('hides the close button on a closed risk', async () => {

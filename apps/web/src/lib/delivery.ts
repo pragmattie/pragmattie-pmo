@@ -59,8 +59,10 @@ export interface SpendEntry {
   as_of: string
   note: string
   supersedes_id: number | null
-  created_by: number
+  // null with `from_v1_record` when it is an imported project's run costs (item 8.5).
+  created_by: number | null
   created_by_name: string | null
+  from_v1_record?: boolean
   created_at: string
 }
 

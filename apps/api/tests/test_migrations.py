@@ -438,8 +438,40 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
         assert {
             fk["name"]: fk["referred_table"] for fk in inspector.get_foreign_keys("agent_switches")
         } == {"fk_agent_switches_changed_by": "users"}
+        # 0035: a project's origin, native unless imported, and the record it came from.
+        project_columns = {c["name"]: c for c in inspector.get_columns("projects")}
+        assert project_columns["origin"]["nullable"] is False
+        assert project_columns["import_key"]["nullable"] is True
+        assert "ck_projects_origin" in {
+            ck["name"] for ck in inspector.get_check_constraints("projects")
+        }
+        assert {
+            uq["name"]: uq["column_names"] for uq in inspector.get_unique_constraints("projects")
+        }["uq_projects_import_key"] == ["import_key"]
+        # 0035: a gate passed by v1's record names no decider.
+        gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
+        assert gate_columns["decided_by"]["nullable"] is True
+        # 0035: an imported project's spend entry (v1's run costs) names no author.
+        spend_columns = {c["name"]: c for c in inspector.get_columns("project_spend")}
+        assert spend_columns["created_by"]["nullable"] is True
         # Fails if the models and the migrations disagree.
         command.check(config)
+        command.downgrade(config, "0034")
+        inspector = inspect(create_engine(get_settings().database_url))
+        project_columns = {c["name"] for c in inspector.get_columns("projects")}
+        assert not project_columns & {"origin", "import_key"}
+        gate_columns = {c["name"]: c for c in inspector.get_columns("gate_decisions")}
+        assert gate_columns["decided_by"]["nullable"] is False
+        spend_columns = {c["name"]: c for c in inspector.get_columns("project_spend")}
+        assert spend_columns["created_by"]["nullable"] is False
+        assert "ck_projects_origin" not in {
+            ck["name"] for ck in inspector.get_check_constraints("projects")
+        }
+        with create_engine(get_settings().database_url).connect() as conn:
+            projects_sql = conn.exec_driver_sql(
+                "SELECT sql FROM sqlite_master WHERE name = 'projects'"
+            ).scalar_one()
+        assert "AUTOINCREMENT" in projects_sql
         command.downgrade(config, "0032")
         inspector = inspect(create_engine(get_settings().database_url))
         assert "agent_switches" not in inspector.get_table_names()

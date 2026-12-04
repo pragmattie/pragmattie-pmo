@@ -36,6 +36,7 @@ from app.api import (
 from app.config import get_settings
 from app.db import is_lock_conflict
 from app.headers import BodyLimitMiddleware, SecurityHeadersMiddleware
+from app.projects import read_only_if_imported
 
 LOCK_CONFLICT = "the data changed while you were saving; try again"
 
@@ -76,32 +77,35 @@ def create_app() -> FastAPI:
     # Every unsafe method under /api/v1 needs the CSRF header (login excepted). Every route also
     # needs a guard from app/authz.py, except those on OPEN_PATHS; a test checks this.
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(auth.require_csrf)])
+    # An imported project is read-only (item 8.5): every router with project routes refuses an
+    # unsafe request on one with a 409; a test runs each such route to check.
+    read_only = [Depends(read_only_if_imported)]
     api.include_router(health.router)
     api.include_router(auth.router)
     api.include_router(agents.router)
     api.include_router(audit.router)
     api.include_router(autonomy.router)
     api.include_router(board.router)
-    api.include_router(changes.router)
-    api.include_router(closure.router)
+    api.include_router(changes.router, dependencies=read_only)
+    api.include_router(closure.router, dependencies=read_only)
     api.include_router(decisions.router)
-    api.include_router(ethics.router)
-    api.include_router(delivery.router)
+    api.include_router(ethics.router, dependencies=read_only)
+    api.include_router(delivery.router, dependencies=read_only)
     api.include_router(inbox.router)
     api.include_router(intake.router)
     api.include_router(orchestrator.router)
     api.include_router(gates.router)
-    api.include_router(gates.project_router)
+    api.include_router(gates.project_router, dependencies=read_only)
     api.include_router(portfolio.router)
-    api.include_router(projects.router)
-    api.include_router(plan.router)
-    api.include_router(proposals.router)
+    api.include_router(projects.router, dependencies=read_only)
+    api.include_router(plan.router, dependencies=read_only)
+    api.include_router(proposals.router, dependencies=read_only)
     api.include_router(risk_library.router)
     api.include_router(risk_policy.router)
-    api.include_router(risks.router)
+    api.include_router(risks.router, dependencies=read_only)
     api.include_router(risks.escalations_router)
     api.include_router(standards.router)
-    api.include_router(status_reports.router)
+    api.include_router(status_reports.router, dependencies=read_only)
     api.include_router(users.router)
     app.include_router(api)
     return app
