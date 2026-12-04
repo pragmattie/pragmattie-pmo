@@ -34,7 +34,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.intake import readiness_of, value_case_of
-from app.authz import PERMISSIONS, Action, can, current_user
+from app.authz import PERMISSIONS, Action, current_user, passes_guard
 from app.db import get_db
 from app.models import (
     Client,
@@ -108,27 +108,23 @@ def _named_project_id(request: Request) -> int | None:
         return None
 
 
-def _route_guards(dependant: Any) -> list[Any]:
+def route_guards(dependant: Any) -> list[Any]:
     """The `pmo_guard` of each guard (app.authz) the route depends on, nested ones included."""
     found = []
     for dep in getattr(dependant, "dependencies", []):
         guard = getattr(dep.call, "pmo_guard", None)
         if guard is not None:
             found.append(guard)
-        found += _route_guards(dep)
+        found += route_guards(dep)
     return found
 
 
 def _route_permits(request: Request, user: User) -> bool:
-    """Whether the route's own guard lets the user in: each `Action` guard needs the action, each
-    set of actions needs one of them, and "signed_in" needs nothing more."""
+    """Whether the user's role gets past every guard on the route, decided as the guards
+    themselves decide (`passes_guard`)."""
     route = request.scope.get("route")
-    for guard in _route_guards(getattr(route, "dependant", None)):
-        if isinstance(guard, Action) and not can(user.role, guard):
-            return False
-        if isinstance(guard, frozenset) and not any(can(user.role, a) for a in guard):
-            return False
-    return True
+    guards = route_guards(getattr(route, "dependant", None))
+    return all(passes_guard(user.role, guard) for guard in guards)
 
 
 def read_only_if_imported(

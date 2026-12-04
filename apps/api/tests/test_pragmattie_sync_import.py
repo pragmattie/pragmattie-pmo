@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import decisions
+from app.authz import passes_guard
 from app import policy as policy_module
 from app.db import engine
 from app.delivery import newest_spend
@@ -36,7 +37,8 @@ from app.models import (
 )
 from app.models.portfolio import IMPORTED, NATIVE
 from app.orchestrator import PROJECT, next_steps, subject_steps
-from app.projects import IMPORTED_READ_ONLY
+from app.projects import IMPORTED_READ_ONLY, route_guards
+from app.roles import Role
 from app.seed import demo_people, seed
 
 FIXTURES = Path(__file__).parent / "fixtures" / "pragmattie_sync"
@@ -315,24 +317,37 @@ def test_the_orchestrator_has_no_next_steps_for_the_imported_project(db, inputs)
 
 
 def _project_write_routes():
-    """Every unsafe route that names a project in its path."""
+    """Every unsafe route that names a project in its path, with the guards it depends on."""
     for route in iter_route_contexts(app.routes):
         if not isinstance(route.original_route, APIRoute):
             continue
         if "{project_id}" in route.path or "/projects/{subject_id}" in route.path:
+            guards = route_guards(route.original_route.dependant)
             for method in sorted(route.methods & UNSAFE):
-                yield method, route.path
+                yield method, route.path, guards
 
 
-def test_every_write_route_refuses_the_imported_project_with_409(db, inputs, client, sign_in):
+def _roles(guards, passing: bool) -> list[Role]:
+    """The roles that get past every one of `guards` (or, with `passing` false, the others)."""
+    return [role for role in Role if all(passes_guard(role, guard) for guard in guards) == passing]
+
+
+def test_every_write_route_refuses_the_imported_project_with_409(db, inputs, sign_in):
     result = _import(db, inputs)
     native = Project(name="Native", stage="planning", sponsor="S", pm="P", status="on_track")
     db.add(native)
     db.commit()
-    sign_in(client, db, "admin")
+    clients: dict[Role, TestClient] = {}
+
+    def client_for(role: Role) -> TestClient:
+        if role not in clients:
+            clients[role] = TestClient(app)
+            sign_in(clients[role], db, role.value)
+        return clients[role]
+
     routes = list(_project_write_routes())
     assert len(routes) > 40  # risks, plan, delivery, changes, proposals, reports, closure, ...
-    for method, path in routes:
+    for method, path, guards in routes:
         url = path.replace("{project_id}", str(result.project_id)).replace(
             "{subject_id}", str(result.project_id)
         )
@@ -343,12 +358,22 @@ def test_every_write_route_refuses_the_imported_project_with_409(db, inputs, cli
         url = url.replace("{lesson_id}", "1").replace("{stakeholder_id}", "1")
         url = url.replace("{assumption_id}", "1").replace("{gate_id}", "go_ahead")
         assert "{" not in url, url
-        response = client.request(method, url, json={})
-        assert response.status_code == 409, (method, url, response.status_code)
-        assert response.json()["detail"] == IMPORTED_READ_ONLY
+        # A role without the route's permission gets the route's own 403, not the 409.
+        for role in _roles(guards, passing=False):
+            response = client_for(role).request(method, url, json={})
+            assert response.status_code == 403, (method, url, role, response.status_code)
+            assert response.json()["detail"] != IMPORTED_READ_ONLY
+        # Each role that holds the route's permission is told the project is read-only.
+        holders = _roles(guards, passing=True)
+        assert holders, (method, path, guards)
+        for role in holders:
+            response = client_for(role).request(method, url, json={})
+            assert response.status_code == 409, (method, url, role, response.status_code)
+            assert response.json()["detail"] == IMPORTED_READ_ONLY
     # Reading it still works, and a native project's writes are not refused for this reason.
-    assert client.get(f"/api/v1/projects/{result.project_id}").status_code == 200
-    response = client.patch(f"/api/v1/projects/{native.id}/brief", json={})
+    manager = client_for(Role.PROJECT_MANAGER)
+    assert manager.get(f"/api/v1/projects/{result.project_id}").status_code == 200
+    response = manager.patch(f"/api/v1/projects/{native.id}/brief", json={})
     assert response.status_code != 409 or response.json()["detail"] != IMPORTED_READ_ONLY
     assert native.origin == NATIVE
 

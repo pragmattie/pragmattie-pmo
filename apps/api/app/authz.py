@@ -130,6 +130,23 @@ def can(role: str, action: Action) -> bool:
     return action in allowed_actions(role)
 
 
+SIGNED_IN = "signed_in"
+
+# What a guard's `pmo_guard` holds: one action, a set of actions, or `SIGNED_IN`.
+Guard = Action | frozenset[Action] | str
+
+
+def passes_guard(role: str, guard: Guard) -> bool:
+    """Whether `role` gets past a guard, given its `pmo_guard`: one action needs that action, a
+    set of actions needs one of them, and `SIGNED_IN` needs nothing more. Every guard here
+    decides with this, and so does anything that asks ahead of a guard (app.projects)."""
+    if isinstance(guard, Action):
+        return can(role, guard)
+    if isinstance(guard, frozenset):
+        return any(can(role, action) for action in guard)
+    return guard == SIGNED_IN
+
+
 # How senior each role is when accepting a risk: a role may accept a band whose escalation owner
 # ranks at or below it. Roles not listed accept no band.
 ROLE_RANK: dict[Role, int] = {Role.PROJECT_MANAGER: 1, Role.SPONSOR: 2}
@@ -151,7 +168,7 @@ def require(action: Action) -> Callable[..., User]:
     """A FastAPI dependency: the signed-in user, if their role allows `action`."""
 
     def guard(user: Annotated[User, Depends(current_user)]) -> User:
-        if not can(user.role, action):
+        if not passes_guard(user.role, action):
             raise HTTPException(status.HTTP_403_FORBIDDEN, FORBIDDEN)
         return user
 
@@ -165,7 +182,7 @@ def require_any(actions: frozenset[Action]) -> Callable[..., User]:
     must hold at least one of `actions`."""
 
     def guard(user: Annotated[User, Depends(current_user)]) -> User:
-        if not any(can(user.role, action) for action in actions):
+        if not passes_guard(user.role, actions):
             raise HTTPException(status.HTTP_403_FORBIDDEN, FORBIDDEN)
         return user
 
@@ -188,7 +205,7 @@ def require_audited(action: Action, record_refusal: RefusalRecorder) -> Callable
         user: Annotated[User, Depends(current_user)],
         db: Annotated[Session, Depends(get_db)],
     ) -> User:
-        if not can(user.role, action):
+        if not passes_guard(user.role, action):
             record_refusal(db, user, dict(request.path_params))
             db.commit()
             raise HTTPException(status.HTTP_403_FORBIDDEN, FORBIDDEN)
@@ -211,7 +228,7 @@ def require_any_audited(
         user: Annotated[User, Depends(current_user)],
         db: Annotated[Session, Depends(get_db)],
     ) -> User:
-        if not any(can(user.role, action) for action in actions):
+        if not passes_guard(user.role, actions):
             record_refusal(db, user, dict(request.path_params))
             db.commit()
             raise HTTPException(status.HTTP_403_FORBIDDEN, FORBIDDEN)
@@ -229,7 +246,7 @@ def signed_in(user: Annotated[User, Depends(current_user)]) -> User:
     return user
 
 
-signed_in.pmo_guard = "signed_in"  # type: ignore[attr-defined]
+signed_in.pmo_guard = SIGNED_IN  # type: ignore[attr-defined]
 
 
 OWN_SUBMISSION = "you cannot decide on your own submission"
