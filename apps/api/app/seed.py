@@ -97,7 +97,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import closure as closure_rules
-from app import delivery
+from app import delivery, ethics
 from app import policy as policies
 from app import reports as report_rules
 from app.audit import record_decision
@@ -106,11 +106,13 @@ from app.baselines import freeze
 from app.changes import compute_effect
 from app.gates import PROJECT_CHECKS, REQUEST_CHECKS
 from app.models import (
+    AuditDecision,
     ChangeRequest,
     Client,
     ClosureBenefit,
     ClosureReport,
     DeliverableAcceptance,
+    EthicsReview,
     GateDecision,
     InboxItem,
     Lesson,
@@ -140,6 +142,10 @@ from app.models import (
 )
 from app.models.closure import CLOSURE_SECTIONS, RECORDED
 from app.models.delivery import ACCEPTED_ANSWER, ANSWER, OFFER
+from app.models.ethics import ANSWER as ETHICS_ANSWER
+from app.models.ethics import CHANGED, NO_OBJECTION, OBJECTIONS
+from app.models.ethics import REVIEW as ETHICS_REVIEW
+from app.models.ethics import SIMULATED as SIMULATED_REVIEWER
 from app.models.plan import ACCEPTED
 from app.models.proposal import SIMULATED
 from app.models.report import PUBLISHED, SECTIONS
@@ -699,6 +705,19 @@ FINISHED: dict[str, dict[str, Any]] = {
     },
     "project-larchwick-statements": {
         "go_ahead": datetime(2025, 12, 15, 9, 0),
+        # A change request the project manager rejected (item 8.6): the copy finished late
+        # anyway, a few working days after its baseline 1 target.
+        "change": {
+            "raised_by": SECOND_PM,
+            "title": "Move the archive copy a week for the oldest statements",
+            "reason": "Older statements need reformatting before the new archive can read them.",
+            "move": (0, date(2026, 3, 6)),
+            "status": "rejected",
+            "submitted_at": datetime(2026, 2, 16, 10, 0),
+            "decided_at": datetime(2026, 2, 17, 11, 0),
+            "decision_reason": "Keep the date: the team reformats the oldest statements while the "
+            "rest are copied.",
+        },
         "reached": (
             (0, date(2026, 3, 4), "Late: older statements needed reformatting."),
             (1, date(2026, 4, 24), None),
@@ -810,8 +829,19 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "readiness": {
             "problem": "Lunchtime queues are measured and members complain about them.",
             "approach": "Forecasting from past footfall suits the pattern; a person sets rotas.",
-            "data": "Two years of hourly footfall for every branch but two; those are excluded.",
+            "data": "Two years of hourly footfall for every branch but two, which have gaps.",
         },
+        # Yellow data makes it high-impact AI work (item 8.4): its approval gate waits on an
+        # ethics review, which the simulated ethics reviewer takes on the first orchestrator pass.
+        "ratings": {"data": "yellow"},
+        "actions": (
+            (
+                "data",
+                "Fill the two branches' footfall gaps from their door counters.",
+                PM,
+                date(2027, 1, 29),
+            ),
+        ),
     },
     {
         # Approved at its approval gate and made into the project now in closure. `at` is when
@@ -858,7 +888,29 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "readiness": {
             "problem": "Yard incidents are logged by hand and the gate queue is timed weekly.",
             "approach": "Camera alerts suit spotting moves; a person decides what to do.",
-            "data": "Sample footage from the pilot yard, day and night, is labelled.",
+            "data": "Day footage from the pilot yard is labelled; night footage is still thin.",
+        },
+        "ratings": {"data": "yellow"},
+        "actions": (
+            (
+                "data",
+                "Label a month of the pilot yard's night footage before the alerts go live.",
+                SECOND_PM,
+                date(2026, 5, 29),
+            ),
+        ),
+        "gate_reason": "The value case and readiness check are confirmed; data readiness is "
+        "yellow with a dated action, and the ethics review has no objection open.",
+        # Its round at the approval gate (item 8.4), before the gate passed: the simulated
+        # ethics reviewer's review with one objection, the requester's answer and the clear
+        # re-review. The project it became had a clear review at its go-ahead gate too.
+        "ethics": {
+            "objection": {
+                "point": "Night alerts trained on thin night footage may wrongly flag yard staff.",
+                "change": "Label night footage and have a person check every night alert at first.",
+            },
+            "answer": "Night footage will be labelled before go-live, and the yard supervisor "
+            "checks every night alert for the pilot's first month.",
         },
     },
     {
@@ -1034,6 +1086,42 @@ RISKS: tuple[dict[str, Any], ...] = (
         "response": "pursue",
         "response_plan": "Ask the branch systems team for the check's interface in the first week.",
     },
+    # Two risks with decisions behind them (item 8.6; their audit rows are in `HISTORY`).
+    {
+        # Re-scored into High by the project manager, so escalated to the sponsor, who accepted
+        # it: an accepted risk is no longer open, so the escalation has settled.
+        "seed_key": "risk-quillmere-driver-hours",
+        "project": "project-quillmere-routing",
+        "kind": "threat",
+        "category": "project",
+        "title": "Longer routes push drivers close to their legal hours",
+        "cause": "Some new routes join two short rounds into one long one.",
+        "effect": "A driver stops short of the last drops and those deliveries slip a day.",
+        "objectives": ["schedule"],
+        "probability": 4,
+        "impact": 4,  # 16, High
+        "response": "accept",
+        "response_plan": "Planners check hours on every long route before it is published.",
+        "status": "accepted",
+        "review_date": date(2027, 1, 29),
+    },
+    {
+        # Suggested by the risk agent and rejected by the project manager.
+        "seed_key": "risk-quillmere-depot-signal",
+        "project": "project-quillmere-routing",
+        "kind": "threat",
+        "category": "ai",
+        "title": "Drivers lose the route view where the depot has no signal",
+        "cause": "The route view loads each stop from the routing service.",
+        "effect": "Drivers in the yard can't see their next stops.",
+        "objectives": ["quality"],
+        "probability": 2,
+        "impact": 2,  # 4, Low
+        "response": "reduce",
+        "response_plan": "Keep the day's route on the device once it has loaded.",
+        "status": "rejected",
+        "source": "agent",
+    },
 )
 
 
@@ -1128,9 +1216,19 @@ def _clear_delivery(db: Session, ids: list[int]) -> None:
         db.execute(delete(model).where(model.project_id.in_(ids)))
 
 
+def _clear_ethics(db: Session, subject_type: str, ids: list[int]) -> None:
+    """Delete the subjects' ethics review rows (item 8.4). They are append-only and go only
+    because their subject goes; an answer names the review it answers, so that link is cleared
+    first (for MySQL)."""
+    mine = (EthicsReview.subject_type == subject_type, EthicsReview.subject_id.in_(ids))
+    db.execute(update(EthicsReview).where(*mine).values(review_id=None))
+    db.execute(delete(EthicsReview).where(*mine))
+
+
 def _clear_projects(db: Session, ids: list[int]) -> None:
     """Delete everything hung on the projects, children before the rows they point at."""
     _clear_delivery(db, ids)
+    _clear_ethics(db, "project", ids)
     proposals = _ids(db, select(ProjectProposal.id).where(ProjectProposal.project_id.in_(ids)))
     if proposals:
         db.execute(delete(ProposalEvent).where(ProposalEvent.proposal_id.in_(proposals)))
@@ -1156,6 +1254,7 @@ def _clear_projects(db: Session, ids: list[int]) -> None:
 
 
 def _clear_requests(db: Session, ids: list[int]) -> None:
+    _clear_ethics(db, "request", ids)
     value_cases = _ids(db, select(ValueCase.id).where(ValueCase.request_id.in_(ids)))
     if value_cases:
         db.execute(delete(ValueCaseBenefit).where(ValueCaseBenefit.value_case_id.in_(value_cases)))
@@ -1253,8 +1352,9 @@ def _seed_risk(db: Session, policy: RiskPolicy, values: dict[str, Any], project_
     for key, value in values.items():
         setattr(risk, key, value)
     risk.project_id = project_id
-    risk.status = "open"
-    risk.source = "person"
+    risk.status = values.get("status", "open")
+    risk.source = values.get("source", "person")
+    risk.review_date = values.get("review_date")
     risk.needs_judgement = False
     risk.show_in_proposal = False
     risk.owner_user_id = None
@@ -1385,12 +1485,18 @@ def _pass_gate(
     subject: Project | ProjectRequest,
     people: dict,
     at: datetime,
+    *,
+    reason: str | None = None,
 ) -> GateDecision:
-    """The sponsor's pass at the gate, each check as it stands, flushed."""
+    """The sponsor's pass at the gate, each check as it stands (with the ethics review seat's,
+    as the gate route adds it), flushed."""
+    from app.api.gates import ETHICS_CHECK, ETHICS_CRITERION, ETHICS_TEXT
+
     gate = gates.gates[gate_id]
     subject_type = "request" if isinstance(subject, ProjectRequest) else "project"
     checks = REQUEST_CHECKS if subject_type == "request" else PROJECT_CHECKS
-    reason, note = GATE_TEXT[gate_id]
+    default_reason, note = GATE_TEXT[gate_id]
+    reason = reason or default_reason
     criteria = []
     for criterion in gate.criteria:
         result = checks[criterion.check](db, subject) if criterion.check else None
@@ -1405,6 +1511,21 @@ def _pass_gate(
                 "note": None if result else note,
             }
         )
+    if ethics.GATE_OF[subject_type] == gate_id:
+        found = ethics.criterion(ethics.seat(db, subject_type, subject))
+        if found is not None:
+            met, detail = found
+            criteria.append(
+                {
+                    "id": ETHICS_CRITERION,
+                    "text": ETHICS_TEXT,
+                    "kind": "check",
+                    "check": ETHICS_CHECK,
+                    "met": met,
+                    "detail": detail,
+                    "note": None,
+                }
+            )
     decision = GateDecision(
         gate_id=gate.id,
         subject_type=subject_type,
@@ -1481,6 +1602,107 @@ def _seed_change(
             updated_at=at,
         )
     )
+    db.flush()
+
+
+def _seed_decided_change(
+    db: Session,
+    project: Project,
+    plan: ProjectPlan,
+    values: dict[str, Any],
+    rules: ChangesPolicy,
+    people: dict,
+) -> None:
+    """A change request decided in the past, measured against baseline 1 as the change routes
+    do and decided by whoever its effect names (item 8.6)."""
+    baseline = report_rules.first_baseline(db, project.id)
+    position, target = values["move"]
+    milestone = milestones_of(db, plan.id)[position]
+    changes = ChangeSet(
+        move_milestones=[{"milestone_id": milestone.id, "target_date": target}]
+    ).model_dump(mode="json")
+    raiser = people[values["raised_by"]]
+    effect, decider = compute_effect(
+        baseline.plan,
+        changes,
+        rules,
+        baseline_number=baseline.number,
+        has_project_manager=project.pm_user_id is not None,
+        raised_by_project_manager=raiser.id == project.pm_user_id,
+    )
+    decided_by = project.pm_user_id if decider == Role.PROJECT_MANAGER else people[SPONSOR].id
+    submitted, decided = values["submitted_at"], values["decided_at"]
+    db.add(
+        ChangeRequest(
+            project_id=project.id,
+            title=values["title"],
+            reason=values["reason"],
+            changes=changes,
+            effect=effect,
+            decider=decider,
+            measured_baseline_number=baseline.number,
+            status=values["status"],
+            raised_by=raiser.id,
+            submitted_at=submitted,
+            decided_by=decided_by,
+            decided_at=decided,
+            decision_reason=values["decision_reason"],
+            created_at=submitted,
+            updated_at=decided,
+        )
+    )
+    db.flush()
+
+
+def _seed_ethics_round(
+    db: Session, subject_type: str, row: Any, values: dict[str, Any], at: datetime
+) -> None:
+    """A past round at the subject's ethics review seat (item 8.4), by the simulated ethics
+    reviewer as the seat stood: with `values`' objection, the review, the answer by whoever
+    raised the work and the clear re-review; with none, one clear review. Nothing when the seat
+    doesn't apply. Each row holds the subject's inputs as they stand, so the round has ended on
+    them and the seat reads clear."""
+    db.flush()
+    found = ethics.seat(db, subject_type, row)
+    if not found.applies:
+        return
+    objection = values.get("objection")
+
+    def review(pass_number: int, raised: dict[str, str] | None, when: datetime) -> EthicsReview:
+        return EthicsReview(
+            gate_id=found.gate_id,
+            subject_type=subject_type,
+            subject_id=row.id,
+            kind=ETHICS_REVIEW,
+            inputs_hash=found.inputs_hash,
+            pass_number=pass_number,
+            reviewer=SIMULATED_REVIEWER,
+            outcome=OBJECTIONS if raised else NO_OBJECTION,
+            objections=[{"key": "o1", **raised}] if raised else [],
+            created_at=when,
+        )
+
+    first = review(1, objection, at)
+    db.add(first)
+    db.flush()
+    if objection:
+        answered_by = row.requested_by if subject_type == ethics.REQUEST else row.pm_user_id
+        db.add(
+            EthicsReview(
+                gate_id=found.gate_id,
+                subject_type=subject_type,
+                subject_id=row.id,
+                kind=ETHICS_ANSWER,
+                inputs_hash=found.inputs_hash,
+                review_id=first.id,
+                objection_key="o1",
+                answer=CHANGED,
+                text=values["answer"],
+                actor_user_id=answered_by,
+                created_at=at + timedelta(hours=4),
+            )
+        )
+        db.add(review(2, None, at + timedelta(hours=6)))
     db.flush()
 
 
@@ -1646,11 +1868,15 @@ def _seed_finished(
     plan: ProjectPlan,
     values: dict[str, Any],
     gates: GatesPolicy,
+    rules: ChangesPolicy,
     people: dict,
 ) -> None:
-    """A finished project's delivery, its acceptance gate, benefits measured at close, lessons
-    and closure report: frozen, after its close-out gate, when the project is closed."""
+    """A finished project's delivery (and a change request decided on the way, when it has
+    one), its acceptance gate, benefits measured at close, lessons and closure report: frozen,
+    after its close-out gate, when the project is closed."""
     pm, client = db.get(User, project.pm_user_id), db.get(Client, project.client_id)
+    if "change" in values:
+        _seed_decided_change(db, project, plan, values["change"], rules, people)
     _reach(db, plan, list(values["reached"]))
     deliverables = _deliverables_of(db, plan)
     _set_statuses(db, plan, [READY] * len(deliverables))
@@ -1744,8 +1970,11 @@ def _build_project(
         _seed_change(db, project, plan, baseline, rules, people, start)
         _seed_delivery(db, project, plan, start)
     elif key in FINISHED:
-        _seed_go_ahead(db, project, plan, gates, people, FINISHED[key]["go_ahead"])
-        _seed_finished(db, project, plan, FINISHED[key], gates, people)
+        go_ahead = FINISHED[key]["go_ahead"]
+        # High-impact AI work had its ethics review at the go-ahead gate first (item 8.4).
+        _seed_ethics_round(db, ethics.PROJECT, project, {}, go_ahead - timedelta(days=1))
+        _seed_go_ahead(db, project, plan, gates, people, go_ahead)
+        _seed_finished(db, project, plan, FINISHED[key], gates, rules, people)
 
 
 def _build_request(
@@ -1773,28 +2002,45 @@ def _build_request(
             )
         )
     if "readiness" in values:
-        notes = values["readiness"]
+        notes, ratings = values["readiness"], values.get("ratings", {})
+        # A yellow area has an action with an owner and a date (R11).
+        actions = [
+            ReadinessAction(
+                area=area,
+                position=0,
+                description=description,
+                owner_id=people[owner].id,
+                due_date=due,
+            )
+            for area, description, owner, due in values.get("actions", ())
+        ]
         db.add(
             ReadinessCheck(
                 request_id=request.id,
-                **{f"{area}_rating": "green" for area in notes},
+                **{f"{area}_rating": ratings.get(area, "green") for area in notes},
                 **{f"{area}_note": note for area, note in notes.items()},
                 source="person",
                 confirmed_by=request.requested_by,
                 confirmed_at=at,
                 created_at=at,
                 updated_at=at,
+                actions=actions,
             )
         )
     if values["status"] in ("submitted", "approved"):
         request.submitted_at = at + timedelta(hours=1)
     db.flush()
+    if "ethics" in values:
+        _seed_ethics_round(db, ethics.REQUEST, request, values["ethics"], at + timedelta(days=1))
     if values["status"] == "approved":
-        _pass_gate(db, gates, "approval", request, people, at + timedelta(days=2))
+        reason = values.get("gate_reason")
+        _pass_gate(db, gates, "approval", request, people, at + timedelta(days=2), reason=reason)
 
 
 AUDIT_AGENT = "seed"
 PORTFOLIO_SUBJECT = "demo_portfolio"
+# The keys of a seeded request that describe its history, not its own columns.
+REQUEST_HISTORY = ("value_case", "readiness", "ratings", "actions", "at", "gate_reason", "ethics")
 
 
 def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) -> SeedResult:
@@ -1828,7 +2074,7 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
         _seed_risk(db, policy, risk, projects[risk.pop("project")].id)
     # Requests first: a finished project's closure report reads its request's value case.
     for values in REQUESTS:
-        fields = {k: v for k, v in values.items() if k not in ("value_case", "readiness", "at")}
+        fields = {k: v for k, v in values.items() if k not in REQUEST_HISTORY}
         fields["client_id"] = clients[fields.pop("client")].id
         fields["requested_by"] = people[fields["requested_by"]].id
         if "project" in fields:
