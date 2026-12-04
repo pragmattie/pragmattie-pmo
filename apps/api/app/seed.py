@@ -2,13 +2,13 @@
 
 The demo portfolio (item 6.9) starts busy, so the board, the inbox and the orchestrator have work
 from the first minute. Three invented client companies (all simulated: their contacts are on
-`.example`) hold a card in every board column, each in a state the orchestrator has a next step
-for:
+`.example`) and "Delivery Playbook Refresh", an internal project with no client, hold a card in
+every board column, each in a state the orchestrator has a next step for:
 
 - a draft request with no value case (the intake agent drafts one);
 - a submitted request whose value case and readiness check are confirmed (its approval gate);
-- a project in planning with a complete plan and no proposal (the orchestrator drafts the
-  proposal);
+- a project in planning with an empty plan (the planner agent drafts it);
+- one with a complete plan and no proposal (the orchestrator drafts the proposal);
 - one with a sent proposal (the simulated client answers it);
 - one whose client accepted its proposal, with every go-ahead check met (its go-ahead gate);
 - one in delivery with baseline 1 and a small pending change request, raised by the second
@@ -232,6 +232,17 @@ PROJECTS: tuple[dict[str, Any], ...] = (
         "status": "on_track",
     },
     {
+        # In planning with an empty plan (its scope comes from the brief).
+        "seed_key": "project-playbook-refresh",
+        "client": None,
+        "name": "Delivery Playbook Refresh",
+        "stage": "planning",
+        "sponsor": "Rosalind Ashcombe",
+        "sponsor_email": "rosalind.ashcombe@pragmattie.example",
+        "pm": PM,
+        "status": "on_track",
+    },
+    {
         # In planning: the proposal was sent to the (simulated) client and has no answer.
         "seed_key": "project-brackenfold-rota",
         "client": "client-brackenfold",
@@ -297,6 +308,15 @@ BRIEFS: dict[str, dict[str, Any]] = {
         "wanted_by": date(2027, 4, 30),
         "budget_low": Decimal("80000.00"),
         "budget_high": Decimal("95000.00"),
+    },
+    "project-playbook-refresh": {
+        "purpose": "Bring the practice's delivery playbook up to date with how teams work now.",
+        "objectives": "Give every new project one current checklist for each stage.",
+        "scope_in": "The playbook's stage checklists, templates and onboarding notes.",
+        "scope_out": "Client work and pricing.",
+        "wanted_by": date(2027, 3, 31),
+        "budget_low": Decimal("30000.00"),
+        "budget_high": Decimal("45000.00"),
     },
     "project-brackenfold-rota": {
         "purpose": "Draft the clinic's weekly rota from leave and skills, for a manager to check.",

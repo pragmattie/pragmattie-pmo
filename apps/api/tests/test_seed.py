@@ -73,13 +73,16 @@ def _own_project(client_id: int) -> Project:
     )
 
 
-def test_seed_creates_three_clients_and_no_internal_project(db):
+def test_seed_creates_three_clients_and_an_internal_project(db):
     seed(db)
     db.commit()
     assert _count(db, Client) == 3
     assert _count(db, Project) == len(PROJECTS)
+    internal = db.scalars(select(Project).where(Project.client_id.is_(None))).all()
+    assert [p.name for p in internal] == ["Delivery Playbook Refresh"]
+    assert internal[0].sponsor_email.endswith(".example")
     # PragMattie Sync is imported from its own record (item 8.5), not seeded.
-    assert db.scalar(select(Project).where(Project.client_id.is_(None))) is None
+    assert db.scalar(select(Project).where(Project.name.like("PragMattie Sync%"))) is None
     client_projects = db.scalars(select(Project).where(Project.client_id.is_not(None))).all()
     assert len({p.client_id for p in client_projects}) == 3
 
@@ -294,21 +297,12 @@ def test_every_seeded_project_has_exactly_one_plan(db):
 
 
 def test_a_seeded_projects_plan_is_prefilled_from_its_brief(db):
-    from app.models import (
-        PlanDeliverable,
-        PlanEstimateLine,
-        PlanMilestone,
-        ProjectBrief,
-        ProjectPlan,
-    )
+    from app.models import ProjectBrief, ProjectPlan
 
     seed(db)
     db.flush()
-    # A seeded project loses its plan, and a person rewrites its brief.
-    project = db.scalar(select(Project).where(Project.seed_key == "project-brackenfold-intake"))
-    plan_id = db.scalar(select(ProjectPlan.id).where(ProjectPlan.project_id == project.id))
-    for model in (PlanDeliverable, PlanEstimateLine, PlanMilestone):
-        db.execute(delete(model).where(model.plan_id == plan_id))
+    # A seeded project with an empty plan loses its plan, and a person rewrites its brief.
+    project = db.scalar(select(Project).where(Project.seed_key == "project-playbook-refresh"))
     db.execute(delete(ProjectPlan).where(ProjectPlan.project_id == project.id))
     db.execute(delete(ProjectBrief).where(ProjectBrief.project_id == project.id))
     db.add(
@@ -598,6 +592,8 @@ EXPECTED_STEPS = {
     "request-brackenfold-referrals": {("request", "draft_value_case")},
     # A submitted request ready for its approval gate.
     "request-larchwick-queues": {("request", "pass_gate")},
+    # In planning with an empty plan: the planner agent drafts it.
+    "project-playbook-refresh": {("project", "draft_plan")},
     # A complete plan and no proposal: the proposal agent drafts one.
     "project-brackenfold-intake": {("project", "draft_proposal")},
     # A sent proposal: the simulated client answers it.
