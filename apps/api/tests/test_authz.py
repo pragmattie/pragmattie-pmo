@@ -1196,9 +1196,24 @@ SAMPLES = {
 ETHICS_OBJECTION = {"key": "o1", "point": "People scored are not told", "change": "Tell them"}
 
 
-def _ethics_sample(subject: str, suffix: str = "", body: dict | None = None, state: str = ""):
+def _caller(target: int) -> int:
+    """The signed-in caller: the newest user other than the target (the target, without one)."""
+    with Session(engine) as session:
+        stmt = select(User.id).where(User.id != target).order_by(User.id.desc()).limit(1)
+        return session.scalar(stmt) or target
+
+
+def _ethics_sample(
+    subject: str,
+    suffix: str = "",
+    body: dict | None = None,
+    state: str = "",
+    raised_by_caller: bool = False,
+):
     def sample(target: int) -> dict:
-        rid = _project_request(target, "submitted", value_case=True, uses_ai=True, readiness=True)
+        # On a request only the one who raised it answers an objection or sets the flag.
+        by = _caller(target) if raised_by_caller else target
+        rid = _project_request(by, "submitted", value_case=True, uses_ai=True, readiness=True)
         subject_id = rid
         with Session(engine) as session:
             if subject == "project":
@@ -1280,6 +1295,7 @@ for _subject, _base in ETHICS.items():
             "/ethics-review/objections/o1/answer",
             {"answer": "changed", "text": "A notice now goes out"},
             state="answers",
+            raised_by_caller=True,
         ),
         ("POST", f"{_base}/ethics-review/objections/{{key}}/overrule"): _ethics_sample(
             _subject,
@@ -1288,7 +1304,7 @@ for _subject, _base in ETHICS.items():
             state="sponsor",
         ),
         ("PUT", f"{_base}/high-impact"): _ethics_sample(
-            _subject, "/high-impact", {"high_impact": True}
+            _subject, "/high-impact", {"high_impact": True}, raised_by_caller=True
         ),
     }
     # The sponsor reviews only in the reviewer's place (no reviewer on staff, agents off), and

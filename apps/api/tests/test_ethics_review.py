@@ -115,7 +115,7 @@ def test_a_yellow_readiness_area_marks_the_work_high_impact(web, db, pm):
 def test_the_high_impact_flag_marks_the_work_high_impact(web, db, pm, sponsor):
     rid = _create_green(web, db, pm)
     assert _seat(db, rid).status == ethics.NOT_NEEDED
-    response = sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": True})
+    response = web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True})
     assert response.status_code == 200, response.text
     assert _seat(db, rid).triggers == ["it is flagged high-impact"]
     row = db.scalar(
@@ -734,13 +734,140 @@ def test_readiness_back_to_green_removes_the_seat(web, db, pm, sponsor):
     assert _decide_now(sponsor, db, rid).status_code == 200
 
 
-def test_the_flag_unset_removes_the_seat(web, db, pm, sponsor):
+def test_the_flag_unset_by_the_sponsor_removes_the_seat(web, db, pm, sponsor):
     rid = _create_green(web, db, pm)
-    assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
-    _open_round(db, rid)
+    assert web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
+    assert _seat(db, rid).status == ethics.MISSING  # no round open yet
     assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": False}).status_code == 200
     assert _seat(db, rid).applies is False
     assert _decide_now(sponsor, db, rid).status_code == 200
+
+
+# --- The flag can't switch off a review, and only the requester's side acts on a request
+
+
+def test_a_project_manager_clearing_the_flag_is_refused(web, db, pm, sponsor):
+    rid = _create_green(web, db, pm)
+    assert web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
+    response = web.put(f"{URL}/{rid}/high-impact", json={"high_impact": False})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "only the sponsor clears the high-impact flag"
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_sponsor"
+    assert refused.actor_user_id == pm.id
+    assert db.get(ProjectRequest, rid).high_impact is True
+
+
+def test_a_projects_flag_is_cleared_only_by_its_own_sponsor(web, db, pm, sign_in):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    other, _ = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    rid = _create_green(web, db, pm)
+    project = _project(db, rid, sponsor_user_id=sponsor_user.id, pm_user_id=pm.id)
+    url = f"{PROJECTS}/{project.id}/high-impact"
+    assert web.put(url, json={"high_impact": True}).status_code == 200  # the PM may set it
+    assert web.put(url, json={"high_impact": False}).status_code == 403
+    assert other.put(url, json={"high_impact": False}).status_code == 403
+    assert _last_ethics_audit(db, "rejected").action_taken["refusal"] == "not_the_sponsor"
+    assert sponsor.put(url, json={"high_impact": False}).status_code == 200
+
+
+def test_nobody_clears_the_flag_while_a_round_is_open(web, db, pm, sponsor):
+    rid = _create_green(web, db, pm)
+    assert web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
+    _open_round(db, rid)
+    response = sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": False})
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "can't be cleared while an ethics review round is open" in detail
+    assert "waiting for the project manager's answer" in detail
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "round_open"
+    db.expire_all()
+    assert db.get(ProjectRequest, rid).high_impact is True
+    assert _seat(db, rid).status == ethics.WAITING_ANSWERS
+
+    # The re-review due and the objection with the sponsor are still an open round.
+    answer = {"answer": "stands", "text": "The notice is in the contract already"}
+    response = web.post(f"{URL}/{rid}/ethics-review/objections/o1/answer", json=answer)
+    assert response.status_code == 200, response.text
+    assert _seat(db, rid).status == ethics.RE_REVIEW
+    assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": False}).status_code == 409
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION]})
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert sponsor.put(f"{URL}/{rid}/high-impact", json={"high_impact": False}).status_code == 409
+
+
+def test_only_the_requester_sets_the_flag_on_a_request(web, db, pm, sign_in):
+    other, other_user = _as(db, sign_in, "project_manager", "other.pm@pmo.example")
+    rid = _create_green(web, db, pm)
+    response = other.put(f"{URL}/{rid}/high-impact", json={"high_impact": True})
+    assert response.status_code == 403
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_requester"
+    assert refused.actor_user_id == other_user.id
+    db.expire_all()
+    assert db.get(ProjectRequest, rid).high_impact is False
+    assert web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
+
+
+def test_only_the_requester_answers_an_objection_on_a_request(web, db, pm, sign_in):
+    other, other_user = _as(db, sign_in, "project_manager", "other.pm@pmo.example")
+    rid = _submitted(web, pm, uses_ai=True)
+    _open_round(db, rid)
+    answer = {"answer": "changed", "text": "A notice now goes to everyone scored"}
+    url = f"{URL}/{rid}/ethics-review/objections/o1/answer"
+    assert other.post(url, json=answer).status_code == 403
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_requester"
+    assert refused.actor_user_id == other_user.id
+    assert _seat(db, rid).status == ethics.WAITING_ANSWERS
+    assert web.post(url, json=answer).status_code == 200
+    assert _seat(db, rid).status == ethics.RE_REVIEW
+
+
+def test_two_simulated_objections_group_on_the_board_and_keep_the_label(
+    web, db, pm, sponsor, monkeypatch
+):
+    rid = _submitted(web, pm, uses_ai=True)
+    second = {"point": "Errors fall hardest on one group", "change": "Test the errors by group"}
+    _run_simulated(db, rid, {"outcome": "objections", "objections": [OBJECTION, second]})
+    settings = _enforce(monkeypatch)
+    with Session(engine) as session:
+        orchestrator.run_pass(session, settings, FakeClient({"outcome": "no_objection"}))
+
+    columns = sponsor.get("/api/v1/board").json()["columns"]
+    cards = [c for column in columns for c in column["cards"]]
+    card = next(c for c in cards if c["kind"] == "request" and c["id"] == rid)
+    waiting = [w for w in card["waiting"] if w["step"] == ethics.STEP]
+    assert len(waiting) == 1
+    line = waiting[0]
+    assert (line["count"], line["simulated"]) == (2, True)
+    assert line["text"] == (
+        "Waiting on the project manager: 2 ethics reviews (Simulated ethics review)"
+    )
+    assert "Simulated client" not in line["text"]
+
+
+def test_a_grouped_agent_line_names_its_own_simulated_actor():
+    from app import board
+
+    lines = [
+        board.Waiting(
+            step=ethics.STEP,
+            subject_type="request",
+            subject_id=n,
+            subject_ids=(n,),
+            holder=board.AGENT_HOLDER,
+            who=ethics.AGENT,
+            text=f"{ethics.SIMULATED_LABEL} in progress",
+            simulated=True,
+        )
+        for n in (1, 2)
+    ]
+    found = board.grouped(lines)
+    assert len(found) == 1 and found[0].simulated is True
+    assert found[0].text.startswith(ethics.SIMULATED_LABEL)
+    assert "Simulated client" not in found[0].text
 
 
 def test_the_risk_closed_removes_the_seat(web, db, pm, sign_in):

@@ -314,6 +314,44 @@ describe('the board page', () => {
     wrapper.unmount()
   })
 
+  it('keeps the simulated ethics review label on a grouped line of two objections', async () => {
+    // Two open objections the simulated ethics reviewer raised, grouped into one line.
+    const grouped = card({
+      key: 'request-7',
+      kind: 'request',
+      id: 7,
+      column: 'requests',
+      name: 'Claims triage',
+      held_by: 'person',
+      simulated: true,
+      waiting: [
+        {
+          step: 'ethics_review',
+          subject_type: 'request',
+          subject_id: 7,
+          holder: 'person',
+          who: 'project_manager',
+          text: 'Waiting on the project manager: 2 ethics reviews (Simulated ethics review)',
+          due_at: null,
+          simulated: true,
+          count: 2,
+          subject_ids: [7, 7],
+          next_column: null,
+          next_column_title: null,
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', signedInAs('sponsor', [makeBoard([card(), grouped])]))
+    const { wrapper } = await mountAt('/board')
+    const found = wrapper.find('[data-test="card-request-7"]')
+    const line = found.find('[data-test="waiting-person"]')
+    expect(line.attributes('data-count')).toBe('2')
+    expect(line.text()).toContain('2 ethics reviews (Simulated ethics review)')
+    expect(found.find('[data-test="card-simulated-ethics"]').text()).toBe('Simulated ethics review')
+    expect(found.find('[data-test="card-simulated"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('opens the request or project page from a card', async () => {
     vi.stubGlobal('fetch', signedInAs('auditor'))
     const { wrapper } = await mountAt('/board')
