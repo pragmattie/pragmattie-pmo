@@ -20,8 +20,11 @@ Who decided is a named person, an agent, the simulated client or the simulated e
 (item 8.4, "Simulated ethics review", never a person), or "v1 governance" for decisions
 imported from the earlier product (item 8.5, `app.imports.pragmattie_sync`). An imported decision
 is a `v1_governance` audit row that keeps v1's time, actor and tier; it names its project by the
-project's `import_key`, so it follows the project when a re-import replaces it. Only decisions
-recorded as done (`ok`) count: a refused attempt changed nothing.
+project's `import_key`, so it follows the project when a re-import replaces it. The demo data's
+past decisions (item 8.6, `app.seed.history`) name their project by its `seed_key` the same way,
+so they follow it through a reset; only the latest seed run's history rows are read
+(`app.audit.current_history`). Only decisions recorded as done (`ok`) count: a refused
+attempt changed nothing.
 """
 
 from collections.abc import Callable, Collection, Iterable
@@ -32,6 +35,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit import current_history
 from app.board import GATE_NAMES_BY_ID
 from app.migrations_filter import table_name
 from app.models import (
@@ -312,6 +316,8 @@ class Decision:
     event_id: int | None = None
     # An imported decision's project, by its `import_key` (item 8.5).
     import_key: str | None = None
+    # A seeded history row's project, by its `seed_key` (item 8.6).
+    seed_key: str | None = None
 
     @property
     def kind_title(self) -> str:
@@ -458,6 +464,7 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         words = summary if isinstance(summary, str) and summary else words
         key = action_taken.get("import_key")
         import_key = key if isinstance(key, str) else None
+    seeded = _mapping(row.action_taken).get("seed_key")
     name, actor_kind = _actor(row)
     numbered = subject_type == "request" and row.subject_id.isdigit()
     return Decision(
@@ -478,6 +485,7 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         rank=(0, row.id),
         event_id=_int(_mapping(row.action_taken).get("event_id")),
         import_key=import_key,
+        seed_key=seeded if isinstance(seeded, str) else None,
     )
 
 
@@ -521,7 +529,9 @@ def _note_recorded(row: AuditDecision, recorded: _Recorded) -> None:
 
 
 def _audit(db: Session, recorded: _Recorded) -> list[Decision]:
-    stmt = select(AuditDecision).where(AuditDecision.agent.in_(list(AUDIT_RULES)))
+    stmt = select(AuditDecision).where(
+        AuditDecision.agent.in_(list(AUDIT_RULES)), current_history(db)
+    )
     found = []
     for row in db.scalars(stmt):
         if row.status == "ok":
@@ -745,6 +755,13 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
         for d in found:
             if d.import_key is not None:
                 d.project_id = imported.get(d.import_key)
+    seeds = {d.seed_key for d in found if d.seed_key is not None and d.project_id is None}
+    if seeds:
+        stmt = select(Project.seed_key, Project.id).where(Project.seed_key.in_(seeds))
+        seeded = dict(db.execute(stmt).all())
+        for d in found:
+            if d.seed_key is not None and d.project_id is None:
+                d.project_id = seeded.get(d.seed_key)
 
     project_ids = {d.project_id for d in found if d.project_id is not None}
     names: dict[int, str] = {}

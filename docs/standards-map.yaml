@@ -250,6 +250,10 @@ features:
     title: PragMattie Sync as the live project
     rules: [R1, R5, R12]
     notes: A person runs the import. The project is read-only; no agent acts on it. v1's decisions keep their time, actor and tier, marked v1 governance. Each run is audited.
+  - id: P8-demo-data
+    title: Demo data for portfolio and oversight
+    rules: [R5, R12]
+    notes: Seeded runs, holds and decisions match their records and are labelled the seed's; resets append a fresh set; one request awaits the simulated ethics review.
   # --- P9 Demo
   - id: P9-standards-lens
     title: Standards lens

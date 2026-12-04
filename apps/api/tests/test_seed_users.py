@@ -18,7 +18,16 @@ from app.authz import Role
 from app.db import engine
 from app.main import app
 from app.models import AuditDecision, Base, User, utcnow
-from app.seed import AUDIT_AGENT, AUDIT_SUBJECT, demo_users, main, seed_users
+from app.seed import (
+    AUDIT_AGENT,
+    AUDIT_SUBJECT,
+    DEMO_DOMAIN,
+    INACTIVE_ROLES,
+    demo_users,
+    main,
+    seed_users,
+    seeded_active,
+)
 
 HERE = Path(__file__).resolve().parent
 LOGIN = "/api/v1/auth/login"
@@ -83,7 +92,10 @@ def test_one_user_per_role_on_example(db):
     assert sorted(u.role for u in users) == ROLES
     assert len(users) == USERS == len(logins)
     assert len({u.email for u in users}) == USERS
-    assert all(u.email.endswith(".example") and u.is_active for u in users)
+    assert all(u.email.endswith(".example") for u in users)
+    # Every one is active but the demo ethics reviewer, so the simulated one takes its seat.
+    assert [u.role for u in users if not u.is_active] == [Role.ETHICS_REVIEWER.value]
+    assert all(login.active == seeded_active(login.role) for login in logins)
     # The password is never in a repr.
     assert all(login.password not in repr(login) for login in logins)
 
@@ -93,8 +105,10 @@ def test_printed_passwords_log_in_and_change_every_run(db, capsys):
     first, summary = _printed(capsys)
     assert set(first) == {u["email"] for u in demo_users()}
     assert f"Seeded {USERS} demo users" in summary
+    roles = {u["email"]: u["role"] for u in demo_users()}
     for email, password in first.items():
-        assert _logs_in(email, password), email
+        # The demo ethics reviewer is inactive, so it can't sign in until an admin activates it.
+        assert _logs_in(email, password) is seeded_active(roles[email]), email
 
     assert main(["users"]) == 0
     second, _ = _printed(capsys)
@@ -205,10 +219,18 @@ def test_ci_with_a_password_file_is_allowed(db, repo, capsys, monkeypatch):
 def test_password_file_holds_the_passwords_and_the_terminal_does_not(db, repo, capsys):
     target = repo / "demo-passwords.txt"
     assert main(["users", "--password-file", str(target)]) == 0
-    written = _parse(target.read_text())
+    text = target.read_text()
+    written = _parse(text)
     assert set(written) == {u["email"] for u in demo_users()}
+    roles = {u["email"]: u["role"] for u in demo_users()}
+    inactive = [email for email in written if not seeded_active(roles[email])]
+    assert inactive == [f"demo.ethics.reviewer@{DEMO_DOMAIN}"]
     for email, password in written.items():
-        assert _logs_in(email, password), email
+        # Every active user's password signs in; the inactive one is refused.
+        assert _logs_in(email, password) is (email not in inactive), email
+    # The file marks the inactive user so, and says why.
+    role = Role.ETHICS_REVIEWER.value
+    assert f"Note: {inactive[0]} ({role}) is inactive: {INACTIVE_ROLES[role]}." in text
     out = capsys.readouterr().out
     assert f"Seeded {USERS} demo users" in out and str(target) in out
     assert not any(p in out for p in written.values())

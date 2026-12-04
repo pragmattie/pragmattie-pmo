@@ -12,7 +12,8 @@ owns it, what it has done, and how to stop it (R2, R4, R5).
   the file sets them, and the steps a person always decides (R1).
 - **Run history** is read from the agent's own audit rows (R5): every row with its name is one
   run, `error` rows are failures, tokens and cost are their sums. Holds are the orchestrator's
-  `hold` rows on a step the agent may take. Nothing is copied.
+  `hold` rows on a step the agent may take. Nothing is copied. Of the demo data's seeded history
+  (item 8.6), only the latest seed run's rows count (`app.audit.current_history`).
 - **A switch** updates the agent's row in `agent_switches` and adds one audit row (agent
   `agent_registry`) with the person, the reason, and before and after.
 """
@@ -26,7 +27,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app import autonomy, decisions
-from app.audit import next_attempt, record_decision
+from app.audit import current_history, next_attempt, record_decision
 from app.autonomy import AutonomyPolicy
 from app.config import Settings
 from app.models import AgentSwitch, AuditDecision, User, utcnow
@@ -130,7 +131,7 @@ def _since(now: datetime, days: int) -> datetime:
 def totals(db: Session, name: str, days: int, now: datetime | None = None) -> Totals:
     """The agent's audit rows in the last `days` days, summed."""
     since = _since(now or utcnow(), days)
-    mine = (AuditDecision.agent == name, AuditDecision.created_at >= since)
+    mine = (AuditDecision.agent == name, AuditDecision.created_at >= since, current_history(db))
     runs, failures, tokens_in, tokens_out, cost = db.execute(
         select(
             func.count(AuditDecision.id),
@@ -158,6 +159,7 @@ def holds(db: Session, name: str, since: datetime) -> int:
         AuditDecision.agent == ORCHESTRATOR,
         AuditDecision.status == "ok",
         AuditDecision.created_at >= since,
+        current_history(db),
     )
     count = 0
     for signals, action in db.execute(stmt):
@@ -187,7 +189,7 @@ class Run:
 def recent_runs(db: Session, name: str, limit: int = RECENT_RUNS) -> list[Run]:
     stmt = (
         select(AuditDecision)
-        .where(AuditDecision.agent == name)
+        .where(AuditDecision.agent == name, current_history(db))
         .order_by(AuditDecision.created_at.desc(), AuditDecision.id.desc())
         .limit(limit)
     )

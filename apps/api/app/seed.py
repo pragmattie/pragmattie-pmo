@@ -59,9 +59,13 @@ change requests, spend, acceptance rounds, status reports, closure reports, bene
 and a project made from a seeded request), then every orchestrator action and inbox item, then
 the seeded clients nothing else uses; rows on anything people made are never touched, except
 that a person's risk drawn from a seeded lesson loses that link, since the lesson is gone. The
-audit table stays append-only: nothing in it is deleted, and every run adds one row saying what it
-seeded and, on a reset, what it cleared. The demo users the data needs are made if
-missing (with a random password nobody is shown) and set active with their roles; their
+audit table stays append-only: nothing in it is updated or deleted, and every run adds one row
+saying what it seeded and, on a reset, what it cleared. The seeded history rows (item 8.6) are
+audit rows too, so a reset never rewrites them: it appends a fresh set dated from its own today
+and naming the ids it just made, each row tagged with the run (`seed_run`). Older sets stay in
+the audit; the Agents page and the decision log show the latest only. The demo users the data
+needs are made if missing (with a random password nobody is shown) and set active with their
+roles, except the demo ethics reviewer, who is left inactive (`INACTIVE_ROLES`); their
 passwords are left alone.
 
 The internal "PragMattie Sync" project is not seeded: it is imported from its own record
@@ -71,12 +75,12 @@ seed made under the seed key `project-pragmattie-sync`, with everything hung on 
 
 `users` creates or restores the demo users, one per role plus a second project manager, on
 `.example` addresses. Every run gives each of them a new random password, sets the role, display
-name and active flag back to their seed values and clears any lockout. The passwords exist only in
-memory: the database holds argon2id hashes, the audit row holds the roles and a count, and nothing
-is logged. After the commit they are printed once to the terminal, or with `--password-file`
-written to a git-ignored file only. Because public CI logs would show them, printing is refused
-when `CI` is set. Every refusal happens before the database is touched, so a refused run rotates
-nothing.
+name and active flag back to their seed values (the demo ethics reviewer inactive, and the printed
+list says why) and clears any lockout. The passwords exist only in memory: the database holds
+argon2id hashes, the audit row holds the roles and a count, and nothing is logged. After the
+commit they are printed once to the terminal, or with `--password-file` written to a git-ignored
+file only. Because public CI logs would show them, printing is refused when `CI` is set. Every
+refusal happens before the database is touched, so a refused run rotates nothing.
 """
 
 import argparse
@@ -88,7 +92,7 @@ import sys
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -97,20 +101,23 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import closure as closure_rules
-from app import delivery
+from app import delivery, ethics
 from app import policy as policies
 from app import reports as report_rules
-from app.audit import record_decision
+from app.audit import SEED_RUN, current_seed_run, next_attempt, record_decision
 from app.authz import Role
 from app.baselines import freeze
 from app.changes import compute_effect
 from app.gates import PROJECT_CHECKS, REQUEST_CHECKS
+from app.imports.pragmattie_sync.importer import ImportFailed
 from app.models import (
+    AuditDecision,
     ChangeRequest,
     Client,
     ClosureBenefit,
     ClosureReport,
     DeliverableAcceptance,
+    EthicsReview,
     GateDecision,
     InboxItem,
     Lesson,
@@ -140,6 +147,10 @@ from app.models import (
 )
 from app.models.closure import CLOSURE_SECTIONS, RECORDED
 from app.models.delivery import ACCEPTED_ANSWER, ANSWER, OFFER
+from app.models.ethics import ANSWER as ETHICS_ANSWER
+from app.models.ethics import CHANGED, NO_OBJECTION, OBJECTIONS
+from app.models.ethics import REVIEW as ETHICS_REVIEW
+from app.models.ethics import SIMULATED as SIMULATED_REVIEWER
 from app.models.plan import ACCEPTED
 from app.models.proposal import SIMULATED
 from app.models.report import PUBLISHED, SECTIONS
@@ -699,6 +710,19 @@ FINISHED: dict[str, dict[str, Any]] = {
     },
     "project-larchwick-statements": {
         "go_ahead": datetime(2025, 12, 15, 9, 0),
+        # A change request the project manager rejected (item 8.6): the copy finished late
+        # anyway, a few working days after its baseline 1 target.
+        "change": {
+            "raised_by": SECOND_PM,
+            "title": "Move the archive copy a week for the oldest statements",
+            "reason": "Older statements need reformatting before the new archive can read them.",
+            "move": (0, date(2026, 3, 6)),
+            "status": "rejected",
+            "submitted_at": datetime(2026, 2, 16, 10, 0),
+            "decided_at": datetime(2026, 2, 17, 11, 0),
+            "decision_reason": "Keep the date: the team reformats the oldest statements while the "
+            "rest are copied.",
+        },
         "reached": (
             (0, date(2026, 3, 4), "Late: older statements needed reformatting."),
             (1, date(2026, 4, 24), None),
@@ -810,8 +834,19 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "readiness": {
             "problem": "Lunchtime queues are measured and members complain about them.",
             "approach": "Forecasting from past footfall suits the pattern; a person sets rotas.",
-            "data": "Two years of hourly footfall for every branch but two; those are excluded.",
+            "data": "Two years of hourly footfall for every branch but two, which have gaps.",
         },
+        # Yellow data makes it high-impact AI work (item 8.4): its approval gate waits on an
+        # ethics review, which the simulated ethics reviewer takes on the first orchestrator pass.
+        "ratings": {"data": "yellow"},
+        "actions": (
+            (
+                "data",
+                "Fill the two branches' footfall gaps from their door counters.",
+                PM,
+                date(2027, 1, 29),
+            ),
+        ),
     },
     {
         # Approved at its approval gate and made into the project now in closure. `at` is when
@@ -858,7 +893,29 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "readiness": {
             "problem": "Yard incidents are logged by hand and the gate queue is timed weekly.",
             "approach": "Camera alerts suit spotting moves; a person decides what to do.",
-            "data": "Sample footage from the pilot yard, day and night, is labelled.",
+            "data": "Day footage from the pilot yard is labelled; night footage is still thin.",
+        },
+        "ratings": {"data": "yellow"},
+        "actions": (
+            (
+                "data",
+                "Label a month of the pilot yard's night footage before the alerts go live.",
+                SECOND_PM,
+                date(2026, 5, 29),
+            ),
+        ),
+        "gate_reason": "The value case and readiness check are confirmed; data readiness is "
+        "yellow with a dated action, and the ethics review has no objection open.",
+        # Its round at the approval gate (item 8.4), before the gate passed: the simulated
+        # ethics reviewer's review with one objection, the requester's answer and the clear
+        # re-review. The project it became had a clear review at its go-ahead gate too.
+        "ethics": {
+            "objection": {
+                "point": "Night alerts trained on thin night footage may wrongly flag yard staff.",
+                "change": "Label night footage and have a person check every night alert at first.",
+            },
+            "answer": "Night footage will be labelled before go-live, and the yard supervisor "
+            "checks every night alert for the pilot's first month.",
         },
     },
     {
@@ -1034,6 +1091,42 @@ RISKS: tuple[dict[str, Any], ...] = (
         "response": "pursue",
         "response_plan": "Ask the branch systems team for the check's interface in the first week.",
     },
+    # Two risks with decisions behind them (item 8.6; their audit rows are in `HISTORY`).
+    {
+        # Re-scored into High by the project manager, so escalated to the sponsor, who accepted
+        # it: an accepted risk is no longer open, so the escalation has settled.
+        "seed_key": "risk-quillmere-driver-hours",
+        "project": "project-quillmere-routing",
+        "kind": "threat",
+        "category": "project",
+        "title": "Longer routes push drivers close to their legal hours",
+        "cause": "Some new routes join two short rounds into one long one.",
+        "effect": "A driver stops short of the last drops and those deliveries slip a day.",
+        "objectives": ["schedule"],
+        "probability": 4,
+        "impact": 4,  # 16, High
+        "response": "accept",
+        "response_plan": "Planners check hours on every long route before it is published.",
+        "status": "accepted",
+        "review_date": date(2027, 1, 29),
+    },
+    {
+        # Suggested by the risk agent and rejected by the project manager.
+        "seed_key": "risk-quillmere-depot-signal",
+        "project": "project-quillmere-routing",
+        "kind": "threat",
+        "category": "ai",
+        "title": "Drivers lose the route view where the depot has no signal",
+        "cause": "The route view loads each stop from the routing service.",
+        "effect": "Drivers in the yard can't see their next stops.",
+        "objectives": ["quality"],
+        "probability": 2,
+        "impact": 2,  # 4, Low
+        "response": "reduce",
+        "response_plan": "Keep the day's route on the device once it has loaded.",
+        "status": "rejected",
+        "source": "agent",
+    },
 )
 
 
@@ -1063,10 +1156,26 @@ def demo_users() -> tuple[dict[str, str], ...]:
     return tuple(users)
 
 
+# No ethics reviewer is on staff in the demo, so the simulated ethics reviewer takes the seat,
+# which it does only while no ethics reviewer is active (item 8.4). `seed --reset` and
+# `seed users` both leave the demo ethics reviewer inactive, whichever runs last.
+INACTIVE_ROLES = {
+    Role.ETHICS_REVIEWER.value: (
+        "the simulated ethics reviewer takes the ethics review seat only while no ethics "
+        "reviewer is active, so the demo's yellow request gets its simulated review"
+    ),
+}
+
+
+def seeded_active(role: str) -> bool:
+    """Whether the seed leaves a demo user with this role active."""
+    return role not in INACTIVE_ROLES
+
+
 def demo_people(db: Session) -> dict[str, User]:
-    """The demo users by key, each active with its seed role and name. One that is missing is
-    made with a random password nobody is shown (`seed users` hands out ones to sign in with);
-    an existing one keeps its password."""
+    """The demo users by key, each with its seed role and name, and active unless its role is in
+    `INACTIVE_ROLES`. One that is missing is made with a random password nobody is shown
+    (`seed users` hands out ones to sign in with); an existing one keeps its password."""
     people = {}
     for values in demo_users():
         user = db.scalar(select(User).where(User.email == values["email"]))
@@ -1076,7 +1185,7 @@ def demo_people(db: Session) -> dict[str, User]:
             db.add(user)
         user.display_name = values["display_name"]
         user.role = values["role"]
-        user.is_active = True
+        user.is_active = seeded_active(values["role"])
         people[values["key"]] = user
     db.flush()
     return people
@@ -1128,9 +1237,19 @@ def _clear_delivery(db: Session, ids: list[int]) -> None:
         db.execute(delete(model).where(model.project_id.in_(ids)))
 
 
+def _clear_ethics(db: Session, subject_type: str, ids: list[int]) -> None:
+    """Delete the subjects' ethics review rows (item 8.4). They are append-only and go only
+    because their subject goes; an answer names the review it answers, so that link is cleared
+    first (for MySQL)."""
+    mine = (EthicsReview.subject_type == subject_type, EthicsReview.subject_id.in_(ids))
+    db.execute(update(EthicsReview).where(*mine).values(review_id=None))
+    db.execute(delete(EthicsReview).where(*mine))
+
+
 def _clear_projects(db: Session, ids: list[int]) -> None:
     """Delete everything hung on the projects, children before the rows they point at."""
     _clear_delivery(db, ids)
+    _clear_ethics(db, "project", ids)
     proposals = _ids(db, select(ProjectProposal.id).where(ProjectProposal.project_id.in_(ids)))
     if proposals:
         db.execute(delete(ProposalEvent).where(ProposalEvent.proposal_id.in_(proposals)))
@@ -1156,6 +1275,7 @@ def _clear_projects(db: Session, ids: list[int]) -> None:
 
 
 def _clear_requests(db: Session, ids: list[int]) -> None:
+    _clear_ethics(db, "request", ids)
     value_cases = _ids(db, select(ValueCase.id).where(ValueCase.request_id.in_(ids)))
     if value_cases:
         db.execute(delete(ValueCaseBenefit).where(ValueCaseBenefit.value_case_id.in_(value_cases)))
@@ -1224,6 +1344,8 @@ class SeedResult:
     requests: int
     risks: int
     cleared: Cleared = field(default_factory=Cleared)
+    # What the reset did with PragMattie Sync's import (item 8.5); None without a reset.
+    imported: str | None = None
 
 
 def _upsert[T: (Client, Project, ProjectRequest)](
@@ -1253,8 +1375,9 @@ def _seed_risk(db: Session, policy: RiskPolicy, values: dict[str, Any], project_
     for key, value in values.items():
         setattr(risk, key, value)
     risk.project_id = project_id
-    risk.status = "open"
-    risk.source = "person"
+    risk.status = values.get("status", "open")
+    risk.source = values.get("source", "person")
+    risk.review_date = values.get("review_date")
     risk.needs_judgement = False
     risk.show_in_proposal = False
     risk.owner_user_id = None
@@ -1385,12 +1508,18 @@ def _pass_gate(
     subject: Project | ProjectRequest,
     people: dict,
     at: datetime,
+    *,
+    reason: str | None = None,
 ) -> GateDecision:
-    """The sponsor's pass at the gate, each check as it stands, flushed."""
+    """The sponsor's pass at the gate, each check as it stands (with the ethics review seat's,
+    as the gate route adds it), flushed."""
+    from app.api.gates import ETHICS_CHECK, ETHICS_CRITERION, ETHICS_TEXT
+
     gate = gates.gates[gate_id]
     subject_type = "request" if isinstance(subject, ProjectRequest) else "project"
     checks = REQUEST_CHECKS if subject_type == "request" else PROJECT_CHECKS
-    reason, note = GATE_TEXT[gate_id]
+    default_reason, note = GATE_TEXT[gate_id]
+    reason = reason or default_reason
     criteria = []
     for criterion in gate.criteria:
         result = checks[criterion.check](db, subject) if criterion.check else None
@@ -1405,6 +1534,21 @@ def _pass_gate(
                 "note": None if result else note,
             }
         )
+    if ethics.GATE_OF[subject_type] == gate_id:
+        found = ethics.criterion(ethics.seat(db, subject_type, subject))
+        if found is not None:
+            met, detail = found
+            criteria.append(
+                {
+                    "id": ETHICS_CRITERION,
+                    "text": ETHICS_TEXT,
+                    "kind": "check",
+                    "check": ETHICS_CHECK,
+                    "met": met,
+                    "detail": detail,
+                    "note": None,
+                }
+            )
     decision = GateDecision(
         gate_id=gate.id,
         subject_type=subject_type,
@@ -1481,6 +1625,107 @@ def _seed_change(
             updated_at=at,
         )
     )
+    db.flush()
+
+
+def _seed_decided_change(
+    db: Session,
+    project: Project,
+    plan: ProjectPlan,
+    values: dict[str, Any],
+    rules: ChangesPolicy,
+    people: dict,
+) -> None:
+    """A change request decided in the past, measured against baseline 1 as the change routes
+    do and decided by whoever its effect names (item 8.6)."""
+    baseline = report_rules.first_baseline(db, project.id)
+    position, target = values["move"]
+    milestone = milestones_of(db, plan.id)[position]
+    changes = ChangeSet(
+        move_milestones=[{"milestone_id": milestone.id, "target_date": target}]
+    ).model_dump(mode="json")
+    raiser = people[values["raised_by"]]
+    effect, decider = compute_effect(
+        baseline.plan,
+        changes,
+        rules,
+        baseline_number=baseline.number,
+        has_project_manager=project.pm_user_id is not None,
+        raised_by_project_manager=raiser.id == project.pm_user_id,
+    )
+    decided_by = project.pm_user_id if decider == Role.PROJECT_MANAGER else people[SPONSOR].id
+    submitted, decided = values["submitted_at"], values["decided_at"]
+    db.add(
+        ChangeRequest(
+            project_id=project.id,
+            title=values["title"],
+            reason=values["reason"],
+            changes=changes,
+            effect=effect,
+            decider=decider,
+            measured_baseline_number=baseline.number,
+            status=values["status"],
+            raised_by=raiser.id,
+            submitted_at=submitted,
+            decided_by=decided_by,
+            decided_at=decided,
+            decision_reason=values["decision_reason"],
+            created_at=submitted,
+            updated_at=decided,
+        )
+    )
+    db.flush()
+
+
+def _seed_ethics_round(
+    db: Session, subject_type: str, row: Any, values: dict[str, Any], at: datetime
+) -> None:
+    """A past round at the subject's ethics review seat (item 8.4), by the simulated ethics
+    reviewer as the seat stood: with `values`' objection, the review, the answer by whoever
+    raised the work and the clear re-review; with none, one clear review. Nothing when the seat
+    doesn't apply. Each row holds the subject's inputs as they stand, so the round has ended on
+    them and the seat reads clear."""
+    db.flush()
+    found = ethics.seat(db, subject_type, row)
+    if not found.applies:
+        return
+    objection = values.get("objection")
+
+    def review(pass_number: int, raised: dict[str, str] | None, when: datetime) -> EthicsReview:
+        return EthicsReview(
+            gate_id=found.gate_id,
+            subject_type=subject_type,
+            subject_id=row.id,
+            kind=ETHICS_REVIEW,
+            inputs_hash=found.inputs_hash,
+            pass_number=pass_number,
+            reviewer=SIMULATED_REVIEWER,
+            outcome=OBJECTIONS if raised else NO_OBJECTION,
+            objections=[{"key": "o1", **raised}] if raised else [],
+            created_at=when,
+        )
+
+    first = review(1, objection, at)
+    db.add(first)
+    db.flush()
+    if objection:
+        answered_by = row.requested_by if subject_type == ethics.REQUEST else row.pm_user_id
+        db.add(
+            EthicsReview(
+                gate_id=found.gate_id,
+                subject_type=subject_type,
+                subject_id=row.id,
+                kind=ETHICS_ANSWER,
+                inputs_hash=found.inputs_hash,
+                review_id=first.id,
+                objection_key="o1",
+                answer=CHANGED,
+                text=values["answer"],
+                actor_user_id=answered_by,
+                created_at=at + timedelta(hours=4),
+            )
+        )
+        db.add(review(2, None, at + timedelta(hours=6)))
     db.flush()
 
 
@@ -1646,11 +1891,15 @@ def _seed_finished(
     plan: ProjectPlan,
     values: dict[str, Any],
     gates: GatesPolicy,
+    rules: ChangesPolicy,
     people: dict,
 ) -> None:
-    """A finished project's delivery, its acceptance gate, benefits measured at close, lessons
-    and closure report: frozen, after its close-out gate, when the project is closed."""
+    """A finished project's delivery (and a change request decided on the way, when it has
+    one), its acceptance gate, benefits measured at close, lessons and closure report: frozen,
+    after its close-out gate, when the project is closed."""
     pm, client = db.get(User, project.pm_user_id), db.get(Client, project.client_id)
+    if "change" in values:
+        _seed_decided_change(db, project, plan, values["change"], rules, people)
     _reach(db, plan, list(values["reached"]))
     deliverables = _deliverables_of(db, plan)
     _set_statuses(db, plan, [READY] * len(deliverables))
@@ -1744,8 +1993,11 @@ def _build_project(
         _seed_change(db, project, plan, baseline, rules, people, start)
         _seed_delivery(db, project, plan, start)
     elif key in FINISHED:
-        _seed_go_ahead(db, project, plan, gates, people, FINISHED[key]["go_ahead"])
-        _seed_finished(db, project, plan, FINISHED[key], gates, people)
+        go_ahead = FINISHED[key]["go_ahead"]
+        # High-impact AI work had its ethics review at the go-ahead gate first (item 8.4).
+        _seed_ethics_round(db, ethics.PROJECT, project, {}, go_ahead - timedelta(days=1))
+        _seed_go_ahead(db, project, plan, gates, people, go_ahead)
+        _seed_finished(db, project, plan, FINISHED[key], gates, rules, people)
 
 
 def _build_request(
@@ -1773,34 +2025,643 @@ def _build_request(
             )
         )
     if "readiness" in values:
-        notes = values["readiness"]
+        notes, ratings = values["readiness"], values.get("ratings", {})
+        # A yellow area has an action with an owner and a date (R11).
+        actions = [
+            ReadinessAction(
+                area=area,
+                position=0,
+                description=description,
+                owner_id=people[owner].id,
+                due_date=due,
+            )
+            for area, description, owner, due in values.get("actions", ())
+        ]
         db.add(
             ReadinessCheck(
                 request_id=request.id,
-                **{f"{area}_rating": "green" for area in notes},
+                **{f"{area}_rating": ratings.get(area, "green") for area in notes},
                 **{f"{area}_note": note for area, note in notes.items()},
                 source="person",
                 confirmed_by=request.requested_by,
                 confirmed_at=at,
                 created_at=at,
                 updated_at=at,
+                actions=actions,
             )
         )
     if values["status"] in ("submitted", "approved"):
         request.submitted_at = at + timedelta(hours=1)
     db.flush()
+    if "ethics" in values:
+        _seed_ethics_round(db, ethics.REQUEST, request, values["ethics"], at + timedelta(days=1))
     if values["status"] == "approved":
-        _pass_gate(db, gates, "approval", request, people, at + timedelta(days=2))
+        reason = values.get("gate_reason")
+        _pass_gate(db, gates, "approval", request, people, at + timedelta(days=2), reason=reason)
+
+
+# --- Past runs and decisions (item 8.6)
+
+# Every seeded history row says so, beside the agent or person it is recorded as.
+HISTORY_LABEL = "Demo history written by the seed"
+ROUTE, ROTA, INTAKE = DELIVERY_PROJECT, "project-brackenfold-rota", "project-brackenfold-intake"
+PLAYBOOK, YARD, STATEMENTS = (
+    "project-playbook-refresh",
+    "project-quillmere-yard",
+    "project-larchwick-statements",
+)
+REFERRALS, QUEUES, YARD_REQUEST = (
+    "request-brackenfold-referrals",
+    "request-larchwick-queues",
+    "request-quillmere-yard",
+)
+MODEL_STOPPED = "ValueError: the model stopped early (max_tokens)"
+DATABASE_BUSY = "OperationalError: the database was busy; nothing was saved"
+
+
+@dataclass(frozen=True)
+class Past:
+    """One row of the seeded history: an agent's run, an orchestrator hold or a person's
+    decision. `subject` is the seed key of what it was about (a status report's is its project's
+    key and the report's number; a risk's row names the risk's id instead), `project` the seed
+    key of the project it belongs to, and `by` a demo user's key for a person's row.
+    `saved_risks` are the seed keys of the risks a risk agent run saved; the row records their
+    ids in `saved_risk_ids`, as the agent does."""
+
+    agent: str
+    subject_type: str
+    subject: str
+    project: str | None
+    at: datetime
+    status: str = "ok"
+    by: str | None = None
+    action: dict[str, Any] = field(default_factory=dict)
+    signals: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    tokens: tuple[int, int] | None = None
+    saved_risks: tuple[str, ...] = ()
+
+
+def _run(agent, subject_type, subject, project, at, status="ok", **fields) -> Past:
+    """An agent's run, started by the orchestrator. A failed run saved nothing."""
+    return Past(agent, subject_type, subject, project, at, status, **fields)
+
+
+def _hold(step: str, subject_type: str, subject: str, project, at, by: str, reason: str) -> Past:
+    """A person holding an agent's step: the orchestrator's `hold` row, as the hold route writes
+    it. The step ran later or is still to run; nothing else changed."""
+    return Past(
+        "orchestrator",
+        subject_type,
+        subject,
+        project,
+        at,
+        by=by,
+        signals={"step": step, "reason": f"the {step.replace('_', ' ')} step was planned"},
+        action={"action": "hold", "reason": reason},
+    )
+
+
+def _decided(agent, subject_type, subject, project, at, by: str, action, **fields) -> Past:
+    """A person's decision, as its route records it."""
+    return Past(agent, subject_type, subject, project, at, by=by, action=action, **fields)
+
+
+def history(start: date) -> list[Past]:
+    """The seeded history, oldest first. Each agent has runs (a failed one among them) and a
+    person's hold on one of its steps, so the Agents page has history (item 8.3); with the rows
+    the feature tables hold, the decision log has every kind of decision (item 8.2). A run that
+    worked agrees with the records: it drafted text the records label as the agent's, ran in
+    shadow and saved nothing, or skipped. Runs near the project in delivery are placed by
+    `start`, so each reset's set falls in that project's report periods and in the Agents
+    page's windows."""
+
+    def day(offset: int, hour: int) -> datetime:
+        return _at(start + timedelta(days=offset), hour)
+
+    # The project in delivery's first two report periods, as its reports have them: the period
+    # holding `start`, then the next. Each draft run falls on its own period's last day.
+    kind, due_day = PLANS[ROUTE]["report_period"], PLANS[ROUTE]["report_due_day"]
+    week_one = report_rules.periods(kind, due_day, start, start)[-1]
+    week_two = report_rules.next_period(kind, due_day, week_one)
+    shadow = {"mode": "shadow", "saved": False}
+    yard_request = next(r for r in REQUESTS if r["seed_key"] == YARD_REQUEST)
+    reviewed = yard_request["at"] + timedelta(days=1)
+    objection = {"key": "o1", **yard_request["ethics"]["objection"]}
+    go_ahead = FINISHED[YARD]["go_ahead"] - timedelta(days=1)
+    yard_closure, statements_closure = (
+        FINISHED[YARD]["closure_report"],
+        FINISHED[STATEMENTS]["closure_report"],
+    )
+    driver_hours = {"probability": 3, "impact": 4, "score": 12, "band": "Medium", "status": "open"}
+    rows = [
+        # The approval gate's ethics review round for the yard request, and the go-ahead's.
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            YARD_REQUEST,
+            YARD,
+            reviewed,
+            action={"action": "review", "gate": "approval", "pass": 1, "outcome": OBJECTIONS},
+            output={"outcome": OBJECTIONS, "objections": [objection]},
+            tokens=(2310, 240),
+        ),
+        _decided(
+            "ethics_review",
+            "request",
+            YARD_REQUEST,
+            YARD,
+            reviewed + timedelta(hours=4),
+            SECOND_PM,
+            {
+                "action": "objection_answered",
+                "gate": "approval",
+                "objection": "o1",
+                "answer": CHANGED,
+                "reason": yard_request["ethics"]["answer"],
+                "simulated_review": True,
+            },
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            YARD_REQUEST,
+            YARD,
+            reviewed + timedelta(hours=6),
+            action={"action": "review", "gate": "approval", "pass": 2, "outcome": NO_OBJECTION},
+            output={"outcome": NO_OBJECTION, "objections": []},
+            tokens=(2580, 60),
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "project",
+            YARD,
+            YARD,
+            go_ahead,
+            action={"action": "review", "gate": "go_ahead", "pass": 1, "outcome": NO_OBJECTION},
+            output={"outcome": NO_OBJECTION, "objections": []},
+            tokens=(2950, 55),
+        ),
+        # The closed project's closure report: the agent drafted `delivered` and a lesson, and
+        # the project manager confirmed them; the project in closure's likewise.
+        _run(
+            "closure_agent",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure - timedelta(hours=1),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(3120, 1500),
+        ),
+        _run(
+            "closure_agent",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure,
+            action={"action": "draft", "mode": "enforce", "sections": ["delivered"], "lessons": 1},
+            tokens=(3140, 610),
+        ),
+        _decided(
+            "closure",
+            "closure_report",
+            STATEMENTS,
+            STATEMENTS,
+            statements_closure + timedelta(minutes=30),
+            PM,
+            {"action": "section_confirmed", "section": "delivered"},
+            signals={"source": "agent"},
+        ),
+        _decided(
+            "closure",
+            "lesson",
+            f"{STATEMENTS}:lesson-2",
+            STATEMENTS,
+            statements_closure + timedelta(minutes=40),
+            PM,
+            {"action": "lesson_confirmed"},
+            signals={"source": "agent", "status": "suggested"},
+            output={"source": "agent", "status": RECORDED},
+        ),
+        _hold(
+            "draft_closure_report",
+            "project",
+            YARD,
+            YARD,
+            yard_closure - timedelta(hours=6),
+            SECOND_PM,
+            "Wait for the last camera hire invoice before the report is drafted.",
+        ),
+        _run(
+            "closure_agent",
+            "closure_report",
+            YARD,
+            YARD,
+            yard_closure,
+            action={"action": "draft", "mode": "enforce", "sections": ["delivered"], "lessons": 1},
+            tokens=(2870, 540),
+        ),
+        _decided(
+            "closure",
+            "closure_report",
+            YARD,
+            YARD,
+            yard_closure + timedelta(minutes=30),
+            SECOND_PM,
+            {"action": "section_confirmed", "section": "delivered"},
+            signals={"source": "agent"},
+        ),
+        # The project in delivery: the risk agent's suggestion the project manager rejected,
+        # a risk re-scored into High, escalated and accepted by the sponsor, and the status
+        # report agent's drafts of the two published reports.
+        _run(
+            "risk_agent",
+            "project",
+            ROUTE,
+            ROUTE,
+            day(-3, 11),
+            action={"action": "suggest", "mode": "enforce"},
+            saved_risks=(RISKS[-1]["seed_key"],),
+            tokens=(1980, 430),
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-1]["seed_key"],
+            ROUTE,
+            day(-2, 9),
+            PM,
+            {"action": "reject", "reason": "The route view already keeps the day's route."},
+            signals={"status": "proposed", "source": "agent"},
+            output={"status": "rejected", "source": "agent"},
+        ),
+        _hold(
+            "draft_status_report",
+            "project",
+            ROUTE,
+            ROUTE,
+            _at(week_one.end, 8),
+            PM,
+            "Wait for the carrier's call at nine before week one is drafted.",
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTE}:report-1",
+            ROUTE,
+            _at(week_one.end, 10),
+            action={"action": "draft", "mode": "enforce", "sections": ["summary"]},
+            tokens=(2240, 380),
+        ),
+        _decided(
+            "status_report",
+            "status_report",
+            f"{ROUTE}:report-1",
+            ROUTE,
+            day(4, 15),
+            PM,
+            {"action": "section_confirmed", "section": "summary"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTE,
+            day(5, 11),
+            PM,
+            {"action": "update"},
+            signals=driver_hours,
+            output={**driver_hours, "probability": 4, "score": 16, "band": "High"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTE,
+            day(5, 11) + timedelta(minutes=1),
+            PM,
+            {"action": "escalate", "to": Role.SPONSOR.value, "band": "High"},
+        ),
+        _decided(
+            "risk_register",
+            "risk",
+            RISKS[-2]["seed_key"],
+            ROUTE,
+            day(6, 10),
+            SPONSOR,
+            {"action": "accept", "reason": "Planners check hours on every long route."},
+            signals={"status": "open", "escalated_to": Role.SPONSOR.value},
+            output={
+                "status": "accepted",
+                "escalated_to": None,
+                "review_date": RISKS[-2]["review_date"].isoformat(),
+            },
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTE}:report-2",
+            ROUTE,
+            _at(week_two.end, 9),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(2410, 1200),
+        ),
+        _run(
+            "status_report_agent",
+            "status_report",
+            f"{ROUTE}:report-2",
+            ROUTE,
+            _at(week_two.end, 10),
+            action={"action": "draft", "mode": "enforce", "sections": ["summary", "next"]},
+            tokens=(2460, 520),
+        ),
+        *(
+            _decided(
+                "status_report",
+                "status_report",
+                f"{ROUTE}:report-2",
+                ROUTE,
+                day(11, 15) + timedelta(minutes=minute),
+                PM,
+                {"action": "section_confirmed", "section": section},
+            )
+            for minute, section in ((0, "summary"), (5, "next"))
+        ),
+        # The other agents: a failed run, a person's hold and a run that saved nothing.
+        _hold(
+            "propose_risks",
+            "project",
+            ROTA,
+            ROTA,
+            day(9, 16),
+            PM,
+            "Wait until Brackenfold confirms the clinics in scope.",
+        ),
+        _run(
+            "risk_agent",
+            "project",
+            ROTA,
+            ROTA,
+            day(12, 11),
+            "error",
+            action={"action": "suggest", "mode": "enforce", "saved_risk_ids": []},
+            error=MODEL_STOPPED,
+            tokens=(1870, 900),
+        ),
+        _hold(
+            "draft_plan",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(12, 9),
+            PM,
+            "Wait for the practice leads' notes on the current checklists.",
+        ),
+        _run(
+            "planner_agent",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(13, 9),
+            "error",
+            action={"action": "draft_plan", "mode": "enforce", "saved": False},
+            error=MODEL_STOPPED,
+            tokens=(1520, 2000),
+        ),
+        _run(
+            "planner_agent",
+            "project",
+            PLAYBOOK,
+            PLAYBOOK,
+            day(13, 14),
+            action={"action": "draft_plan", **shadow},
+            tokens=(1540, 1310),
+        ),
+        _hold(
+            "draft_value_case",
+            "request",
+            REFERRALS,
+            None,
+            day(13, 16),
+            SECOND_PM,
+            "Wait: the clinic is sending this year's referral volumes.",
+        ),
+        _hold(
+            "draft_proposal",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(13, 17),
+            SECOND_PM,
+            "Wait for the nurses' sign-off on the intake rules.",
+        ),
+        _run(
+            "proposal_agent",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(14, 9),
+            action={"action": "draft", **shadow},
+            tokens=(2650, 780),
+        ),
+        _run(
+            "intake_agent",
+            "project_request",
+            REFERRALS,
+            None,
+            day(14, 10),
+            "error",
+            action={"action": "draft", "mode": "enforce", "saved": [], "skipped": []},
+            error=MODEL_STOPPED,
+            tokens=(1650, 1024),
+        ),
+        _run(
+            "proposal_agent",
+            "project",
+            INTAKE,
+            INTAKE,
+            day(15, 9),
+            "error",
+            action={"action": "draft", "mode": "enforce", "replaced": [], "kept": []},
+            error=MODEL_STOPPED,
+            tokens=(2700, 1400),
+        ),
+        _run(
+            "intake_agent",
+            "project_request",
+            REFERRALS,
+            None,
+            day(15, 10),
+            action={"action": "draft", "mode": "shadow", "saved": [], "skipped": []},
+            tokens=(1700, 820),
+        ),
+        _hold(
+            "client_answer",
+            "proposal",
+            ROTA,
+            ROTA,
+            day(15, 16),
+            PM,
+            "Hold the simulated answer until the demo shows the proposal.",
+        ),
+        _run(
+            "simulated_client",
+            "proposal",
+            ROTA,
+            ROTA,
+            day(16, 9),
+            "error",
+            action={"action": "client_answer", "applied": False},
+            error=DATABASE_BUSY,
+        ),
+        _run(
+            "simulated_client",
+            "deliverable",
+            f"{ROUTE}:deliverable-1",
+            ROUTE,
+            day(16, 10),
+            "skipped",
+            action={
+                "action": "client_acceptance",
+                "applied": False,
+                "reason": "the deliverable isn't offered yet",
+            },
+        ),
+        _hold(
+            "ethics_review",
+            "request",
+            QUEUES,
+            None,
+            day(16, 10),
+            PM,
+            "Wait until the two branches' footfall gaps are written up.",
+        ),
+        _run(
+            "ethics_reviewer_agent",
+            "request",
+            QUEUES,
+            None,
+            day(16, 15),
+            "error",
+            action={"action": "review", "gate": "approval", "simulated": True},
+            error=MODEL_STOPPED,
+            tokens=(2200, 1024),
+        ),
+    ]
+    return sorted(rows, key=lambda row: row.at)
+
+
+def _cost(agent: str, tokens: tuple[int, int] | None, settings: Any) -> Decimal | None:
+    """A run's cost at the agent's prices per million tokens in the settings, worked out as the
+    agents' own code does; None for a run with no tokens or an agent with no prices."""
+    from app.agents.intake_agent import COST_PLACES, PER_MTOK
+
+    price_in = getattr(settings, f"{agent}_input_usd_per_mtok", None)
+    price_out = getattr(settings, f"{agent}_output_usd_per_mtok", None)
+    if tokens is None or price_in is None or price_out is None:
+        return None
+    total = (tokens[0] * price_in + tokens[1] * price_out) / PER_MTOK
+    return total.quantize(COST_PLACES, rounding=ROUND_UP)
+
+
+def seed_history(db: Session, people: dict, start: date, run: str) -> int:
+    """Write a fresh set of the seeded history rows, dated from `start` and naming the records'
+    ids as they are now, each tagged with the seed run `run` (`app.audit.SEED_RUN`); how many
+    were written. Older sets are audit and stay as they are: nothing is updated or deleted, and
+    the Agents page and the decision log read the latest set only (`app.audit.current_history`).
+    A risk's row names the risk by its id, as the risk routes do; every row names its project's
+    seed key, which the decision log follows to the project as it is now."""
+    from app.config import get_settings
+
+    settings = get_settings()
+    risk_ids = dict(
+        db.execute(select(Risk.seed_key, Risk.id).where(Risk.seed_key.is_not(None))).all()
+    )
+    written = 0
+    for past in history(start):
+        subject = str(risk_ids[past.subject]) if past.subject_type == "risk" else past.subject
+        person = past.by is not None
+        action = dict(past.action)
+        if past.saved_risks:
+            action["saved_risk_ids"] = sorted(risk_ids[key] for key in past.saved_risks)
+        model = None if person else getattr(settings, f"{past.agent}_model", None)
+        tokens = past.tokens or (None, None)
+        attempt = next_attempt(
+            db, agent=past.agent, subject_type=past.subject_type, subject_id=subject, version=1
+        )
+        db.add(
+            AuditDecision(
+                agent=past.agent,
+                trigger="human" if person else "orchestrator",
+                subject_type=past.subject_type,
+                subject_id=subject,
+                version=1,
+                attempt=attempt,
+                status=past.status,
+                actor_user_id=people[past.by].id if person else None,
+                signals={**(past.signals or {}), "label": HISTORY_LABEL},
+                output=past.output,
+                action_taken={
+                    **action,
+                    "seed_key": past.project,
+                    "label": HISTORY_LABEL,
+                    SEED_RUN: run,
+                },
+                model=model if isinstance(model, str) else None,
+                input_tokens=tokens[0],
+                output_tokens=tokens[1],
+                cost_usd=_cost(past.agent, past.tokens, settings),
+                error=past.error,
+                created_at=past.at,
+            )
+        )
+        db.flush()  # so the next row's attempt sees this one
+        written += 1
+    return written
 
 
 AUDIT_AGENT = "seed"
 PORTFOLIO_SUBJECT = "demo_portfolio"
+# The keys of a seeded request that describe its history, not its own columns.
+REQUEST_HISTORY = ("value_case", "readiness", "ratings", "actions", "at", "gate_reason", "ethics")
 
 
-def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) -> SeedResult:
-    """Create or restore the demo portfolio; with `reset`, clear it first. Risks are scored from
-    `policy`, by default the risk policy. The policies are loaded before anything is written, so
-    a `PolicyError` changes nothing. Adds one audit row for the run. The caller commits."""
+IMPORT_SKIPPED = "skipped: the committed export.json and milestones.json are missing"
+
+
+def _import_pragmattie_sync(db: Session, folder: Path | None) -> str:
+    """Import PragMattie Sync's record afresh from its committed files (item 8.5), as
+    `python -m app.imports.pragmattie_sync --reset` does; say what happened. Without both files
+    it is skipped and says so; a malformed one raises `ImportFailed`, so the seed fails."""
+    from app.imports.pragmattie_sync import importer  # the module, for its folder and file names
+
+    folder = folder or importer.HERE
+    files = (folder / importer.EXPORT_FILE, folder / importer.SNAPSHOT_FILE)
+    if not all(path.is_file() for path in files):
+        return IMPORT_SKIPPED
+    found = importer.run(db, folder=folder, reset=True)
+    return f"imported: project {found.project_id} in stage {found.stage}"
+
+
+def seed(
+    db: Session,
+    *,
+    reset: bool = False,
+    policy: RiskPolicy | None = None,
+    import_folder: Path | None = None,
+) -> SeedResult:
+    """Create or restore the demo portfolio; with `reset`, clear it first and import
+    PragMattie Sync's record afresh from the files in `import_folder` (by default the import's
+    own folder). Risks are scored from `policy`, by default the risk policy. The policies are
+    loaded before anything is written, so a `PolicyError` changes nothing. Adds a fresh set of
+    seeded history rows when the run resets or builds a project (`seed_history`), and one audit
+    row for the run, whose subject id is the run id the history rows carry. The caller
+    commits."""
     policy = policy or risk_policy()
     gates, rules = get_policies().gates, get_changes()
     policies.get_reporting()  # the seeded status reports are rated from it
@@ -1828,7 +2689,7 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
         _seed_risk(db, policy, risk, projects[risk.pop("project")].id)
     # Requests first: a finished project's closure report reads its request's value case.
     for values in REQUESTS:
-        fields = {k: v for k, v in values.items() if k not in ("value_case", "readiness", "at")}
+        fields = {k: v for k, v in values.items() if k not in REQUEST_HISTORY}
         fields["client_id"] = clients[fields.pop("client")].id
         fields["requested_by"] = people[fields["requested_by"]].id
         if "project" in fields:
@@ -1842,7 +2703,14 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
             _build_project(db, project, people, gates, rules, start)
         else:
             _ensure_plan(db, project)
+    # A reset, or a run that built a project, writes the history afresh for the records as they
+    # now are; a plain run over an unchanged portfolio keeps the current set.
+    run = uuid.uuid4().hex
+    fresh = reset or bool(new_projects) or current_seed_run(db) is None
+    written = seed_history(db, people, start, run) if fresh else 0
     result = SeedResult(len(CLIENTS), len(PROJECTS), len(REQUESTS), len(RISKS), cleared)
+    if reset:
+        result.imported = _import_pragmattie_sync(db, import_folder)
     reports = ROUTING["reports"]
     finished = FINISHED.values()
     record_decision(
@@ -1850,7 +2718,7 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
         agent=AUDIT_AGENT,
         trigger="human",
         subject_type=PORTFOLIO_SUBJECT,
-        subject_id=uuid.uuid4().hex,
+        subject_id=run,
         status="ok",
         signals={"actor": "system", "command": f"python -m app.seed{' --reset' if reset else ''}"},
         action_taken={
@@ -1865,12 +2733,16 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
                 "closure_reports": len(FINISHED),
                 "lessons": sum(len(f["lessons"]) for f in finished),
             },
-            # Text seeded as the agents', labelled so on each row (the agents didn't run).
+            # Text seeded as the agents', labelled so on each row.
             "agent_labelled": {
                 "status_report_sections": sum(len(r["agent"]) for r in reports),
                 "closure_report_sections": sum(len(f["agent"]) for f in finished),
                 "lessons": sum(1 for f in finished for x in f["lessons"] if x["source"] == "agent"),
             },
+            # Past runs and decisions, labelled as seeded history (item 8.6): a fresh set tagged
+            # with this run's id when it writes one; older sets are kept, never rewritten.
+            "history_rows": {"written": written, "total": len(history(start))},
+            "pragmattie_sync_import": result.imported,
             "cleared": asdict(cleared) if reset else None,
         },
     )
@@ -1888,6 +2760,7 @@ class DemoLogin:
     role: str
     email: str
     password: str
+    active: bool = True
 
     def __repr__(self) -> str:
         # Never show the password, even by accident in a traceback or a debugger.
@@ -1895,7 +2768,8 @@ class DemoLogin:
 
 
 def seed_users(db: Session) -> list[DemoLogin]:
-    """Create or restore the demo users with new random passwords, and add one audit row.
+    """Create or restore the demo users with new random passwords, and add one audit row. Each
+    is active unless its role is in `INACTIVE_ROLES`, as `seed` leaves it.
 
     The passwords are returned and nowhere else. The caller commits, then hands them over."""
     logins = []
@@ -1907,12 +2781,12 @@ def seed_users(db: Session) -> list[DemoLogin]:
         password = secrets.token_urlsafe(PASSWORD_BYTES)
         user.display_name = values["display_name"]
         user.role = values["role"]
-        user.is_active = True
+        user.is_active = seeded_active(values["role"])
         user.password_hash = hash_password(password)
         user.failed_logins = 0
         user.failed_window_started_at = None
         user.locked_until = None
-        logins.append(DemoLogin(values["role"], values["email"], password))
+        logins.append(DemoLogin(values["role"], values["email"], password, user.is_active))
     db.flush()
     record_decision(
         db,
@@ -1995,6 +2869,11 @@ def format_logins(logins: list[DemoLogin]) -> str:
     rows = [("role", "email", "password"), *((x.role, x.email, x.password) for x in logins)]
     widths = [max(len(row[i]) for row in rows) for i in range(2)]
     lines = [f"{r[0]:<{widths[0]}}  {r[1]:<{widths[1]}}  {r[2]}" for r in rows]
+    lines += [
+        f"Note: {x.email} ({x.role}) is inactive: {INACTIVE_ROLES[x.role]}."
+        for x in logins
+        if not x.active
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -2089,12 +2968,16 @@ def main(argv: list[str] | None = None) -> int:
     except PolicyError as exc:
         print(f"Seed failed: a policy could not be loaded: {exc}", file=sys.stderr)
         return 1
+    except ImportFailed as exc:
+        print(f"Seed failed: the PragMattie Sync import stopped: {exc}", file=sys.stderr)
+        return 1
     if args.reset:
         c = result.cleared
         print(
             f"Cleared {c.clients} clients, {c.projects} projects, {c.requests} requests, "
             f"{c.orchestrator_actions} orchestrator actions and {c.inbox_items} inbox items."
         )
+        print(f"PragMattie Sync import {result.imported}.")
     print(
         f"Seeded {result.clients} clients, {result.projects} projects, {result.requests} requests "
         f"and {result.risks} risks."
