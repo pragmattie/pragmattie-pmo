@@ -58,8 +58,12 @@ def _snapshot(db: Session) -> list[tuple]:
 
 
 def _risk_audit(db: Session) -> list[AuditDecision]:
+    """The seed's own audit rows for its risks, not the seeded history of decisions on them."""
+    from app.seed import HISTORY_LABEL
+
     stmt = select(AuditDecision).where(AuditDecision.subject_type == "risk")
-    return list(db.scalars(stmt.order_by(AuditDecision.id)))
+    rows = db.scalars(stmt.order_by(AuditDecision.id))
+    return [row for row in rows if (row.action_taken or {}).get("label") != HISTORY_LABEL]
 
 
 def _count(db: Session, model) -> int:
@@ -164,9 +168,13 @@ def test_seeded_risks_are_scored_from_the_policy_and_valid(db):
     policy = load_policies(policies_dir()).risk
     seed(db)
     db.commit()
+    seeded = {values["seed_key"]: values for values in RISKS}
     for risk in db.scalars(select(Risk)):
         assert (risk.score, risk.band) == score_risk(policy, risk.probability, risk.impact)
-        assert (risk.status, risk.source, risk.needs_judgement) == ("open", "person", False)
+        values = seeded[risk.seed_key]
+        # Open and a person's, but for the two with decisions behind them (item 8.6).
+        expected = (values.get("status", "open"), values.get("source", "person"), False)
+        assert (risk.status, risk.source, risk.needs_judgement) == expected
         RiskFields.model_validate({name: getattr(risk, name) for name in RiskFields.model_fields})
     assert len({values["seed_key"] for values in RISKS}) == len(RISKS)
 
@@ -590,8 +598,9 @@ def _drift(db: Session) -> None:
 EXPECTED_STEPS = {
     # A draft request with no value case: the intake agent drafts one.
     "request-brackenfold-referrals": {("request", "draft_value_case")},
-    # A submitted request ready for its approval gate.
-    "request-larchwick-queues": {("request", "pass_gate")},
+    # A submitted request at its approval gate; its yellow data readiness makes it high-impact AI
+    # work, so the simulated ethics reviewer reviews it first (item 8.6).
+    "request-larchwick-queues": {("request", "ethics_review"), ("request", "pass_gate")},
     # In planning with an empty plan: the planner agent drafts it.
     "project-playbook-refresh": {("project", "draft_plan")},
     # A complete plan and no proposal: the proposal agent drafts one.
@@ -719,7 +728,8 @@ def test_the_seeded_change_is_decided_by_the_other_project_manager(db, client):
 
     seed(db, reset=True)
     db.commit()
-    change = db.scalar(select(ChangeRequest))
+    # The submitted one: the closed project's was decided in the past (item 8.6).
+    change = db.scalar(select(ChangeRequest).where(ChangeRequest.status == "submitted"))
     project = db.get(Project, change.project_id)
     raiser, own_pm = _demo_user(db, "project_manager_2"), _demo_user(db, "project_manager")
     assert change.status == "submitted" and change.decider == "project_manager"
@@ -1129,6 +1139,8 @@ def test_one_shadow_pass_over_the_seed_drafts_one_report_and_one_acceptance(db, 
         db.scalar(select(func.count()).where(StatusReport.status == "published")),
         _count(db, DeliverableAcceptance),
     )
+    # The seeded history has the orchestrator's past holds; the pass's own rows come after.
+    last_audit = db.scalar(select(func.max(AuditDecision.id)))
     # A shadow pass calls no agent, so it needs no Claude client.
     report = run_pass(db, settings, None)
     assert report.ran and report.agent_calls == 0
@@ -1150,7 +1162,11 @@ def test_one_shadow_pass_over_the_seed_drafts_one_report_and_one_acceptance(db, 
     )
     assert after == before
     assert _count(db, InboxItem) == 0 and _count(db, OrchestratorAction) == 0
-    rows = db.scalars(select(AuditDecision).where(AuditDecision.agent == "orchestrator")).all()
+    rows = db.scalars(
+        select(AuditDecision).where(
+            AuditDecision.agent == "orchestrator", AuditDecision.id > last_audit
+        )
+    ).all()
     assert rows and {row.status for row in rows} == {"skipped"}
 
 
@@ -1191,3 +1207,300 @@ def test_every_seed_run_removes_the_retired_pragmattie_sync_placeholder(db):
     assert db.scalar(select(Project).where(Project.name == "PragMattie Sync")) is None
     assert db.scalar(select(Risk).where(Risk.seed_key == "risk-sync-hidden-instructions")) is None
     assert _count(db, Project) == len(PROJECTS)
+
+
+# --- Portfolio and oversight demo data (item 8.6)
+
+IMPORT_FIXTURES = Path(__file__).parent / "fixtures" / "pragmattie_sync"
+
+
+@pytest.fixture(autouse=True)
+def _no_committed_import(tmp_path, monkeypatch):
+    """`seed --reset` imports PragMattie Sync from the import's own folder (item 8.5). Point it
+    at an empty folder, so these tests hold whether or not a person has added the real files; a
+    test that wants the import passes `import_folder`."""
+    from app.imports.pragmattie_sync import importer
+
+    empty = tmp_path / "no-import"
+    empty.mkdir()
+    monkeypatch.setattr(importer, "HERE", empty)
+
+
+def _seeded_history(db: Session) -> list[AuditDecision]:
+    from app.seed import HISTORY_LABEL
+
+    rows = db.scalars(select(AuditDecision).order_by(AuditDecision.id))
+    return [row for row in rows if (row.action_taken or {}).get("label") == HISTORY_LABEL]
+
+
+def _oversight(db: Session) -> dict:
+    """What 8.6 adds, without ids or read-now times, so two resets can be compared."""
+    from app import decisions
+    from app.models import ChangeRequest, EthicsReview, GateDecision, ProjectRequest, User
+
+    db.expire_all()
+    requests = {r.id: r.seed_key for r in db.scalars(select(ProjectRequest))}
+    projects = {p.id: p.seed_key for p in db.scalars(select(Project))}
+    owners = {"request": requests, "project": projects}
+    return {
+        "risks": sorted(
+            (r.seed_key, r.status, r.source, r.band, r.review_date) for r in db.scalars(select(Risk))
+        ),
+        "changes": sorted(
+            (projects[c.project_id], c.title, c.status, c.decider)
+            for c in db.scalars(select(ChangeRequest))
+        ),
+        "gates": sorted(
+            (g.gate_id, owners[g.subject_type][g.subject_id], g.outcome)
+            for g in db.scalars(select(GateDecision))
+        ),
+        "ethics": sorted(
+            (e.kind, owners[e.subject_type][e.subject_id], e.pass_number, e.outcome, e.answer)
+            for e in db.scalars(select(EthicsReview))
+        ),
+        "history": [
+            (r.agent, r.subject_type, r.subject_id, r.attempt, r.status, r.created_at)
+            for r in _seeded_history(db)
+        ],
+        "kinds": sorted({d.kind for d in decisions.read(db)}),
+        "active": sorted((u.role, u.is_active) for u in db.scalars(select(User))),
+    }
+
+
+def _portfolio_rows(db: Session):
+    from app import portfolio
+    from app import policy as policy_module
+    from app.agent_registry import effective_autonomy
+    from app.risks import risk_policy
+
+    db.expire_all()
+    rules = effective_autonomy(db, policy_module.get_autonomy())
+    return portfolio.rows(db, rules, agent_mode="enforce", risk_rules=risk_policy())
+
+
+def test_seed_reset_twice_gives_the_same_oversight_data(db):
+    seed(db, reset=True)
+    db.commit()
+    first = _oversight(db)
+    rows = len(_seeded_history(db))
+    seed(db, reset=True)
+    db.commit()
+    assert _oversight(db) == first
+    # The history is written once: the second reset finds every row and adds none.
+    assert len(_seeded_history(db)) == rows
+    run = db.scalar(
+        select(AuditDecision)
+        .where(AuditDecision.agent == "seed", AuditDecision.subject_type == "demo_portfolio")
+        .order_by(AuditDecision.id.desc())
+    )
+    assert run.action_taken["history_rows"] == {"written": 0, "total": rows}
+
+
+def test_the_portfolio_needs_attention_for_some_projects_but_not_all(db):
+    from app.portfolio import STAGES as PORTFOLIO_STAGES
+    from app.reports import AMBER, HIGH_BAND, RED
+
+    seed(db, reset=True)
+    db.commit()
+    rows = _portfolio_rows(db)
+    assert {row.stage for row in rows} == set(PORTFOLIO_STAGES)
+    assert any(row.report_rating in (RED, AMBER) for row in rows)
+    assert any(row.late_milestones for row in rows)
+    assert any(row.risks.get(HIGH_BAND) for row in rows)
+    attention = [row for row in rows if row.attention]
+    assert 0 < len(attention) < len(rows)
+
+
+def test_every_agent_has_past_runs_a_failure_and_a_persons_hold(db):
+    from datetime import datetime
+
+    from app import agent_registry, autonomy
+
+    seed(db, reset=True)
+    db.commit()
+    for name in autonomy.AGENTS:
+        runs = agent_registry.recent_runs(db, name)
+        assert runs, name
+        assert any(run.status == "error" for run in runs), name
+        assert agent_registry.holds(db, name, datetime(2000, 1, 1)) >= 1, name
+    # Every hold was a person's, and every run the orchestrator's; each row is labelled.
+    for row in _seeded_history(db):
+        action = row.action_taken
+        if action.get("action") == "hold":
+            assert row.actor_user_id is not None and row.trigger == "human"
+        elif row.agent in autonomy.AGENTS:
+            assert row.actor_user_id is None and row.trigger == "orchestrator"
+        assert row.signals["label"] == action["label"]
+
+
+def test_seeded_runs_agree_with_the_records(db):
+    from app.config import get_settings
+    from app.models import ClosureReport, Lesson, StatusReport
+    from app.seed import FINISHED, ROUTING, _cost
+
+    seed(db, reset=True)
+    db.commit()
+    settings = get_settings()
+    for row in _seeded_history(db):
+        action = row.action_taken
+        if row.input_tokens is not None:
+            tokens = (row.input_tokens, row.output_tokens)
+            assert row.cost_usd == _cost(row.agent, tokens, settings), row.subject_id
+        if row.status != "ok" or row.agent not in ("closure_agent", "status_report_agent"):
+            continue
+        if row.agent == "closure_agent":
+            # The sections and lessons it drafted are the ones its closure report labels its own.
+            finished = FINISHED[row.subject_id]
+            assert tuple(action["sections"]) == finished["agent"]
+            agent_lessons = [x for x in finished["lessons"] if x["source"] == "agent"]
+            assert action["lessons"] == len(agent_lessons)
+            project = _project(db, row.subject_id)
+            report = db.scalar(select(ClosureReport).where(ClosureReport.project_id == project.id))
+            for name in action["sections"]:
+                assert report.section_sources[name]["source"] == "agent"
+            lessons = db.scalars(select(Lesson).where(Lesson.project_id == project.id)).all()
+            assert sum(1 for x in lessons if x.source == "agent") == action["lessons"]
+        else:
+            key, number = row.subject_id.rsplit(":report-", 1)
+            expected = ROUTING["reports"][int(number) - 1]["agent"]
+            assert tuple(action["sections"]) == expected
+            project = _project(db, key)
+            report = db.scalars(
+                select(StatusReport)
+                .where(StatusReport.project_id == project.id)
+                .order_by(StatusReport.period_start)
+            ).all()[int(number) - 1]
+            for name in action["sections"]:
+                assert report.section_sources[name]["source"] == "agent"
+
+
+def test_after_the_seed_with_the_import_the_log_has_every_kind_and_no_unmapped_agent(db):
+    from test_decisions import unmapped
+
+    from app import decisions
+
+    result = seed(db, reset=True, import_folder=IMPORT_FIXTURES)
+    db.commit()
+    assert result.imported.startswith("imported:")
+    found = decisions.read(db)
+    assert {d.kind for d in found} == set(decisions.KINDS)
+    # The decision-kind drift check from item 8.2, against what the seed wrote.
+    agents = set(db.scalars(select(AuditDecision.agent).distinct()))
+    assert unmapped(agents) == set()
+    # A seeded history decision names its project by seed key and finds it after the reset.
+    history = {f"audit:{row.id}" for row in _seeded_history(db)}
+    seeded = [d for d in found if d.source_ref in history]
+    assert seeded and all(d.project_id is not None for d in seeded if d.seed_key)
+
+
+def test_reset_skips_the_import_and_says_so_without_its_files(db, tmp_path, capsys):
+    from app.seed import IMPORT_SKIPPED
+
+    result = seed(db, reset=True, import_folder=tmp_path)
+    db.commit()
+    assert result.imported == IMPORT_SKIPPED
+    assert main(["--reset"]) == 0
+    assert f"PragMattie Sync import {IMPORT_SKIPPED}." in capsys.readouterr().out
+
+
+def test_the_yellow_request_waits_at_its_approval_gate_on_the_ethics_review(db):
+    from app import ethics
+    from app.models import ProjectRequest
+
+    seed(db, reset=True)
+    db.commit()
+    request = db.scalar(
+        select(ProjectRequest).where(ProjectRequest.seed_key == "request-larchwick-queues")
+    )
+    seat = ethics.seat(db, ethics.REQUEST, request)
+    assert request.status == "submitted"
+    assert seat.applies and seat.needs_review and seat.next_pass == 1
+    assert not ethics.reviewers_on_staff(db)
+    # The approved yard request's round ended clear, as did its project's at the go-ahead.
+    yard = db.scalar(
+        select(ProjectRequest).where(ProjectRequest.seed_key == "request-quillmere-yard")
+    )
+    assert ethics.seat(db, ethics.REQUEST, yard).status == ethics.CLEAR
+    project = _project(db, "project-quillmere-yard")
+    assert ethics.seat(db, ethics.PROJECT, project).status == ethics.CLEAR
+
+
+def test_a_shadow_pass_over_the_seed_shows_one_ethics_review_and_passes_no_gate(
+    db, monkeypatch
+):
+    from collections import Counter
+
+    from app.config import get_settings
+    from app.models import EthicsReview, GateDecision, ProjectRequest
+    from app.orchestrator import run_pass
+
+    seed(db, reset=True)
+    db.commit()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "orchestrator_mode", "shadow")
+    monkeypatch.setattr(settings, "agent_mode", "enforce")
+    before = (_count(db, GateDecision), _count(db, EthicsReview))
+    report = run_pass(db, settings, None)
+    assert report.ran and report.agent_calls == 0
+    steps = Counter(outcome.step for outcome in report.outcomes)
+    assert steps["ethics_review"] == 1
+    review = next(o for o in report.outcomes if o.step == "ethics_review")
+    queues = db.scalar(
+        select(ProjectRequest).where(ProjectRequest.seed_key == "request-larchwick-queues")
+    )
+    assert review.subject_id == queues.id
+    db.expire_all()
+    assert (_count(db, GateDecision), _count(db, EthicsReview)) == before
+
+
+class _ObjectingClient:
+    """Claude, answering every call with one ethics objection."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def create(self, request: dict):
+        import json
+
+        from app.agents.risk_agent import ClaudeReply
+
+        self.calls.append(request)
+        objection = {
+            "point": "Rotas set from forecasts may cut staff at branches with footfall gaps.",
+            "change": "Have a person check the two branches' rotas until their gaps are filled.",
+        }
+        reply = {"outcome": "objections", "objections": [objection]}
+        return ClaudeReply(json.dumps(reply), 1000, 200, "end_turn")
+
+
+def test_the_first_enforce_pass_runs_the_simulated_review_and_raises_one_objection(
+    db, monkeypatch
+):
+    from app import autonomy, ethics
+    from app.config import get_settings
+    from app.models import AgentSwitch, GateDecision, ProjectRequest
+    from app.orchestrator import run_pass
+
+    seed(db, reset=True)
+    # Only the simulated ethics reviewer may call Claude in this pass.
+    admin = _demo_user(db, "admin")
+    for name in autonomy.AGENTS:
+        if name != ethics.AGENT:
+            db.add(AgentSwitch(name=name, switched_on=False, reason="test", changed_by=admin.id))
+    db.commit()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "orchestrator_mode", "enforce")
+    monkeypatch.setattr(settings, "agent_mode", "enforce")
+    gates_before = _count(db, GateDecision)
+    client = _ObjectingClient()
+    run_pass(db, settings, client)
+    db.commit()
+    assert len(client.calls) == 1
+    db.expire_all()
+    queues = db.scalar(
+        select(ProjectRequest).where(ProjectRequest.seed_key == "request-larchwick-queues")
+    )
+    seat = ethics.seat(db, ethics.REQUEST, queues)
+    assert seat.status == ethics.WAITING_ANSWERS and seat.simulated
+    assert len(seat.open_objections()) == 1
+    assert _count(db, GateDecision) == gates_before

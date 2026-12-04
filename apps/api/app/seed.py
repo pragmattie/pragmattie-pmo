@@ -2047,7 +2047,7 @@ def _build_request(
 
 # Every seeded history row says so, beside the agent or person it is recorded as.
 HISTORY_LABEL = "Demo history written by the seed"
-ROUTING, ROTA, INTAKE = DELIVERY_PROJECT, "project-brackenfold-rota", "project-brackenfold-intake"
+ROUTE, ROTA, INTAKE = DELIVERY_PROJECT, "project-brackenfold-rota", "project-brackenfold-intake"
 PLAYBOOK, YARD, STATEMENTS = (
     "project-playbook-refresh",
     "project-quillmere-yard",
@@ -2254,8 +2254,8 @@ def history(start: date) -> list[Past]:
         _run(
             "risk_agent",
             "project",
-            ROUTING,
-            ROUTING,
+            ROUTE,
+            ROUTE,
             day(-3, 11),
             action={"action": "suggest", "mode": "enforce", "saved_risks": [RISKS[-1]["seed_key"]]},
             tokens=(1980, 430),
@@ -2264,7 +2264,7 @@ def history(start: date) -> list[Past]:
             "risk_register",
             "risk",
             RISKS[-1]["seed_key"],
-            ROUTING,
+            ROUTE,
             day(-2, 9),
             PM,
             {"action": "reject", "reason": "The route view already keeps the day's route."},
@@ -2274,8 +2274,8 @@ def history(start: date) -> list[Past]:
         _hold(
             "draft_status_report",
             "project",
-            ROUTING,
-            ROUTING,
+            ROUTE,
+            ROUTE,
             day(4, 8),
             PM,
             "Wait for the carrier's call at nine before week one is drafted.",
@@ -2283,8 +2283,8 @@ def history(start: date) -> list[Past]:
         _run(
             "status_report_agent",
             "status_report",
-            f"{ROUTING}:report-1",
-            ROUTING,
+            f"{ROUTE}:report-1",
+            ROUTE,
             day(4, 10),
             action={"action": "draft", "mode": "enforce", "sections": ["summary"]},
             tokens=(2240, 380),
@@ -2292,8 +2292,8 @@ def history(start: date) -> list[Past]:
         _decided(
             "status_report",
             "status_report",
-            f"{ROUTING}:report-1",
-            ROUTING,
+            f"{ROUTE}:report-1",
+            ROUTE,
             day(4, 15),
             PM,
             {"action": "section_confirmed", "section": "summary"},
@@ -2302,7 +2302,7 @@ def history(start: date) -> list[Past]:
             "risk_register",
             "risk",
             RISKS[-2]["seed_key"],
-            ROUTING,
+            ROUTE,
             day(5, 11),
             PM,
             {"action": "update"},
@@ -2313,7 +2313,7 @@ def history(start: date) -> list[Past]:
             "risk_register",
             "risk",
             RISKS[-2]["seed_key"],
-            ROUTING,
+            ROUTE,
             day(5, 11) + timedelta(minutes=1),
             PM,
             {"action": "escalate", "to": Role.SPONSOR.value, "band": "High"},
@@ -2322,7 +2322,7 @@ def history(start: date) -> list[Past]:
             "risk_register",
             "risk",
             RISKS[-2]["seed_key"],
-            ROUTING,
+            ROUTE,
             day(6, 10),
             SPONSOR,
             {"action": "accept", "reason": "Planners check hours on every long route."},
@@ -2336,8 +2336,8 @@ def history(start: date) -> list[Past]:
         _run(
             "status_report_agent",
             "status_report",
-            f"{ROUTING}:report-2",
-            ROUTING,
+            f"{ROUTE}:report-2",
+            ROUTE,
             day(11, 9),
             "error",
             action={"action": "draft", "mode": "enforce", "saved": False},
@@ -2347,8 +2347,8 @@ def history(start: date) -> list[Past]:
         _run(
             "status_report_agent",
             "status_report",
-            f"{ROUTING}:report-2",
-            ROUTING,
+            f"{ROUTE}:report-2",
+            ROUTE,
             day(11, 10),
             action={"action": "draft", "mode": "enforce", "sections": ["summary", "next"]},
             tokens=(2460, 520),
@@ -2357,8 +2357,8 @@ def history(start: date) -> list[Past]:
             _decided(
                 "status_report",
                 "status_report",
-                f"{ROUTING}:report-2",
-                ROUTING,
+                f"{ROUTE}:report-2",
+                ROUTE,
                 day(11, 15) + timedelta(minutes=minute),
                 PM,
                 {"action": "section_confirmed", "section": section},
@@ -2495,8 +2495,8 @@ def history(start: date) -> list[Past]:
         _run(
             "simulated_client",
             "deliverable",
-            f"{ROUTING}:deliverable-1",
-            ROUTING,
+            f"{ROUTE}:deliverable-1",
+            ROUTE,
             day(16, 10),
             "skipped",
             action={
