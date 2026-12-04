@@ -34,8 +34,13 @@ If this file and an issue disagree, stop and say so in your summary rather than 
    else you notice goes in your summary as a follow-up, never into the change.
 2. **Clean room.** Work from the issue's spec and this file. Do not fetch or copy code from any
    other PragMattie repository; the behaviour you need is described in the issue.
-3. **Tests are part of the change.** Add or update tests for what you build, and run the relevant
-   suite before you finish. Report honestly whether it passes.
+3. **Tests are part of the change.** Add or update tests for what you build. Python 3.12 and both
+   apps' dependencies are already installed in the agent's run: install nothing. Before each commit
+   that changes Python, run `ruff format .` and `ruff check --fix .` in `apps/api`. Before you
+   finish, run the test files for the code you changed, plus `tests/security` if you changed a
+   router, a dependency or a permission, and `npm test` in `apps/web` if you changed the web app.
+   Never the whole API suite (over 13 minutes; CI runs it). Report honestly which tests you ran
+   and whether they pass.
 4. **Commit as you go** on the branch you were given, with Conventional Commits messages. Don't push
    and don't open the pull request: the workflow does that.
 5. **Never edit** `.github/workflows/`, `policies/`, `CLAUDE.md` or anything that holds secrets. If a
