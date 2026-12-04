@@ -2,13 +2,13 @@
 
 The demo portfolio (item 6.9) starts busy, so the board, the inbox and the orchestrator have work
 from the first minute. Three invented client companies (all simulated: their contacts are on
-`.example`) and "PragMattie Sync", an internal project with no client, hold a card in every board
-column, each in a state the orchestrator has a next step for:
+`.example`) hold a card in every board column, each in a state the orchestrator has a next step
+for:
 
 - a draft request with no value case (the intake agent drafts one);
 - a submitted request whose value case and readiness check are confirmed (its approval gate);
-- a project in planning with an empty plan (the planner agent drafts it);
-- one with a complete plan and no proposal (the orchestrator drafts the proposal);
+- a project in planning with a complete plan and no proposal (the orchestrator drafts the
+  proposal);
 - one with a sent proposal (the simulated client answers it);
 - one whose client accepted its proposal, with every go-ahead check met (its go-ahead gate);
 - one in delivery with baseline 1 and a small pending change request, raised by the second
@@ -63,6 +63,11 @@ audit table stays append-only: nothing in it is deleted, and every run adds one 
 seeded and, on a reset, what it cleared. The demo users the data needs are made if
 missing (with a random password nobody is shown) and set active with their roles; their
 passwords are left alone.
+
+The internal "PragMattie Sync" project is not seeded: it is imported from its own record
+(`python -m app.imports.pragmattie_sync`, item 8.5). The import marks it `imported` and leaves
+`seed_key` empty, so `--reset` leaves it alone. Every seed run deletes the placeholder an older
+seed made under the seed key `project-pragmattie-sync`, with everything hung on it.
 
 `users` creates or restores the demo users, one per role plus a second project manager, on
 `.example` addresses. Every run gives each of them a new random password, sets the role, display
@@ -227,17 +232,6 @@ PROJECTS: tuple[dict[str, Any], ...] = (
         "status": "on_track",
     },
     {
-        # In planning with an empty plan (its scope comes from the brief).
-        "seed_key": "project-pragmattie-sync",
-        "client": None,
-        "name": "PragMattie Sync",
-        "stage": "planning",
-        "sponsor": "Rosalind Ashcombe",
-        "sponsor_email": "rosalind.ashcombe@pragmattie.example",
-        "pm": PM,
-        "status": "on_track",
-    },
-    {
         # In planning: the proposal was sent to the (simulated) client and has no answer.
         "seed_key": "project-brackenfold-rota",
         "client": "client-brackenfold",
@@ -303,15 +297,6 @@ BRIEFS: dict[str, dict[str, Any]] = {
         "wanted_by": date(2027, 4, 30),
         "budget_low": Decimal("80000.00"),
         "budget_high": Decimal("95000.00"),
-    },
-    "project-pragmattie-sync": {
-        "purpose": "Bring the next round of delivery work under the same agent rules as the last.",
-        "objectives": "Ship each agreed item with a person's approval and a full audit trail.",
-        "scope_in": "The next milestone's items, their reviews and the audit report.",
-        "scope_out": "New client work.",
-        "wanted_by": date(2027, 3, 31),
-        "budget_low": Decimal("30000.00"),
-        "budget_high": Decimal("45000.00"),
     },
     "project-brackenfold-rota": {
         "purpose": "Draft the clinic's weekly rota from leave and skills, for a manager to check.",
@@ -1029,48 +1014,6 @@ RISKS: tuple[dict[str, Any], ...] = (
         "response": "pursue",
         "response_plan": "Ask the branch systems team for the check's interface in the first week.",
     },
-    {
-        "seed_key": "risk-sync-hidden-instructions",
-        "project": "project-pragmattie-sync",
-        "kind": "threat",
-        "category": "ai",
-        "title": "Issue text steers the build agent",
-        "cause": "The build agent reads issue and comment text that anyone can write.",
-        "effect": "The agent acts on instructions planted in that text.",
-        "objectives": ["quality"],
-        "probability": 3,
-        "impact": 5,  # 15, High
-        "response": "reduce",
-        "response_plan": "Treat issue text as data, limit the agent's tools, review every change.",
-    },
-    {
-        "seed_key": "risk-sync-review-fatigue",
-        "project": "project-pragmattie-sync",
-        "kind": "threat",
-        "category": "ai",
-        "title": "Reviewers approve agent changes without reading them",
-        "cause": "Most agent changes are small and pass, so reviews get quicker.",
-        "effect": "A faulty change is merged with a person's approval on it.",
-        "objectives": ["quality"],
-        "probability": 3,
-        "impact": 3,  # 9, Medium
-        "response": "reduce",
-        "response_plan": "Keep a checklist on each review and spot-check merged changes monthly.",
-    },
-    {
-        "seed_key": "risk-sync-extra-requests",
-        "project": "project-pragmattie-sync",
-        "kind": "threat",
-        "category": "project",
-        "title": "New requests keep joining the current milestone",
-        "cause": "Ideas raised in demos are added to the milestone as they come up.",
-        "effect": "The milestone keeps moving and planned items wait.",
-        "objectives": ["schedule"],
-        "probability": 2,
-        "impact": 3,  # 6, Low
-        "response": "reduce",
-        "response_plan": "Log new ideas for the next milestone unless the sponsor agrees a change.",
-    },
 )
 
 
@@ -1207,6 +1150,19 @@ def _clear_requests(db: Session, ids: list[int]) -> None:
         )
     )
     db.execute(delete(ProjectRequest).where(ProjectRequest.id.in_(ids)))
+
+
+# Seed keys of projects the seed no longer makes; every run deletes them (item 8.5).
+RETIRED_PROJECTS = ("project-pragmattie-sync",)
+
+
+def clear_retired(db: Session) -> int:
+    """Delete the retired seeded projects with everything hung on them; how many there were."""
+    ids = _ids(db, select(Project.id).where(Project.seed_key.in_(RETIRED_PROJECTS)))
+    if ids:
+        _clear_projects(db, ids)
+        db.execute(delete(Project).where(Project.id.in_(ids)))
+    return len(ids)
 
 
 def clear_seeded(db: Session) -> Cleared:
@@ -1830,6 +1786,7 @@ def seed(db: Session, *, reset: bool = False, policy: RiskPolicy | None = None) 
     policies.get_reporting()  # the seeded status reports are rated from it
     start = delivery_start(delivery.today())
     cleared = clear_seeded(db) if reset else Cleared()
+    clear_retired(db)
     people = demo_people(db)
     clients = {}
     for values in CLIENTS:

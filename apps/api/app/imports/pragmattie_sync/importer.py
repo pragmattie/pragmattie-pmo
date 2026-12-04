@@ -632,14 +632,16 @@ def _decisions(db: Session, export: dict[str, Any]) -> tuple[int, int]:
         if (subject_type, key) in have:
             continue
         supersedes = values.pop("v1_supersedes", None)
-        row = record_decision(
-            db,
+        # Built directly, not through `record_decision`: the row keeps v1's own time.
+        row = AuditDecision(
             agent=V1_AGENT,
             subject_type=subject_type,
             subject_id=key,
             supersedes_id=have.get((DECISION_SUBJECT, str(supersedes))) if supersedes else None,
             **values,
         )
+        db.add(row)
+        db.flush()
         have[(subject_type, key)] = row.id
         added += 1
     return added, linked
