@@ -4,19 +4,21 @@
 snapshot, in the caller's transaction:
 
 - **The project**: no client (internal work), the demo sponsor user as its sponsor and the demo
-  project manager as its project manager, `origin` `imported` and a fixed `import_key`. Its stage is the
-  snapshot's: `closed` (status `complete`) when every milestone M0 to M7 is closed, otherwise
-  `delivery`, or `planning` while nothing has started.
+  project manager as its project manager, `origin` `imported` and a fixed `import_key`. Its
+  stage is the snapshot's: `closed` (status `complete`) when every milestone M0 to M7 is
+  closed, otherwise `delivery`, or `planning` while nothing has started.
 - **The plan**: one milestone per snapshot milestone M0 to M7, its target the milestone's due date
   (or, with none, the day it closed), reached on the day it closed; one deliverable per issue under
   it, `accepted` once the issue closed, with the close date in its description.
 - **The gates**: each gate the stage has passed is recorded as passed by v1's record (a gate
-  decision whose policy version is `v1-record`), not decided here. The go-ahead record anchors
-  baseline 1, taken when the plan is first made, so later snapshots never move its dates.
+  decision whose policy version is `v1-record` and with no decider: no person here decided it),
+  not decided here. The go-ahead record anchors baseline 1, taken when the plan is first made,
+  so later snapshots never move its dates.
 - **Spend**: one entry per day that has implementer or reviewer runs, in USD. Each entry is the
   running total to that day (spend entries are figures to date), summed as `Decimal` and rounded to
   the cent once, so the newest entry equals the export's run costs to the cent.
-- **Decisions**: each v1 decision row, and each decided approval, is one `v1_governance` audit row
+- **Decisions**: each v1 decision row (risk tier, gate verdict, review, release; implementer runs
+  are spend, not decisions), and each decided approval, is one `v1_governance` audit row
   keeping v1's time, actor and tier, matched by its v1 key, so it is never added twice. It names
   the project by `import_key`, so it follows the project through `--reset`.
 
@@ -72,14 +74,15 @@ HOW_TO_MAKE = {
 IMPORT_KEY = "pragmattie-sync-crm-rebuild"
 IMPORT_AGENT = "v1_import"
 NAME = "PragMattie Sync CRM rebuild"
-# The demo users (app.seed): the project manager, and the sponsor, who is also the project's
-# sponsor and holds the gate records' required `decided_by` (the record says v1 decided).
+# The demo users (app.seed): the project's manager and its sponsor. Neither decides its gates.
 PM_EMAIL = "demo.project.manager@pragmattie.example"
 SPONSOR_USER_EMAIL = "demo.sponsor@pragmattie.example"
 
 MILESTONE = re.compile(r"^M([0-7])\b")
 ISSUE_NAME = re.compile(r"^#(\d+) ")
 SPEND_AGENTS = ("implementer", "reviewer")
+# Implementer runs are spend only: the decisions are risk tier, gate verdict, review and release.
+NOT_DECISIONS = ("implementer",)
 CENT = Decimal("0.01")
 DECISION_SUBJECT = "v1_decision"
 APPROVAL_SUBJECT = "v1_approval"
@@ -443,11 +446,11 @@ def _gates(
     plan: ProjectPlan,
     stage: str,
     times: dict[str, datetime],
-    sponsor_user: User,
     counts: Counts,
 ) -> None:
-    """Record each gate the stage has passed, as passed by v1's record, and baseline 1 from the
-    go-ahead record. A gate the gates file doesn't have is left out."""
+    """Record each gate the stage has passed, as passed by v1's record with no person as its
+    decider, and baseline 1 from the go-ahead record. A gate the gates file doesn't have is left
+    out."""
     known = get_policies().gates.gates
     have = set(
         db.scalars(
@@ -464,7 +467,7 @@ def _gates(
             subject_type="project",
             subject_id=project.id,
             outcome="pass",
-            decided_by=sponsor_user.id,
+            decided_by=None,  # v1's governance decided it, not a person here
             reason=GATE_REASON,
             criteria=[],
             policy_version=V1_RECORD,
@@ -517,9 +520,10 @@ def _summary(row: dict[str, Any]) -> str:
 
 
 def _v1_rows(export: dict[str, Any]) -> Iterable[tuple[str, str, dict[str, Any]]]:
-    """(subject type, v1 key, values) for each v1 decision and decided approval, oldest first."""
+    """(subject type, v1 key, values) for each v1 decision and decided approval, oldest first.
+    Implementer runs are left out: they feed the spend entries only."""
     decisions = sorted(
-        export.get("decisions") or [],
+        (r for r in export.get("decisions") or [] if r.get("agent") not in NOT_DECISIONS),
         key=lambda r: (
             _when(r.get("created_at"), f"decision {r.get('id')} created_at"),
             str(r.get("id")),
@@ -649,7 +653,8 @@ def _decisions(db: Session, export: dict[str, Any]) -> tuple[int, int]:
 
 def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Result:
     """Create or refresh the imported project from the files in `folder` (`HERE` when none is
-    given); with `reset`, delete it first. The caller commits; nothing is written if the inputs can't be read."""
+    given); with `reset`, delete it first. The caller commits; nothing is written if the inputs
+    can't be read."""
     export, snapshot, digest = read_inputs(folder)
     milestones = milestones_of(snapshot)
     decisions = list(export.get("decisions") or [])
@@ -668,7 +673,7 @@ def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Resu
     project, made, updated = _project(db, stage, status, created, pm, sponsor_user)
     plan, counts = _plan(db, project, milestones, repository, pm)
     counts.project_created, counts.project_updated = made, updated
-    _gates(db, project, plan, stage, _gate_times(milestones, created), sponsor_user, counts)
+    _gates(db, project, plan, stage, _gate_times(milestones, created), counts)
     _progress(db, plan, milestones, counts)
     counts.spend_entries = _spend(db, project, days, pm)
     counts.decisions, linked = _decisions(db, export)

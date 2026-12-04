@@ -139,12 +139,14 @@ def test_the_import_makes_the_project_its_plan_spend_and_decisions(db, inputs):
     by_id = {m.id: m.name for m in milestones}
     assert by_id[deliverables["#4 Two-way sync"].milestone_id] == "M2 Sync engine"
 
-    # The go-ahead gate is recorded as passed by v1's record, and anchors baseline 1.
+    # The go-ahead gate is recorded as passed by v1's record, with no person as its decider, and
+    # anchors baseline 1.
     [gate] = db.scalars(select(GateDecision))
-    assert (gate.gate_id, gate.outcome, gate.policy_version) == (
+    assert (gate.gate_id, gate.outcome, gate.policy_version, gate.decided_by) == (
         "go_ahead",
         "pass",
         decisions.V1_RECORD,
+        None,
     )
     [baseline] = db.scalars(select(ProjectBaseline))
     assert (baseline.number, baseline.gate_decision_id) == (1, gate.id)
@@ -161,9 +163,11 @@ def test_the_import_makes_the_project_its_plan_spend_and_decisions(db, inputs):
         (date(2026, 1, 12), Decimal("1.63")),
         (date(2026, 2, 3), Decimal("1.64")),
     ]
-    # Eight decisions and the two decided approvals; the pending one is not a decision.
-    assert len(_v1_rows(db)) == 10 == result.decisions_linked
-    assert result.counts.decisions == 10
+    # Six decisions (risk tier, gate verdicts, reviews, release) and the two decided approvals.
+    # The two implementer runs are spend, not decisions; the pending approval is not a decision.
+    assert len(_v1_rows(db)) == 8 == result.decisions_linked
+    assert result.counts.decisions == 8
+    assert not [r for r in _v1_rows(db) if r.action_taken.get("actor") == "implementer"]
     [run] = db.scalars(select(AuditDecision).where(AuditDecision.agent == importer.IMPORT_AGENT))
     assert run.action_taken["made"]["deliverables"] == 5
 
@@ -183,6 +187,9 @@ def test_every_decision_is_v1s_and_keeps_its_time_actor_and_tier(db, inputs, cli
     result = _import(db, inputs)
     rows = {(r.subject_type, r.subject_id): r for r in _v1_rows(db)}
     for v1 in _export()["decisions"]:
+        if v1["agent"] == "implementer":  # spend only
+            assert ("v1_decision", str(v1["id"])) not in rows
+            continue
         row = rows[("v1_decision", str(v1["id"]))]
         assert row.created_at == datetime.fromisoformat(v1["created_at"])
         assert row.action_taken["actor"] == v1["agent"]
@@ -198,7 +205,7 @@ def test_every_decision_is_v1s_and_keeps_its_time_actor_and_tier(db, inputs, cli
     # The decision log shows each as decided by v1 governance, on the imported project.
     sign_in(client, db, "auditor")
     found = client.get("/api/v1/decisions", params={"who": "v1", "limit": 100}).json()
-    assert found["total"] == 11  # the ten decisions and the go-ahead gate record
+    assert found["total"] == 9  # the eight decisions and the go-ahead gate record
     assert {d["actor"] for d in found["items"]} == {"v1 governance"}
     assert {d["project_id"] for d in found["items"]} == {result.project_id}
     rejected = next(d for d in found["items"] if d["outcome"] == "rejected")
@@ -226,8 +233,10 @@ def test_a_changed_record_is_brought_up_to_date(db, inputs):
             issue.update(state="closed", closed_at="2026-05-03T10:00:00Z")
     (inputs / "milestones.json").write_text(json.dumps(snapshot))
     export = _export()
+    # A new reviewer run: spend and a decision.
+    reviewer = next(r for r in export["decisions"] if r["agent"] == "reviewer")
     export["decisions"].append(
-        dict(export["decisions"][1], id=9, created_at="2026-05-03T09:00:00", output={"cost_usd": 2})
+        dict(reviewer, id=9, created_at="2026-05-03T09:00:00", output={"cost_usd": 2})
     )
     (inputs / "export.json").write_text(json.dumps(export))
 
@@ -239,7 +248,7 @@ def test_a_changed_record_is_brought_up_to_date(db, inputs):
     assert gates[0] == "go_ahead" and "acceptance" in gates
     assert db.scalar(select(func.count()).select_from(ProjectBaseline)) == 1
     assert newest_spend(db, project.id).amount == Decimal("3.64")
-    assert len(_v1_rows(db)) == 11
+    assert len(_v1_rows(db)) == 9
     assert all(d.status == "accepted" for d in db.scalars(select(PlanDeliverable)))
 
 
@@ -252,7 +261,7 @@ def test_reset_replaces_the_project_and_keeps_its_decisions(db, inputs, client, 
     assert db.scalar(select(func.count()).select_from(Project)) == 1
     # The audit rows stay, are found again by their v1 key, and none is added twice.
     assert [r.id for r in _v1_rows(db)] == v1_ids
-    assert second.counts.decisions == 0 and second.decisions_linked == 10
+    assert second.counts.decisions == 0 and second.decisions_linked == 8
     assert db.scalar(select(func.count()).select_from(PlanDeliverable)) == 5
     assert newest_spend(db, second.project_id).amount == Decimal("1.64")
     sign_in(client, db, "auditor")
@@ -342,6 +351,38 @@ def test_every_write_route_refuses_the_imported_project_with_409(db, inputs, cli
     response = client.patch(f"/api/v1/projects/{native.id}/brief", json={})
     assert response.status_code != 409 or response.json()["detail"] != IMPORTED_READ_ONLY
     assert native.origin == NATIVE
+
+
+def test_without_the_write_permission_a_write_is_403_not_409(db, inputs, sign_in):
+    result = _import(db, inputs)
+    url = f"/api/v1/projects/{result.project_id}/risks"
+    # An auditor may read the project but not write to it: the route's own 403 comes first.
+    auditor = TestClient(app)
+    sign_in(auditor, db, "auditor")
+    response = auditor.post(url, json={})
+    assert response.status_code == 403
+    assert response.json()["detail"] != IMPORTED_READ_ONLY
+    # Its gate decision too, where the refusal is audited as before.
+    response = auditor.post(f"/api/v1/projects/{result.project_id}/gate", json={})
+    assert response.status_code == 403
+    # A project manager holds the permission, so is told the project is imported, read-only.
+    manager = TestClient(app)
+    sign_in(manager, db, "project_manager")
+    response = manager.post(url, json={})
+    assert response.status_code == 409
+    assert response.json()["detail"] == IMPORTED_READ_ONLY
+
+
+def test_the_gate_api_shows_v1s_gate_as_decided_by_v1_governance(db, inputs, client, sign_in):
+    result = _import(db, inputs)
+    sign_in(client, db, "auditor")
+    gate = client.get(f"/api/v1/projects/{result.project_id}/gate").json()
+    decision = gate["latest_decision"]
+    assert decision["outcome"] == "pass"
+    assert decision["decided_by"] is None
+    assert decision["decided_by_v1"] is True
+    assert decision["decided_by_name"] == "v1 governance"
+    assert decision["policy_version"] == decisions.V1_RECORD
 
 
 def test_without_a_session_a_write_is_401_not_409(db, inputs):
