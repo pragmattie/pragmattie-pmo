@@ -76,10 +76,10 @@ seed made under the seed key `project-pragmattie-sync`, with everything hung on 
 `.example` addresses. Every run gives each of them a new random password, sets the role, display
 name and active flag back to their seed values (the demo ethics reviewer inactive, and the printed
 list says why) and clears any lockout. The passwords exist only in memory: the database holds
-argon2id hashes, the audit row holds the roles and a count, and nothing is logged. After the commit they are printed once to the terminal, or with `--password-file`
-written to a git-ignored file only. Because public CI logs would show them, printing is refused
-when `CI` is set. Every refusal happens before the database is touched, so a refused run rotates
-nothing.
+argon2id hashes, the audit row holds the roles and a count, and nothing is logged. After the
+commit they are printed once to the terminal, or with `--password-file` written to a git-ignored
+file only. Because public CI logs would show them, printing is refused when `CI` is set. Every
+refusal happens before the database is touched, so a refused run rotates nothing.
 """
 
 import argparse
