@@ -35,16 +35,19 @@ import { useAuthStore } from '../stores/auth'
 // and corrects; everyone else reads published reports. The API enforces all of it and hides
 // drafts from other roles. A section the status report agent drafted (item 7.4) shows "Agent
 // draft, not reviewed" with Confirm until a person confirms or edits it; publishing waits for
-// every one.
+// every one. A project imported from PragMattie Sync's record (item 8.5) is read-only for
+// everyone: no actions.
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
 const projectId = computed(() => Number(route.params.id))
 const reportId = computed(() => (route.query.report ? Number(route.query.report) : null))
-const canWrite = computed(() => auth.can('report:publish'))
-
 const project = ref<ProjectDetail | null>(null)
+const canWrite = computed(
+  () => project.value?.origin !== 'imported' && auth.can('report:publish'),
+)
+
 const periods = ref<PeriodsPage | null>(null)
 const report = ref<StatusReport | null>(null)
 const draftText = ref<Partial<Record<SectionName, string>>>({})

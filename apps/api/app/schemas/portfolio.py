@@ -34,6 +34,8 @@ class ProjectOut(BaseModel):
     pm: str
     pm_email: str | None
     status: str
+    # `native`, or `imported` from another product's record: then read-only (item 8.5).
+    origin: str = "native"
     created_at: datetime
 
 

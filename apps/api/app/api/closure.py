@@ -282,6 +282,7 @@ def _out(db: Session, project: Project) -> ClosureOut:
         project_name=project.name,
         project_stage=project.stage,
         project_status=project.status,
+        project_origin=project.origin,
         report=_report_out(report) if report is not None else None,
         benefits=[
             BenefitOut.model_validate(

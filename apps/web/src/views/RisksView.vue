@@ -50,10 +50,15 @@ const router = useRouter()
 const display = useDisplay()
 
 // Only a role with project:write gets the add, edit, close, open and reject buttons, and only a
-// role at or above a band's owner gets Accept for a risk in it; the API checks too.
-const canWrite = computed(() => auth.can('project:write'))
+// role at or above a band's owner gets Accept for a risk in it; the API checks too. A project
+// imported from PragMattie Sync's record (item 8.5) is read-only for everyone: no actions.
+const imported = computed(
+  () => projects.value.find((p) => p.id === projectId.value)?.origin === 'imported',
+)
+const canWrite = computed(() => !imported.value && auth.can('project:write'))
 const canAcceptSelected = computed(
   () =>
+    !imported.value &&
     !!selected.value &&
     canAcceptRisk(
       selected.value,

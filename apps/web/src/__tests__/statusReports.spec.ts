@@ -423,6 +423,18 @@ describe('the Status reports page', () => {
     })
   })
 
+  it('shows an imported project read-only, even to its project manager (item 8.5)', async () => {
+    await mountAt('/projects/5/status-reports?report=31', {
+      answer: (_method, path) =>
+        path === '/api/v1/projects/5' ? json({ ...PROJECT, origin: 'imported' }) : null,
+    })
+    expect(find('report')).not.toBeNull()
+    expect(find('start-draft')).toBeNull()
+    expect(find('actions')).toBeNull()
+    expect(find('save')).toBeNull()
+    expect(find('section-input-summary')).toBeNull()
+  })
+
   it('shows a withdrawn report with its reason and what replaced it', async () => {
     await mountAt('/projects/5/status-reports?report=30', {
       role: 'sponsor',
