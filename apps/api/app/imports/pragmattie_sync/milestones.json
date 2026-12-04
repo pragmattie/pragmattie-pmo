@@ -1,0 +1,2057 @@
+{
+  "taken_at": "2026-12-04T03:47:31",
+  "repository": "pragmattie/pragmattie-sync-agentic",
+  "milestones": [
+    {
+      "number": 1,
+      "title": "M0 Groundwork and CI",
+      "state": "closed",
+      "due_on": null,
+      "created_at": "2026-09-28T06:43:06Z",
+      "closed_at": "2026-10-10T15:35:42Z"
+    },
+    {
+      "number": 2,
+      "title": "M1 Sales data service",
+      "state": "closed",
+      "due_on": null,
+      "created_at": "2026-09-28T06:43:07Z",
+      "closed_at": "2026-10-10T15:35:46Z"
+    },
+    {
+      "number": 3,
+      "title": "M2 Sales team app",
+      "state": "closed",
+      "due_on": null,
+      "created_at": "2026-09-28T06:43:07Z",
+      "closed_at": "2026-10-10T15:35:55Z"
+    },
+    {
+      "number": 4,
+      "title": "M3 Delivery visibility",
+      "state": "closed",
+      "due_on": null,
+      "created_at": "2026-09-28T06:43:07Z",
+      "closed_at": "2026-10-10T15:35:58Z"
+    },
+    {
+      "number": 5,
+      "title": "M4 Risk-based AI governance",
+      "state": "closed",
+      "due_on": null,
+      "created_at": "2026-09-28T06:43:08Z",
+      "closed_at": "2026-10-10T15:36:02Z"
+    },
+    {
+      "number": 6,
+      "title": "M5 Delivery forecasting",
+      "state": "closed",
+      "due_on": "2026-10-14T00:00:00Z",
+      "created_at": "2026-09-28T06:43:08Z",
+      "closed_at": "2026-10-12T14:05:04Z"
+    },
+    {
+      "number": 7,
+      "title": "M6 Safe releases",
+      "state": "closed",
+      "due_on": "2026-10-20T00:00:00Z",
+      "created_at": "2026-09-28T06:43:09Z",
+      "closed_at": "2026-10-14T12:09:55Z"
+    },
+    {
+      "number": 8,
+      "title": "M7 Self-governance",
+      "state": "closed",
+      "due_on": "2026-10-23T00:00:00Z",
+      "created_at": "2026-09-28T06:43:09Z",
+      "closed_at": "2026-10-15T22:36:28Z"
+    },
+    {
+      "number": 9,
+      "title": "M8 Polish",
+      "state": "open",
+      "due_on": null,
+      "created_at": "2026-10-16T12:08:26Z",
+      "closed_at": null
+    }
+  ],
+  "issues": [
+    {
+      "number": 1,
+      "title": "Re-evaluate: automatic Opus step-up after a failed Sonnet run",
+      "milestone": null,
+      "state": "closed",
+      "labels": [
+        "module:orchestrator",
+        "needs-info",
+        "points:3",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T04:12:44Z",
+      "closed_at": "2026-09-30T18:30:15Z"
+    },
+    {
+      "number": 3,
+      "title": "0.1 Bootstrap: the agents' CLAUDE.md, the implementer workflow, issue template and labels",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "forecast:T3",
+        "module:platform",
+        "needs-info",
+        "points:3",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:10Z",
+      "closed_at": "2026-09-28T15:48:18Z"
+    },
+    {
+      "number": 4,
+      "title": "0.2 Repository layout and developer docs",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T0",
+        "module:platform",
+        "needs-human",
+        "plan-approved",
+        "points:3",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:12Z",
+      "closed_at": "2026-09-28T16:52:12Z"
+    },
+    {
+      "number": 5,
+      "title": "0.3 Docker Compose with MySQL",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:14Z",
+      "closed_at": "2026-09-29T12:53:15Z"
+    },
+    {
+      "number": 6,
+      "title": "0.4 CRM API skeleton",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:3",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:17Z",
+      "closed_at": "2026-09-29T13:22:27Z"
+    },
+    {
+      "number": 7,
+      "title": "0.5 Orchestrator skeleton",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:19Z",
+      "closed_at": "2026-09-29T13:34:57Z"
+    },
+    {
+      "number": 8,
+      "title": "0.6 CRM app skeleton",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:21Z",
+      "closed_at": "2026-09-29T20:19:04Z"
+    },
+    {
+      "number": 9,
+      "title": "0.7 Database migrations for both services",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:platform",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:23Z",
+      "closed_at": "2026-09-29T20:38:17Z"
+    },
+    {
+      "number": 10,
+      "title": "0.8 CI workflow, proposed for Geoff to apply",
+      "milestone": "M0 Groundwork and CI",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:25Z",
+      "closed_at": "2026-09-29T23:24:31Z"
+    },
+    {
+      "number": 11,
+      "title": "1.1 Accounts and contacts: models, migration, CRUD endpoints",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:accounts",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:27Z",
+      "closed_at": "2026-09-30T15:05:40Z"
+    },
+    {
+      "number": 12,
+      "title": "1.2 Leads: model, migration, CRUD, filters and search",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:leads",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:29Z",
+      "closed_at": "2026-09-30T15:41:49Z"
+    },
+    {
+      "number": 13,
+      "title": "1.3 Opportunities and pipeline stages: model, migration, stage changes",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:pipeline",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:32Z",
+      "closed_at": "2026-09-30T18:26:32Z"
+    },
+    {
+      "number": 14,
+      "title": "1.4 Lead conversion into account, contact and opportunity",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:leads",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:34Z",
+      "closed_at": "2026-09-30T19:21:04Z"
+    },
+    {
+      "number": 15,
+      "title": "1.5 Activities and the account timeline",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "forecast:T3",
+        "module:accounts",
+        "needs-info",
+        "points:3",
+        "possible-duplicate",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:36Z",
+      "closed_at": "2026-09-30T13:26:55Z"
+    },
+    {
+      "number": 16,
+      "title": "1.6 Quotas and the sales forecast endpoints (weighted, by month)",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:39Z",
+      "closed_at": "2026-09-30T19:54:17Z"
+    },
+    {
+      "number": 17,
+      "title": "1.7 Dashboard summary endpoint",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:41Z",
+      "closed_at": "2026-09-30T23:49:40Z"
+    },
+    {
+      "number": 18,
+      "title": "1.8 Consistent pagination, sorting and validation errors",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "model:opus",
+        "module:platform",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:43Z",
+      "closed_at": "2026-10-01T11:47:27Z"
+    },
+    {
+      "number": 19,
+      "title": "1.9 Seed data on .example domains, with seed --reset",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "model:opus",
+        "module:platform",
+        "points:5",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:45Z",
+      "closed_at": "2026-10-01T12:35:52Z"
+    },
+    {
+      "number": 20,
+      "title": "1.10 API test suite covering the specified behaviour",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:48Z",
+      "closed_at": "2026-10-01T13:41:37Z"
+    },
+    {
+      "number": 21,
+      "title": "1.11 API documentation and README",
+      "milestone": "M1 Sales data service",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T0",
+        "module:platform",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:50Z",
+      "closed_at": "2026-10-01T16:38:58Z"
+    },
+    {
+      "number": 22,
+      "title": "2.1 API client, error handling, stores",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:integrations",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:45:52Z",
+      "closed_at": "2026-10-01T16:31:58Z"
+    },
+    {
+      "number": 23,
+      "title": "2.2 Home dashboard with KPI tiles",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:forecasting",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:55Z",
+      "closed_at": "2026-10-01T16:37:16Z"
+    },
+    {
+      "number": 24,
+      "title": "2.3 Leads list: filters, search, status chips",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:leads",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "spec-draft",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:57Z",
+      "closed_at": "2026-10-01T16:37:43Z"
+    },
+    {
+      "number": 25,
+      "title": "2.4 Lead conversion flow",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:leads",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:45:59Z",
+      "closed_at": "2026-10-01T17:12:36Z"
+    },
+    {
+      "number": 26,
+      "title": "2.5 Accounts list and account detail: contacts and deals",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:accounts",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:02Z",
+      "closed_at": "2026-10-01T17:26:20Z"
+    },
+    {
+      "number": 27,
+      "title": "2.6 Pipeline board: move deals between stages",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:pipeline",
+        "plan-approved",
+        "points:5",
+        "possible-duplicate",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:04Z",
+      "closed_at": "2026-10-01T17:36:49Z"
+    },
+    {
+      "number": 28,
+      "title": "2.7 Sales forecast page with charts",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:forecasting",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:06Z",
+      "closed_at": "2026-10-01T19:34:06Z"
+    },
+    {
+      "number": 29,
+      "title": "2.8 Loading, empty and error states on every page",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:09Z",
+      "closed_at": "2026-10-01T19:44:57Z"
+    },
+    {
+      "number": 30,
+      "title": "2.9 Product branding as a real deployment would have it: logo, footer, About page",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T0",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:11Z",
+      "closed_at": "2026-10-01T19:55:17Z"
+    },
+    {
+      "number": 31,
+      "title": "2.10 Web test suite and production build",
+      "milestone": "M2 Sales team app",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:46:13Z",
+      "closed_at": "2026-10-01T23:03:18Z"
+    },
+    {
+      "number": 32,
+      "title": "3.1 Engineering tables, each row marked simulated or real",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:15Z",
+      "closed_at": "2026-10-02T17:51:53Z"
+    },
+    {
+      "number": 33,
+      "title": "3.2 PR file facts: module from paths, migrations, test files, docs-only",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:46:17Z",
+      "closed_at": "2026-10-02T18:18:06Z"
+    },
+    {
+      "number": 34,
+      "title": "3.3 Simulated history: sprints, issues and PRs with the built-in patterns",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:20Z",
+      "closed_at": "2026-10-03T04:07:51Z"
+    },
+    {
+      "number": 35,
+      "title": "3.4 Simulated CI runs, including the flaky suite",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:22Z",
+      "closed_at": "2026-10-03T13:26:36Z"
+    },
+    {
+      "number": 36,
+      "title": "3.5 Simulated deploys and incidents",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:24Z",
+      "closed_at": "2026-10-03T13:52:57Z"
+    },
+    {
+      "number": 37,
+      "title": "3.6 Epics in the data, with each epic's remaining stories",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:26Z",
+      "closed_at": "2026-10-03T14:26:54Z"
+    },
+    {
+      "number": 38,
+      "title": "3.7 GitHub collector: issues, PRs, reviews, CI jobs",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:46:29Z",
+      "closed_at": "2026-10-03T15:40:43Z"
+    },
+    {
+      "number": 39,
+      "title": "3.8 Backlog script: labels and the demo backlog as GitHub issues",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:46:31Z",
+      "closed_at": "2026-10-03T16:41:30Z"
+    },
+    {
+      "number": 40,
+      "title": "3.9 DORA metrics and signal summaries",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:34Z",
+      "closed_at": "2026-10-03T16:48:27Z"
+    },
+    {
+      "number": 41,
+      "title": "3.10 Signals API endpoints",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:36Z",
+      "closed_at": "2026-10-03T18:15:28Z"
+    },
+    {
+      "number": 42,
+      "title": "3.11 Delivery Insights app: a separate web app with its own address, navigation, branding and the demo credit",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:38Z",
+      "closed_at": "2026-10-03T18:32:08Z"
+    },
+    {
+      "number": 43,
+      "title": "3.12 Engineering signals page in Delivery Insights, marking what is simulated",
+      "milestone": "M3 Delivery visibility",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:40Z",
+      "closed_at": "2026-10-03T19:40:33Z"
+    },
+    {
+      "number": 44,
+      "title": "4.1 Tier policy file and its validating loader",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:42Z",
+      "closed_at": "2026-10-05T14:04:42Z"
+    },
+    {
+      "number": 45,
+      "title": "4.2 Risk score rubric, and the tier from bands and policy floors",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:45Z",
+      "closed_at": "2026-10-05T16:58:13Z"
+    },
+    {
+      "number": 46,
+      "title": "4.3 Pooled calibration, with its bars locked by a test",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:47Z",
+      "closed_at": "2026-10-05T17:32:31Z"
+    },
+    {
+      "number": 47,
+      "title": "4.4 Append-only audit trail of every agent decision",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:49Z",
+      "closed_at": "2026-10-06T11:39:52Z"
+    },
+    {
+      "number": 48,
+      "title": "4.5 One strict Claude call wrapper that records tokens and cost",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:46:51Z",
+      "closed_at": "2026-10-06T12:04:21Z"
+    },
+    {
+      "number": 49,
+      "title": "4.6 PR risk agent: rubric score, model adjustment clamped to +/-15, tier set in code",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:53Z",
+      "closed_at": "2026-10-06T12:55:49Z"
+    },
+    {
+      "number": 50,
+      "title": "4.7 risk-gate status and its stored state",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:55Z",
+      "closed_at": "2026-10-06T13:59:45Z"
+    },
+    {
+      "number": 51,
+      "title": "4.8 PR risk comment with sign-off boxes",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:46:58Z",
+      "closed_at": "2026-10-06T14:16:23Z"
+    },
+    {
+      "number": 52,
+      "title": "4.9 Shared poll loop with off, shadow and enforce modes",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:00Z",
+      "closed_at": "2026-10-06T16:21:21Z"
+    },
+    {
+      "number": 53,
+      "title": "4.10 /tier overrides from PR comments",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:03Z",
+      "closed_at": "2026-10-06T17:24:47Z"
+    },
+    {
+      "number": 54,
+      "title": "4.11 Simulated second approver",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:05Z",
+      "closed_at": "2026-10-06T19:31:18Z"
+    },
+    {
+      "number": 55,
+      "title": "4.12 Triage agent: classification and similar-issue lookup",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:07Z",
+      "closed_at": "2026-10-06T20:26:00Z"
+    },
+    {
+      "number": 56,
+      "title": "4.13 Triage comment and the issue poll loop",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:09Z",
+      "closed_at": "2026-10-06T21:19:24Z"
+    },
+    {
+      "number": 57,
+      "title": "4.14 Blind triage evaluation tooling",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:11Z",
+      "closed_at": "2026-10-07T12:13:49Z"
+    },
+    {
+      "number": 58,
+      "title": "4.15 GitHub Projects board: statuses from Backlog to Production, and tier, risk, points and module fields",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:14Z",
+      "closed_at": "2026-10-07T14:32:09Z"
+    },
+    {
+      "number": 59,
+      "title": "4.16 Agents keep the board current: cards move and fields update as work progresses",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:16Z",
+      "closed_at": "2026-10-07T17:55:43Z"
+    },
+    {
+      "number": 60,
+      "title": "4.17 Decision log backend, paginated and filterable",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:18Z",
+      "closed_at": "2026-10-07T18:46:38Z"
+    },
+    {
+      "number": 61,
+      "title": "4.18 Decision log page and detail drawer in Delivery Insights",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:21Z",
+      "closed_at": "2026-10-08T13:34:15Z"
+    },
+    {
+      "number": 62,
+      "title": "4.19 Risk precision and recall panel in Delivery Insights",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:23Z",
+      "closed_at": "2026-10-08T14:13:46Z"
+    },
+    {
+      "number": 63,
+      "title": "4.20 Delivery flow over time in Delivery Insights, simulated history included",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:26Z",
+      "closed_at": "2026-10-08T14:36:11Z"
+    },
+    {
+      "number": 64,
+      "title": "4.21 Governance ADRs and CLAUDE.md sections",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T0",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:47:28Z",
+      "closed_at": "2026-10-08T14:46:23Z"
+    },
+    {
+      "number": 65,
+      "title": "5.1 Monte Carlo forecast engine, seeded so a demo repeats",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:31Z",
+      "closed_at": "2026-10-09T21:55:05Z"
+    },
+    {
+      "number": 66,
+      "title": "5.2 Saved forecasts and the forecaster agent",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:forecasting",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:33Z",
+      "closed_at": "2026-10-10T15:16:19Z"
+    },
+    {
+      "number": 67,
+      "title": "5.3 Epic forecasts, moved by real stories",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:35Z",
+      "closed_at": "2026-10-10T17:02:35Z"
+    },
+    {
+      "number": 68,
+      "title": "5.4 Forecast API and dashboard feed",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:38Z",
+      "closed_at": "2026-10-11T14:28:33Z"
+    },
+    {
+      "number": 69,
+      "title": "5.5 Delivery forecast page in Delivery Insights",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:40Z",
+      "closed_at": "2026-10-11T14:49:20Z"
+    },
+    {
+      "number": 70,
+      "title": "5.6 Planner agent: options when a sprint slips, each measured by the simulation",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:42Z",
+      "closed_at": "2026-10-11T16:34:57Z"
+    },
+    {
+      "number": 71,
+      "title": "5.7 Planner runner: call caps, retries, dry run",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:45Z",
+      "closed_at": "2026-10-11T17:11:32Z"
+    },
+    {
+      "number": 72,
+      "title": "6.1 Test selector: which CI jobs a PR needs",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:47Z",
+      "closed_at": "2026-10-12T19:09:22Z"
+    },
+    {
+      "number": 73,
+      "title": "6.2 Test selector track record against real CI",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:47:49Z",
+      "closed_at": "2026-10-12T19:41:20Z"
+    },
+    {
+      "number": 74,
+      "title": "6.3 Release gate rules and their policy settings",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:52Z",
+      "closed_at": "2026-10-12T23:52:30Z"
+    },
+    {
+      "number": 75,
+      "title": "6.4 Real deploys and incidents collected from GitHub",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:47:54Z",
+      "closed_at": "2026-10-13T13:40:50Z"
+    },
+    {
+      "number": 76,
+      "title": "6.5 Release runner, and a deploy workflow proposed for Geoff to apply",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:57Z",
+      "closed_at": "2026-10-13T14:37:40Z"
+    },
+    {
+      "number": 77,
+      "title": "6.6 Accuracy report: forecast backtest and risk, triage and selector trends",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:47:59Z",
+      "closed_at": "2026-10-13T15:12:01Z"
+    },
+    {
+      "number": 78,
+      "title": "6.7 Prediction accuracy page in Delivery Insights",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:forecasting",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:48:01Z",
+      "closed_at": "2026-10-13T15:34:17Z"
+    },
+    {
+      "number": 79,
+      "title": "6.8 Demo reset for items marked as demo",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:48:03Z",
+      "closed_at": "2026-10-13T19:27:15Z"
+    },
+    {
+      "number": 80,
+      "title": "6.9 Pre-demo check",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:48:06Z",
+      "closed_at": "2026-10-13T20:03:47Z"
+    },
+    {
+      "number": 81,
+      "title": "6.10 Local addresses: pragmattie-sync.localhost for the CRM, insights.pragmattie-sync.localhost for Delivery Insights",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:3",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:48:08Z",
+      "closed_at": "2026-10-13T20:25:08Z"
+    },
+    {
+      "number": 82,
+      "title": "7.1 Observe mode: v2's agents watch v2's own repository",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:48:10Z",
+      "closed_at": "2026-10-14T14:09:35Z"
+    },
+    {
+      "number": 83,
+      "title": "7.2 Side by side: v1 and v2 score the same PRs, and the differences are reported",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-09-28T15:48:12Z",
+      "closed_at": "2026-10-14T18:31:26Z"
+    },
+    {
+      "number": 84,
+      "title": "7.6 Cutover: v2 governs itself, and v1 is archived read-only",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:platform",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-09-28T15:48:14Z",
+      "closed_at": "2026-10-15T01:44:29Z"
+    },
+    {
+      "number": 157,
+      "title": "7.3 Import v1's governance record of the rebuild into v2's audit trail",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p1",
+        "type:feature"
+      ],
+      "created_at": "2026-10-04T21:51:14Z",
+      "closed_at": "2026-10-14T22:13:05Z"
+    },
+    {
+      "number": 181,
+      "title": "4.22 M4 follow-ups: small fixes collected during the milestone",
+      "milestone": "M4 Risk-based AI governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p3",
+        "type:chore"
+      ],
+      "created_at": "2026-10-08T12:53:50Z",
+      "closed_at": "2026-10-08T20:24:50Z"
+    },
+    {
+      "number": 188,
+      "title": "5.0 Run v2 beside v1: configurable ports, milestones as epics, read-only collection",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:platform",
+        "plan-approved",
+        "points:8",
+        "priority:p1",
+        "type:chore"
+      ],
+      "created_at": "2026-10-08T20:40:33Z",
+      "closed_at": "2026-10-09T16:18:57Z"
+    },
+    {
+      "number": 197,
+      "title": "5.8 M5 follow-ups: small fixes collected during the milestone",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:8",
+        "priority:p3",
+        "type:chore"
+      ],
+      "created_at": "2026-10-11T16:35:21Z",
+      "closed_at": "2026-10-11T21:56:56Z"
+    },
+    {
+      "number": 201,
+      "title": "5.9 Milestones forecast in sequence",
+      "milestone": "M5 Delivery forecasting",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:forecasting",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-12T12:23:44Z",
+      "closed_at": "2026-10-12T14:03:05Z"
+    },
+    {
+      "number": 211,
+      "title": "6.11 M6 follow-ups: small fixes collected during the milestone",
+      "milestone": "M6 Safe releases",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p3",
+        "type:chore"
+      ],
+      "created_at": "2026-10-13T18:55:13Z",
+      "closed_at": "2026-10-13T21:46:08Z"
+    },
+    {
+      "number": 216,
+      "title": "7.4 Forecasts include the human time between milestones",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T3",
+        "module:forecasting",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-14T11:56:46Z",
+      "closed_at": "2026-10-14T23:38:20Z"
+    },
+    {
+      "number": 220,
+      "title": "7.5 M7 follow-ups: small fixes collected during the milestone",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-14T22:16:11Z",
+      "closed_at": "2026-10-15T01:04:00Z"
+    },
+    {
+      "number": 226,
+      "title": "7.7 v2 recognises its own comments when its token is a person's",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:3",
+        "priority:p1",
+        "type:bug"
+      ],
+      "created_at": "2026-10-15T13:07:25Z",
+      "closed_at": "2026-10-15T14:09:42Z"
+    },
+    {
+      "number": 229,
+      "title": "7.8 The pre-demo check matches v2 governing after cutover",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-15T16:05:28Z",
+      "closed_at": "2026-10-15T16:20:20Z"
+    },
+    {
+      "number": 232,
+      "title": "7.9 The objection window covers every T1 PR, after 15 minutes",
+      "milestone": "M7 Self-governance",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-15T16:27:33Z",
+      "closed_at": "2026-10-15T22:35:56Z"
+    },
+    {
+      "number": 235,
+      "title": "8.1 The home page cards show they can be clicked",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:3",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-16T12:08:27Z",
+      "closed_at": "2026-10-16T12:17:23Z"
+    },
+    {
+      "number": 237,
+      "title": "8.2 The pre-demo triage smoke test works when every real issue is closed",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-17T14:47:41Z",
+      "closed_at": "2026-10-18T12:48:38Z"
+    },
+    {
+      "number": 239,
+      "title": "8.3 A finished milestone shows the day it finished, not a moving forecast",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T2",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-18T13:00:16Z",
+      "closed_at": "2026-10-18T15:37:40Z"
+    },
+    {
+      "number": 240,
+      "title": "8.4 Leads: a \"Clear filters\" button when no leads match",
+      "milestone": null,
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "module:leads",
+        "plan-approved",
+        "points:2",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-18T14:56:40Z",
+      "closed_at": "2026-10-18T15:13:30Z"
+    },
+    {
+      "number": 243,
+      "title": "8.5 The demo reset finds an agent's pull request by its demo issue",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-18T15:46:40Z",
+      "closed_at": "2026-10-18T16:34:09Z"
+    },
+    {
+      "number": 245,
+      "title": "8.6 One command opens the live demo's issue, fully set up",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-18T16:19:03Z",
+      "closed_at": "2026-10-18T16:45:53Z"
+    },
+    {
+      "number": 247,
+      "title": "Demo: Account page: the Contacts card shows how many contacts there are",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:accounts",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-19T18:59:53Z",
+      "closed_at": "2026-10-19T19:09:18Z"
+    },
+    {
+      "number": 249,
+      "title": "8.7 The demo issue opens in the browser, and two more demo changes",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-19T19:12:39Z",
+      "closed_at": "2026-10-19T19:23:23Z"
+    },
+    {
+      "number": 251,
+      "title": "8.8 A repeatable rehearsal change for the live demo",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-19T22:32:58Z",
+      "closed_at": "2026-10-19T22:45:31Z"
+    },
+    {
+      "number": 253,
+      "title": "Demo: About page: show demo rehearsal 1",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "points:1",
+        "priority:p2",
+        "type:feature"
+      ],
+      "created_at": "2026-10-19T23:11:57Z",
+      "closed_at": "2026-10-20T12:15:18Z"
+    },
+    {
+      "number": 254,
+      "title": "8.9 The rehearsal change shows a build number, not demo wording",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:platform",
+        "needs-info",
+        "plan-approved",
+        "points:2",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-19T23:23:37Z",
+      "closed_at": "2026-10-19T23:39:38Z"
+    },
+    {
+      "number": 256,
+      "title": "Demo: About page: show build 1",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-20T12:38:31Z",
+      "closed_at": "2026-10-20T12:45:55Z"
+    },
+    {
+      "number": 258,
+      "title": "8.10 The demo reset archives demo cards on the board",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "forecast:T1",
+        "module:orchestrator",
+        "needs-info",
+        "plan-approved",
+        "points:5",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-20T12:53:31Z",
+      "closed_at": "2026-10-20T13:33:15Z"
+    },
+    {
+      "number": 260,
+      "title": "Demo: About page: show build 2",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-20T13:55:43Z",
+      "closed_at": "2026-10-20T14:02:41Z"
+    },
+    {
+      "number": 262,
+      "title": "Demo: About page: show build 3",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-20T18:33:08Z",
+      "closed_at": "2026-10-20T18:40:56Z"
+    },
+    {
+      "number": 264,
+      "title": "Demo: About page: show build 4",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p3",
+        "type:chore"
+      ],
+      "created_at": "2026-10-20T19:30:34Z",
+      "closed_at": "2026-10-20T19:49:14Z"
+    },
+    {
+      "number": 266,
+      "title": "Demo: About page: show build 5",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-23T18:04:11Z",
+      "closed_at": "2026-10-23T18:11:47Z"
+    },
+    {
+      "number": 268,
+      "title": "Demo: About page: show build 6",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p3",
+        "type:chore"
+      ],
+      "created_at": "2026-10-23T19:31:24Z",
+      "closed_at": "2026-10-23T19:38:37Z"
+    },
+    {
+      "number": 270,
+      "title": "Demo: About page: show build 7",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-10-23T20:20:57Z",
+      "closed_at": "2026-10-23T20:28:34Z"
+    },
+    {
+      "number": 272,
+      "title": "Demo: About page: show build 8",
+      "milestone": "M8 Polish",
+      "state": "closed",
+      "labels": [
+        "agent-ready",
+        "demo",
+        "forecast:T1",
+        "module:platform",
+        "plan-approved",
+        "points:1",
+        "priority:p2",
+        "type:chore"
+      ],
+      "created_at": "2026-11-20T15:03:23Z",
+      "closed_at": "2026-11-20T15:10:32Z"
+    }
+  ]
+}
