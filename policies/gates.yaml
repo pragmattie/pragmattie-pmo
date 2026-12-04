@@ -1,4 +1,4 @@
-# Stage gates (items 4.4, 5.4, 7.6 and 7.7). Each gate sits between two stages and lists what must be true
+# Stage gates (items 4.4, 5.4, 7.6, 7.7 and 8.4). Each gate sits between two stages and lists what must be true
 # before it is passed, and which roles may decide it. Drafted by an agent; a person applies it over
 # policies/gates.yaml.
 #
@@ -7,6 +7,8 @@
 # - deciders are roles; a person with one of them decides the gate, never an agent.
 # - Each criterion has an id, plain text, and either `check` (a check the code knows) or
 #   `person: true` (a person ticks it with a note when they decide).
+# - `ethics_review` (item 8.4) is required while any gate is defined: which gates have an ethics
+#   review seat for high-impact AI work, and what makes work high-impact (see the section below).
 version: 1
 gates:
   - id: approval
@@ -124,3 +126,19 @@ gates:
       - id: record_complete
         text: The record is complete and accurate
         person: true
+
+# The ethics review seat (item 8.4). A request or project is high-impact AI work when it uses AI
+# (it has a readiness check) and any trigger below holds. Its covered gates can't pass until an
+# ethics review is recorded with no objection still open. A user with the ethics_reviewer role
+# records it when one exists; otherwise the simulated ethics reviewer does, always labelled
+# "Simulated ethics review". The gate itself stays the sponsor's to decide.
+#
+# - gates: the gates with the seat. Only approval and go_ahead may be named; the loader refuses
+#   any other gate, and a gate this file doesn't define.
+# - triggers: at least one of
+#     readiness_not_green  - a readiness area is rated yellow or red
+#     needs_judgement_risk - an open risk is marked needs_judgement (ethical or reputational)
+#     high_impact_flag     - the sponsor or project manager has set the high_impact flag
+ethics_review:
+  gates: [approval, go_ahead]
+  triggers: [readiness_not_green, needs_judgement_risk, high_impact_flag]

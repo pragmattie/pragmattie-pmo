@@ -15,7 +15,7 @@ filled in from code. The routes that need a refused or missing file answer 503 u
 | `approvers.yaml` | Who approves what |
 | `risk.yaml` | Probability and impact scales, limits per objective, priority bands and their owners |
 | `risk-library.yaml` | The starter risks offered to a project |
-| `gates.yaml` | Each gate's checks, person criteria and who decides it |
+| `gates.yaml` | Each gate's checks, person criteria and who decides it; which gates have an ethics review seat for high-impact AI work, and what makes work high-impact (`ethics_review`, required) |
 | `changes.yaml` | Who decides a change request, by its size |
 | `reporting.yaml` | The limits that rate a status report, and when a report is flagged |
 | `autonomy.yaml` | For each step, whether an agent, an agent after a window, or a person does it; and each agent's switch, purpose and owner |
@@ -34,6 +34,10 @@ file together. Each agent has:
 
 The simulated client also has `answer` and `acceptance_answer`, what it answers a proposal and an
 offered deliverable.
+
+The simulated ethics reviewer (`ethics_reviewer_agent`) only ever reviews while no one holds the
+ethics reviewer role; its `ethics_review` step's `who` is always `ethics_reviewer`, and with no such
+user the step goes to the sponsor. Everything it records is labelled "Simulated ethics review".
 
 What an agent may do alone is set per step in the `steps` section, not here. The Agents page shows
 both. An admin can also switch an agent off on that page, with a reason, and on again; that switch
