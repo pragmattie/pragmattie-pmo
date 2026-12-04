@@ -32,6 +32,7 @@ from app.models import (
     ProjectBaseline,
     ProjectPlan,
     ProjectSpend,
+    User,
 )
 from app.models.portfolio import IMPORTED, NATIVE
 from app.orchestrator import PROJECT, next_steps, subject_steps
@@ -104,9 +105,12 @@ def test_the_import_makes_the_project_its_plan_spend_and_decisions(db, inputs):
     assert project.name == "PragMattie Sync CRM rebuild"
     assert (project.origin, project.import_key) == (IMPORTED, importer.IMPORT_KEY)
     assert project.client_id is None and project.seed_key is None
-    assert (project.sponsor, project.sponsor_email) == (
-        "Rosalind Ashcombe",
-        "rosalind.ashcombe@pragmattie.example",
+    # The seed's demo sponsor user is linked as the sponsor, as the demo PM is as the PM.
+    sponsor = db.scalar(select(User).where(User.email == "demo.sponsor@pragmattie.example"))
+    assert (project.sponsor_user_id, project.sponsor, project.sponsor_email) == (
+        sponsor.id,
+        sponsor.display_name,
+        "demo.sponsor@pragmattie.example",
     )
     assert project.pm_email == importer.PM_EMAIL and project.pm_user_id is not None
     # M2 is still open, so the project is in delivery, past its go-ahead gate.
@@ -256,15 +260,16 @@ def test_reset_replaces_the_project_and_keeps_its_decisions(db, inputs, client, 
     assert {d["project_id"] for d in found["items"]} == {second.project_id}
 
 
-def test_a_missing_input_stops_with_a_plain_message(db, inputs, capsys):
+def test_a_missing_input_stops_with_a_plain_message(db, inputs, capsys, monkeypatch):
     (inputs / "export.json").unlink()
     with pytest.raises(importer.ImportFailed, match="export.json is missing") as raised:
         importer.run(db, folder=inputs)
     assert "python -m sdlc.export_rebuild" in str(raised.value)
     assert db.scalar(select(func.count()).select_from(Project)) == 0
 
-    # The committed folder holds neither file: a person adds both after this merges.
-    assert not (importer.HERE / "export.json").exists()
+    # The command reads the import's own folder; pointed at the temporary one, it says the same
+    # plainly, whether or not the real files have been added to the import's folder.
+    monkeypatch.setattr(importer, "HERE", inputs)
     assert command.main([]) == 2
     err = capsys.readouterr().err
     assert "export.json is missing" in err and "sdlc.export_rebuild" in err

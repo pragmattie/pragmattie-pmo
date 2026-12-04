@@ -3,8 +3,8 @@
 `run` creates or refreshes the project "PragMattie Sync CRM rebuild" from the export and the
 snapshot, in the caller's transaction:
 
-- **The project**: no client (internal work), sponsor Rosalind Ashcombe, the demo project manager
-  as its project manager, `origin` `imported` and a fixed `import_key`. Its stage is the
+- **The project**: no client (internal work), the demo sponsor user as its sponsor and the demo
+  project manager as its project manager, `origin` `imported` and a fixed `import_key`. Its stage is the
   snapshot's: `closed` (status `complete`) when every milestone M0 to M7 is closed, otherwise
   `delivery`, or `planning` while nothing has started.
 - **The plan**: one milestone per snapshot milestone M0 to M7, its target the milestone's due date
@@ -72,10 +72,8 @@ HOW_TO_MAKE = {
 IMPORT_KEY = "pragmattie-sync-crm-rebuild"
 IMPORT_AGENT = "v1_import"
 NAME = "PragMattie Sync CRM rebuild"
-SPONSOR = "Rosalind Ashcombe"
-SPONSOR_EMAIL = "rosalind.ashcombe@pragmattie.example"
-# The demo users (app.seed): the project manager, and the sponsor user who holds the gate
-# records' required `decided_by` (the record says v1 decided).
+# The demo users (app.seed): the project manager, and the sponsor, who is also the project's
+# sponsor and holds the gate records' required `decided_by` (the record says v1 decided).
 PM_EMAIL = "demo.project.manager@pragmattie.example"
 SPONSOR_USER_EMAIL = "demo.sponsor@pragmattie.example"
 
@@ -139,9 +137,11 @@ def _text(value: Any, limit: int) -> str | None:
     return str(value)[:limit] if value not in (None, "") else None
 
 
-def read_inputs(folder: Path = HERE) -> tuple[dict[str, Any], dict[str, Any], str]:
-    """The export, the snapshot and a digest of both. A missing file stops the import with a
-    plain message saying which and how to make it."""
+def read_inputs(folder: Path | None = None) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """The export, the snapshot and a digest of both, from `folder` (this folder, `HERE`, when
+    none is given). A missing file stops the import with a plain message saying which and how to
+    make it."""
+    folder = HERE if folder is None else folder
     found, digest = [], hashlib.sha256()
     for name in (EXPORT_FILE, SNAPSHOT_FILE):
         path = folder / name
@@ -320,16 +320,16 @@ def clear_project(db: Session, project: Project) -> None:
 
 
 def _project(
-    db: Session, stage: str, status: str, created: datetime, pm: User
+    db: Session, stage: str, status: str, created: datetime, pm: User, sponsor: User
 ) -> tuple[Project, bool, bool]:
     values = {
         "name": NAME,
         "client_id": None,
         "stage": stage,
         "status": status,
-        "sponsor": SPONSOR,
-        "sponsor_email": SPONSOR_EMAIL,
-        "sponsor_user_id": None,
+        "sponsor": sponsor.display_name,
+        "sponsor_email": sponsor.email,
+        "sponsor_user_id": sponsor.id,
         "pm": pm.display_name,
         "pm_email": pm.email,
         "pm_user_id": pm.id,
@@ -647,9 +647,9 @@ def _decisions(db: Session, export: dict[str, Any]) -> tuple[int, int]:
     return added, linked
 
 
-def run(db: Session, *, folder: Path = HERE, reset: bool = False) -> Result:
-    """Create or refresh the imported project from the files in `folder`; with `reset`, delete
-    it first. The caller commits; nothing is written if the inputs can't be read."""
+def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Result:
+    """Create or refresh the imported project from the files in `folder` (`HERE` when none is
+    given); with `reset`, delete it first. The caller commits; nothing is written if the inputs can't be read."""
     export, snapshot, digest = read_inputs(folder)
     milestones = milestones_of(snapshot)
     decisions = list(export.get("decisions") or [])
@@ -665,7 +665,7 @@ def run(db: Session, *, folder: Path = HERE, reset: bool = False) -> Result:
     existing = find_project(db)
     if reset and existing is not None:
         clear_project(db, existing)
-    project, made, updated = _project(db, stage, status, created, pm)
+    project, made, updated = _project(db, stage, status, created, pm, sponsor_user)
     plan, counts = _plan(db, project, milestones, repository, pm)
     counts.project_created, counts.project_updated = made, updated
     _gates(db, project, plan, stage, _gate_times(milestones, created), sponsor_user, counts)
