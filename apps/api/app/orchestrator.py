@@ -94,7 +94,7 @@ from app.agents import (
     risk_agent,
     status_report_agent,
 )
-from app.audit import next_attempt, record_decision
+from app.audit import next_attempt, not_seeded_history, record_decision
 from app.autonomy import (
     AGENT,
     FLOOR_STEPS,
@@ -295,12 +295,14 @@ def person_who(policy: AutonomyPolicy, step: NextStep) -> str:
 
 
 def _agent_ran(db: Session, agent: str, subject_type: str, subject_id: int) -> bool:
-    """Whether `agent` has a successful run recorded for the subject."""
+    """Whether `agent` has a successful run recorded for the subject (the demo data's seeded
+    history doesn't count: `app.audit.not_seeded_history`)."""
     stmt = select(AuditDecision.id).where(
         AuditDecision.agent == agent,
         AuditDecision.subject_type == subject_type,
         AuditDecision.subject_id == str(subject_id),
         AuditDecision.status == "ok",
+        not_seeded_history(),
     )
     return db.scalar(stmt.limit(1)) is not None
 
@@ -640,7 +642,8 @@ def _due_period(db: Session, project: Project) -> tuple[ProjectPlan, report_rule
 
 
 def _agent_drafted(db: Session, report_ids: list[int]) -> bool:
-    """Whether the status report agent has saved a draft (an `enforce` run) on any of them."""
+    """Whether the status report agent has saved a draft (an `enforce` run) on any of them; the
+    seeded history doesn't count."""
     if not report_ids:
         return False
     stmt = select(AuditDecision.action_taken).where(
@@ -648,6 +651,7 @@ def _agent_drafted(db: Session, report_ids: list[int]) -> bool:
         AuditDecision.subject_type == status_report_agent.AUDIT_SUBJECT,
         AuditDecision.subject_id.in_([str(i) for i in report_ids]),
         AuditDecision.status == "ok",
+        not_seeded_history(),
     )
     return any(
         isinstance(action, dict) and action.get("mode") == "enforce" for action in db.scalars(stmt)
@@ -848,12 +852,14 @@ def in_closure(project: Project | None) -> bool:
 
 
 def _closure_drafted(db: Session, report_id: int) -> bool:
-    """Whether the closure agent has saved a draft (an `enforce` run) on the report."""
+    """Whether the closure agent has saved a draft (an `enforce` run) on the report; the seeded
+    history doesn't count."""
     stmt = select(AuditDecision.action_taken).where(
         AuditDecision.agent == closure_agent.AGENT,
         AuditDecision.subject_type == closure_agent.AUDIT_SUBJECT,
         AuditDecision.subject_id == str(report_id),
         AuditDecision.status == "ok",
+        not_seeded_history(),
     )
     return any(
         isinstance(action, dict) and action.get("mode") == "enforce" for action in db.scalars(stmt)

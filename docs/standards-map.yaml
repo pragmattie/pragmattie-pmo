@@ -259,3 +259,7 @@ features:
     title: Standards lens
     rules: []
     notes: Shows each feature with the rules it follows, from this file.
+  - id: P9-seeded-history-ids
+    title: Seeded history names real records
+    rules: [R5]
+    notes: Seeded history rows name each subject by its real id; a seed-run table marks the current run, so finding it never scans the audit trail, which stays append-only.

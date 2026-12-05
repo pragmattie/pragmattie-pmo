@@ -10,7 +10,7 @@ from sqlalchemy import Select, and_, func, not_, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.models import AuditDecision, User
+from app.models import AuditDecision, SeedRun, User
 from app.schemas.common import paginate
 
 _FIELDS = frozenset(AuditDecision.__table__.columns.keys()) - {"id", "created_at"}
@@ -25,7 +25,9 @@ ORDER_BY = (AuditDecision.created_at.desc(), AuditDecision.id.desc())
 
 # The demo data's past runs and decisions (item 8.6, `app.seed`) are audit rows too. Every reset
 # writes a fresh set, each row naming in `action_taken` the seed run that wrote it; older sets
-# stay here untouched. The Agents page and the decision log show the latest run's only.
+# stay here untouched. The Agents page and the decision log show the latest run's only. Each run
+# that writes history also adds a `pmo_seed_runs` row (item 9.1), so finding the latest run reads
+# that table, never the audit trail.
 SEED_RUN = "seed_run"
 
 
@@ -34,10 +36,14 @@ def _seed_run() -> ColumnElement[str | None]:
 
 
 def current_seed_run(db: Session) -> str | None:
-    """The seed run whose history rows are current: the one that wrote the newest of them."""
-    found = _seed_run()
-    stmt = select(found).where(found.is_not(None)).order_by(AuditDecision.id.desc()).limit(1)
-    return db.scalar(stmt)
+    """The seed run whose history rows are current: the newest `pmo_seed_runs` row's."""
+    return db.scalar(select(SeedRun.run).order_by(SeedRun.id.desc()).limit(1))
+
+
+def not_seeded_history() -> ColumnElement[bool]:
+    """A filter leaving out every seeded history row. They name real records (item 9.1), but
+    picture runs that never happened, so the orchestrator never counts them as an agent's work."""
+    return _seed_run().is_(None)
 
 
 def current_history(db: Session) -> ColumnElement[bool]:
