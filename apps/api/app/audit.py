@@ -40,6 +40,12 @@ def current_seed_run(db: Session) -> str | None:
     return db.scalar(select(SeedRun.run).order_by(SeedRun.id.desc()).limit(1))
 
 
+def not_seeded_history() -> ColumnElement[bool]:
+    """A filter leaving out every seeded history row. They name real records (item 9.1), but
+    picture runs that never happened, so the orchestrator never counts them as an agent's work."""
+    return _seed_run().is_(None)
+
+
 def current_history(db: Session) -> ColumnElement[bool]:
     """A filter keeping every real row and only the current seed run's history rows."""
     found, run = _seed_run(), current_seed_run(db)

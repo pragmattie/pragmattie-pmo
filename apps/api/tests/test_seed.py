@@ -1746,3 +1746,21 @@ def test_the_first_enforce_pass_runs_the_simulated_review_and_raises_one_objecti
     assert seat.status == ethics.WAITING_ANSWERS and seat.simulated
     assert len(seat.open_objections()) == 1
     assert _count(db, GateDecision) == gates_before
+
+
+def test_the_orchestrator_doesnt_count_a_seeded_run_as_an_agents_work(db):
+    """The planner's seeded shadow run names the project in planning by id, yet the planner
+    still drafts its empty plan: the seeded history pictures runs, it isn't one."""
+    from app.agents import planner_agent
+    from app.orchestrator import _agent_ran
+
+    seed(db, reset=True)
+    db.commit()
+    project = _project(db, "project-playbook-refresh")
+    seeded = [
+        r
+        for r in _current_history(db)
+        if (r.agent, r.subject_id, r.status) == ("planner_agent", str(project.id), "ok")
+    ]
+    assert seeded
+    assert not _agent_ran(db, planner_agent.AGENT, planner_agent.AUDIT_SUBJECT, project.id)
