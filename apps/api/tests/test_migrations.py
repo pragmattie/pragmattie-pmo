@@ -799,3 +799,56 @@ def test_0029_marks_existing_report_sections_as_a_persons_and_guards_the_downgra
         command.downgrade(config, "0028")
     finally:
         get_settings.cache_clear()
+
+
+def test_0036_keeps_the_current_seed_run_and_drops_the_table_on_downgrade(tmp_path, monkeypatch):
+    """A database seeded before 0036 gets one seed-run row: its latest run's, found from the
+    audit trail, which is only read."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migrate.db'}")
+    get_settings.cache_clear()
+    try:
+        config = Config(str(API_DIR / "alembic.ini"))
+        command.upgrade(config, "0035")
+        engine = create_engine(get_settings().database_url)
+        insert = (
+            'INSERT INTO pmo_audit (id, agent, "trigger", subject_type, subject_id, version, '
+            "attempt, status, action_taken, created_at) VALUES (?, ?, 'human', 's', ?, 1, 1, "
+            "'ok', ?, ?)"
+        )
+        rows = [
+            (1, "planner_agent", "1", '{"seed_run": "old"}', "2026-11-01 09:00:00"),
+            (2, "planner_agent", "2", '{"seed_run": "new"}', "2026-11-02 09:00:00"),
+            (3, "seed", "new", '{"action": "seed_portfolio"}', "2026-11-02 09:00:01"),
+            (4, "auth", "login", None, "2026-11-03 09:00:00"),
+        ]
+        with engine.begin() as conn:
+            for row in rows:
+                conn.exec_driver_sql(insert, row)
+            before = conn.exec_driver_sql("SELECT * FROM pmo_audit ORDER BY id").all()
+        command.upgrade(config, "0036")
+        with engine.connect() as conn:
+            runs = conn.exec_driver_sql("SELECT run, created_at FROM pmo_seed_runs").all()
+            after = conn.exec_driver_sql("SELECT * FROM pmo_audit ORDER BY id").all()
+        assert [(run, str(at)[:19]) for run, at in runs] == [("new", "2026-11-02 09:00:00")]
+        assert after == before
+        command.downgrade(config, "0035")
+        assert "pmo_seed_runs" not in inspect(engine).get_table_names()
+    finally:
+        get_settings.cache_clear()
+
+
+def test_0036_adds_no_seed_run_to_a_database_never_seeded(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migrate.db'}")
+    get_settings.cache_clear()
+    try:
+        config = Config(str(API_DIR / "alembic.ini"))
+        command.upgrade(config, "0036")
+        engine = create_engine(get_settings().database_url)
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT COUNT(*) FROM pmo_seed_runs").scalar() == 0
+    finally:
+        get_settings.cache_clear()

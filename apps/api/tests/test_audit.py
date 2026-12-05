@@ -361,3 +361,28 @@ def test_bulk_changes_to_other_tables_are_still_allowed(db):
 def test_actor_user_id_references_users():
     (fk,) = AuditDecision.__table__.c.actor_user_id.foreign_keys
     assert fk.target_fullname == "users.id"
+
+
+def test_current_seed_run_is_the_newest_seed_run_row_and_never_reads_the_audit_table(db):
+    from sqlalchemy import event
+
+    from app.audit import current_seed_run
+    from app.models import SeedRun
+
+    assert current_seed_run(db) is None
+    # An audit row naming a run doesn't make it current: only a seed-run row does.
+    record_decision(db, **_fields(action_taken={"seed_run": "a" * 32}))
+    db.add_all([SeedRun(run="b" * 32), SeedRun(run="c" * 32)])
+    db.flush()
+    statements: list[str] = []
+
+    def capture(_conn, _cursor, statement, *_args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert current_seed_run(db) == "c" * 32
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert statements and all("pmo_seed_runs" in s for s in statements)
+    assert not any("pmo_audit" in s for s in statements)
