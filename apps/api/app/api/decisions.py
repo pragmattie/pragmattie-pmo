@@ -40,8 +40,8 @@ router = APIRouter(tags=["decisions"])
 OWNERS = (Role.SPONSOR, Role.PROJECT_MANAGER)
 NOT_YOURS = "you can read the decisions of your own projects only"
 
-Kind = Annotated[str | None, Query(pattern=r"^[a-z_]{1,64}$")]
-Outcome = Annotated[str | None, Query(pattern=r"^[a-z_]{1,64}$")]
+Kind = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
+Outcome = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
 ProjectId = Annotated[int | None, Query(ge=1)]
 
 

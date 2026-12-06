@@ -266,4 +266,4 @@ features:
   - id: P9-decision-log-sql
     title: Decision log filtered at the source
     rules: [R5]
-    notes: Read-only; each source filters in SQL and only the page is built. Tested through the real writers of every kind; a decision in both the audit and its table is shown once.
+    notes: Read-only; each source filters in SQL and only the page is built. Tested via the real writer of each kind; a decision in both audit and table is shown once.
