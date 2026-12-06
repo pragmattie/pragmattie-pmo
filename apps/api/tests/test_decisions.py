@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 import app as app_package
@@ -21,7 +22,17 @@ from app.agents import planner_agent, risk_agent
 from app.api import changes, delivery, gates, projects
 from app.db import engine
 from app.main import app
-from app.models import AuditDecision, Base, ChangeRequest, GateDecision, Project, User
+from app.models import (
+    AuditDecision,
+    Base,
+    ChangeRequest,
+    DeliverableAcceptance,
+    GateDecision,
+    Project,
+    ProposalEvent,
+    StatusReport,
+    User,
+)
 from app.orchestrator import ORCHESTRATOR
 
 URL = "/api/v1/decisions"
@@ -547,6 +558,108 @@ def test_decisions_in_feature_tables_are_read_once(web, db, sign_in):
     assert found[0]["actor"] == "Dana Sponsor"
     assert found[2]["summary"] == "Passed the acceptance gate"
     assert found[2]["actor_kind"] == "person"
+
+
+def _decided_change(project: Project, decider: User, minutes: int) -> ChangeRequest:
+    return ChangeRequest(
+        project_id=project.id,
+        title="Add a region",
+        reason="The client asked",
+        changes={},
+        effect={},
+        decider="sponsor",
+        measured_baseline_number=1,
+        status="approved",
+        raised_by=decider.id,
+        decided_by=decider.id,
+        decision_reason="Needed for launch",
+        decided_at=T0 + timedelta(minutes=minutes),
+    )
+
+
+@pytest.fixture
+def loaded():
+    """Every row the ORM builds while the test runs, by table: what a read fetched."""
+    found: list[object] = []
+
+    def note(session, instance) -> None:
+        found.append(instance)
+
+    event.listen(Session, "loaded_as_persistent", note)
+    try:
+        yield found
+    finally:
+        event.remove(Session, "loaded_as_persistent", note)
+
+
+def test_a_filtered_read_loads_only_matching_rows(web, db, sign_in, loaded):
+    """Item 9.2: each source filters in SQL, so a filtered read fetches only the rows it shows."""
+    sponsor = _user(db, "sponsor", "Dana Sponsor")
+    pm = _user(db, "project_manager", "Pat Manager")
+    project = _project(db, "Warehouse forecasting", sponsor, pm)
+    other = _project(db, "Other work", sponsor)
+    rows = Rows(db)
+    _walk_project(rows, project, sponsor, pm)
+    _walk_project(rows, other, sponsor, pm)
+    mine = [_decided_change(project, sponsor, m) for m in (100, 101)]
+    theirs = [_decided_change(other, sponsor, m) for m in (102, 103, 104)]
+    gate = GateDecision(
+        gate_id="acceptance",
+        subject_type="project",
+        subject_id=project.id,
+        outcome="pass",
+        decided_by=sponsor.id,
+        reason="Every deliverable is accepted",
+        criteria=[],
+        policy_version="x" * 64,
+        created_at=T0,
+    )
+    db.add_all([*mine, *theirs, gate])
+    db.commit()
+    sign_in(web, db, "auditor")
+    loaded.clear()
+
+    response = web.get(URL, params={"project": project.id, "kind": "change_decision"})
+    page = response.json()
+    assert response.status_code == 200, response.text
+    # The two table rows and the walk's one audited change on the project.
+    assert page["total"] == 3
+    assert {r.id for r in loaded if isinstance(r, ChangeRequest)} == {c.id for c in mine}
+    audited = [r for r in loaded if isinstance(r, AuditDecision)]
+    assert audited and {r.agent for r in audited} == {changes.AUDIT_AGENT}
+    # Nothing of another kind: no gate decision, proposal event, acceptance or report was read.
+    other_tables = GateDecision | ProposalEvent | DeliverableAcceptance | StatusReport
+    assert [r for r in loaded if isinstance(r, other_tables)] == []
+
+    # The audit's rows carry no project column, so the kind filter narrows them but the
+    # project is read from each row: only the change agent's rows are fetched.
+    assert len(audited) == 2
+    # A date range with nothing in it fetches no decision rows at all.
+    loaded.clear()
+    empty = web.get(URL, params={"date_from": "2027-02-01"}).json()
+    assert (empty["total"], empty["items"]) == (0, [])
+    assert [r for r in loaded if isinstance(r, AuditDecision | ChangeRequest | GateDecision)] == []
+
+
+def test_the_page_and_total_match_the_full_read(web, db, sign_in):
+    """Paging slices the same newest-first list the CSV holds, and the total counts it all."""
+    sponsor = _user(db, "sponsor", "Dana Sponsor")
+    pm = _user(db, "project_manager", "Pat Manager")
+    project = _project(db, "Warehouse forecasting", sponsor, pm)
+    _walk_project(Rows(db), project, sponsor, pm)
+    db.add_all([_decided_change(project, sponsor, m) for m in (5, 30)])
+    db.commit()
+    sign_in(web, db, "auditor")
+
+    everything = _items(web)
+    pages = []
+    for offset in range(0, len(everything), 7):
+        page = web.get(URL, params={"limit": 7, "offset": offset}).json()
+        assert page["total"] == len(everything)
+        pages += page["items"]
+    assert pages == everything
+    lines = list(csv.reader(io.StringIO(web.get(CSV_URL).text)))[1:]
+    assert [line[-1] for line in lines] == [d["source_ref"] for d in everything]
 
 
 # --- Who may read it
