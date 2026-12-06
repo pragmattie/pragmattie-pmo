@@ -21,10 +21,10 @@ Who decided is a named person, an agent, the simulated client or the simulated e
 imported from the earlier product (item 8.5, `app.imports.pragmattie_sync`). An imported decision
 is a `v1_governance` audit row that keeps v1's time, actor and tier; it names its project by the
 project's `import_key`, so it follows the project when a re-import replaces it. The demo data's
-past decisions (item 8.6, `app.seed.history`) name their project by its `seed_key` the same way,
-so they follow it through a reset; only the latest seed run's history rows are read
-(`app.audit.current_history`). Only decisions recorded as done (`ok`) count: a refused
-attempt changed nothing.
+past decisions (item 8.6, `app.seed.history`) name their subject by its id, as a route's do, and
+only the latest seed run's history rows are read (`app.audit.current_history`), so they name
+the records as they are after the latest reset. Only decisions recorded as done (`ok`) count: a
+refused attempt changed nothing.
 """
 
 from collections.abc import Callable, Collection, Iterable
@@ -46,6 +46,7 @@ from app.models import (
     DeliverableAcceptance,
     GateDecision,
     Lesson,
+    PlanDeliverable,
     Project,
     ProjectPlan,
     ProjectProposal,
@@ -289,6 +290,7 @@ _HOW_READ = {
     "orchestrator_leases": "none",
     "agent_switches": "none: an agent's off switch; each change is an `agent_registry` audit row",
     "ethics_reviews": "audit ethics_review",
+    "pmo_seed_runs": "none: which demo-data seed run is current; each run is a `seed` audit row",
 }
 TABLES: dict[str, str] = {table_name(name): how for name, how in _HOW_READ.items()}
 
@@ -316,8 +318,6 @@ class Decision:
     event_id: int | None = None
     # An imported decision's project, by its `import_key` (item 8.5).
     import_key: str | None = None
-    # A seeded history row's project, by its `seed_key` (item 8.6).
-    seed_key: str | None = None
 
     @property
     def kind_title(self) -> str:
@@ -464,7 +464,6 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         words = summary if isinstance(summary, str) and summary else words
         key = action_taken.get("import_key")
         import_key = key if isinstance(key, str) else None
-    seeded = _mapping(row.action_taken).get("seed_key")
     name, actor_kind = _actor(row)
     numbered = subject_type == "request" and row.subject_id.isdigit()
     return Decision(
@@ -485,7 +484,6 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
         rank=(0, row.id),
         event_id=_int(_mapping(row.action_taken).get("event_id")),
         import_key=import_key,
-        seed_key=seeded if isinstance(seeded, str) else None,
     )
 
 
@@ -719,7 +717,8 @@ def _table_record(output: dict[str, Any]) -> dict[str, Any]:
 
 # --- Names and projects
 
-# The table holding each subject that names its project, for a decision that doesn't say.
+# The table holding each subject that names its project, for a decision that doesn't say. A
+# deliverable names it through its plan.
 PROJECT_OF = {
     "request": ProjectRequest,
     "risk": Risk,
@@ -730,7 +729,19 @@ PROJECT_OF = {
     "closure_benefit": ClosureBenefit,
     "lesson": Lesson,
     "project_plan": ProjectPlan,
+    "deliverable": PlanDeliverable,
 }
+
+
+def _owners_stmt(subject_type: str, ids: set[int]):
+    model = PROJECT_OF[subject_type]
+    if model is PlanDeliverable:
+        stmt = select(model.id, ProjectPlan.project_id).join(
+            ProjectPlan, model.plan_id == ProjectPlan.id
+        )
+    else:
+        stmt = select(model.id, model.project_id)
+    return stmt.where(model.id.in_(ids))
 
 
 def _fill_in(db: Session, found: list[Decision]) -> None:
@@ -742,8 +753,7 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
             wanted.setdefault(d.subject_type, set()).add(int(d.subject_id))
     owners: dict[tuple[str, int], int | None] = {}
     for subject_type, ids in wanted.items():
-        model = PROJECT_OF[subject_type]
-        rows = db.execute(select(model.id, model.project_id).where(model.id.in_(ids))).all()
+        rows = db.execute(_owners_stmt(subject_type, ids)).all()
         owners.update({(subject_type, id_): project for id_, project in rows})
     for d in found:
         if d.project_id is None and d.subject_id.isdigit():
@@ -755,13 +765,6 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
         for d in found:
             if d.import_key is not None:
                 d.project_id = imported.get(d.import_key)
-    seeds = {d.seed_key for d in found if d.seed_key is not None and d.project_id is None}
-    if seeds:
-        stmt = select(Project.seed_key, Project.id).where(Project.seed_key.in_(seeds))
-        seeded = dict(db.execute(stmt).all())
-        for d in found:
-            if d.seed_key is not None and d.project_id is None:
-                d.project_id = seeded.get(d.seed_key)
 
     project_ids = {d.project_id for d in found if d.project_id is not None}
     names: dict[int, str] = {}

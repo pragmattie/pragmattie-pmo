@@ -62,8 +62,9 @@ that a person's risk drawn from a seeded lesson loses that link, since the lesso
 audit table stays append-only: nothing in it is updated or deleted, and every run adds one row
 saying what it seeded and, on a reset, what it cleared. The seeded history rows (item 8.6) are
 audit rows too, so a reset never rewrites them: it appends a fresh set dated from its own today
-and naming the ids it just made, each row tagged with the run (`seed_run`). Older sets stay in
-the audit; the Agents page and the decision log show the latest only. The demo users the data
+and naming the ids it just made, each row tagged with the run (`seed_run`), and records the run
+in `pmo_seed_runs` (item 9.1). Older sets stay in the audit; the Agents page and the decision log
+show the latest only. The demo users the data
 needs are made if missing (with a random password nobody is shown) and set active with their
 roles, except the demo ethics reviewer, who is left inactive (`INACTIVE_ROLES`); their
 passwords are left alone.
@@ -139,6 +140,7 @@ from app.models import (
     ReadinessAction,
     ReadinessCheck,
     Risk,
+    SeedRun,
     StatusReport,
     StatusReportRead,
     User,
@@ -2082,11 +2084,13 @@ DATABASE_BUSY = "OperationalError: the database was busy; nothing was saved"
 @dataclass(frozen=True)
 class Past:
     """One row of the seeded history: an agent's run, an orchestrator hold or a person's
-    decision. `subject` is the seed key of what it was about (a status report's is its project's
-    key and the report's number; a risk's row names the risk's id instead), `project` the seed
-    key of the project it belongs to, and `by` a demo user's key for a person's row.
-    `saved_risks` are the seed keys of the risks a risk agent run saved; the row records their
-    ids in `saved_risk_ids`, as the agent does."""
+    decision. `subject` names what it was about by seed key: a project's, request's or risk's
+    own; a proposal's or closure report's project's; and for a status report, lesson or
+    deliverable its project's key and its place among the project's (`key:report-1`, by period;
+    `key:lesson-2` and `key:deliverable-1`, in the order made). The row names the record by its
+    id as it is now (`subject_ids`). `project` is the seed key of the project it belongs to, and
+    `by` a demo user's key for a person's row. `saved_risks` are the seed keys of the risks a
+    risk agent run saved; the row records their ids in `saved_risk_ids`, as the agent does."""
 
     agent: str
     subject_type: str
@@ -2569,22 +2573,71 @@ def _cost(agent: str, tokens: tuple[int, int] | None, settings: Any) -> Decimal 
     return total.quantize(COST_PLACES, rounding=ROUND_UP)
 
 
+def subject_ids(db: Session) -> dict[str, dict[str, int]]:
+    """Each seeded history subject's record id as it is now, by subject type and `Past.subject`:
+    the record each subject's seed key names (see `Past`)."""
+
+    def by_seed_key(model) -> dict[str, int]:
+        stmt = select(model.seed_key, model.id).where(model.seed_key.is_not(None))
+        return dict(db.execute(stmt).all())
+
+    def by_project(model) -> dict[str, int]:
+        stmt = select(Project.seed_key, model.id).join(Project, model.project_id == Project.id)
+        return dict(db.execute(stmt.where(Project.seed_key.is_not(None))).all())
+
+    def numbered(stmt, word: str) -> dict[str, int]:
+        found: dict[str, int] = {}
+        places: dict[str, int] = {}
+        for key, id_ in db.execute(stmt.where(Project.seed_key.is_not(None))).all():
+            places[key] = places.get(key, 0) + 1
+            found[f"{key}:{word}-{places[key]}"] = id_
+        return found
+
+    requests = by_seed_key(ProjectRequest)
+    return {
+        "project": by_seed_key(Project),
+        "request": requests,
+        "project_request": requests,
+        "risk": by_seed_key(Risk),
+        "proposal": by_project(ProjectProposal),
+        "closure_report": by_project(ClosureReport),
+        "status_report": numbered(
+            select(Project.seed_key, StatusReport.id)
+            .join(Project, StatusReport.project_id == Project.id)
+            .order_by(StatusReport.period_start, StatusReport.id),
+            "report",
+        ),
+        "lesson": numbered(
+            select(Project.seed_key, Lesson.id)
+            .join(Project, Lesson.project_id == Project.id)
+            .order_by(Lesson.id),
+            "lesson",
+        ),
+        "deliverable": numbered(
+            select(Project.seed_key, PlanDeliverable.id)
+            .join(ProjectPlan, PlanDeliverable.plan_id == ProjectPlan.id)
+            .join(Project, ProjectPlan.project_id == Project.id)
+            .order_by(PlanDeliverable.id),
+            "deliverable",
+        ),
+    }
+
+
 def seed_history(db: Session, people: dict, start: date, run: str) -> int:
-    """Write a fresh set of the seeded history rows, dated from `start` and naming the records'
-    ids as they are now, each tagged with the seed run `run` (`app.audit.SEED_RUN`); how many
-    were written. Older sets are audit and stay as they are: nothing is updated or deleted, and
-    the Agents page and the decision log read the latest set only (`app.audit.current_history`).
-    A risk's row names the risk by its id, as the risk routes do; every row names its project's
-    seed key, which the decision log follows to the project as it is now."""
+    """Write a fresh set of the seeded history rows, dated from `start` and naming each subject
+    by its record's id as it is now (`subject_ids`), as the feature routes do, each tagged with
+    the seed run `run` (`app.audit.SEED_RUN`); how many were written. The run gets its
+    `pmo_seed_runs` row, which makes it the current one. Older sets are audit and stay as they
+    are: nothing is updated or deleted, and the Agents page and the decision log read the latest
+    set only (`app.audit.current_history`)."""
     from app.config import get_settings
 
     settings = get_settings()
-    risk_ids = dict(
-        db.execute(select(Risk.seed_key, Risk.id).where(Risk.seed_key.is_not(None))).all()
-    )
+    ids = subject_ids(db)
+    risk_ids = ids["risk"]
     written = 0
     for past in history(start):
-        subject = str(risk_ids[past.subject]) if past.subject_type == "risk" else past.subject
+        subject = str(ids[past.subject_type][past.subject])
         person = past.by is not None
         action = dict(past.action)
         if past.saved_risks:
@@ -2606,12 +2659,7 @@ def seed_history(db: Session, people: dict, start: date, run: str) -> int:
                 actor_user_id=people[past.by].id if person else None,
                 signals={**(past.signals or {}), "label": HISTORY_LABEL},
                 output=past.output,
-                action_taken={
-                    **action,
-                    "seed_key": past.project,
-                    "label": HISTORY_LABEL,
-                    SEED_RUN: run,
-                },
+                action_taken={**action, "label": HISTORY_LABEL, SEED_RUN: run},
                 model=model if isinstance(model, str) else None,
                 input_tokens=tokens[0],
                 output_tokens=tokens[1],
@@ -2622,6 +2670,9 @@ def seed_history(db: Session, people: dict, start: date, run: str) -> int:
         )
         db.flush()  # so the next row's attempt sees this one
         written += 1
+    if written:
+        db.add(SeedRun(run=run))
+        db.flush()
     return written
 
 

@@ -70,3 +70,44 @@ def test_seed_and_reset_on_mysql(mysql_engine):
             db.rollback()
             clear_seeded(db)
             db.commit()
+
+
+@pytest.mark.mysql
+def test_seeded_history_ids_and_the_seed_run_table_on_mysql(mysql_engine, monkeypatch):
+    """A reset's history names real ids and records its run; taking 0036 down and up again on
+    MySQL keeps that run current, found once from the audit trail."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.audit import SEED_RUN, current_seed_run
+    from app.seed import HISTORY_LABEL
+
+    with Session(mysql_engine, expire_on_commit=False) as db:
+        try:
+            seed(db, reset=True)
+            db.commit()
+            run = current_seed_run(db)
+            assert run is not None
+            stmt = select(AuditDecision).where(
+                AuditDecision.action_taken[SEED_RUN].as_string() == run
+            )
+            rows = list(db.scalars(stmt))
+            assert rows and all(r.action_taken["label"] == HISTORY_LABEL for r in rows)
+            assert all(r.subject_id.isdigit() for r in rows)
+            db.commit()  # end the read transaction before the migration takes its locks
+
+            monkeypatch.setenv("DATABASE_URL", get_settings().test_mysql_url)
+            get_settings.cache_clear()
+            config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+            try:
+                command.downgrade(config, "0035")
+            finally:
+                command.upgrade(config, "head")
+                get_settings.cache_clear()
+            assert current_seed_run(db) == run
+        finally:
+            db.rollback()
+            clear_seeded(db)
+            db.commit()

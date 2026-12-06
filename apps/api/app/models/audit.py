@@ -113,3 +113,20 @@ def _refuse_bulk_changes(state: ORMExecuteState) -> None:
     # A mapped statement holds an annotated copy of the table, so match on the name.
     if isinstance(statement, Update | Delete) and statement.table.name == AUDIT_TABLE:
         _refuse()
+
+
+SEED_RUNS_TABLE = table_name("pmo_seed_runs")
+
+
+class SeedRun(Base):
+    """One row per demo-data seed run that wrote history rows (item 9.1), added in the same
+    transaction. `run` is the id those history rows carry in `action_taken["seed_run"]`; the
+    newest row by id is the current run (`app.audit.current_seed_run`), so finding it never reads
+    the audit table."""
+
+    __tablename__ = SEED_RUNS_TABLE
+    __table_args__ = (UniqueConstraint("run", name="uq_pmo_seed_runs_run"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

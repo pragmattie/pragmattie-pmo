@@ -1251,6 +1251,17 @@ def _current_history(db: Session) -> list[AuditDecision]:
     return [row for row in _seeded_history(db) if row.action_taken[SEED_RUN] == run]
 
 
+def _subject_keys(db: Session) -> dict[tuple[str, str], str]:
+    """Each seeded history subject's seed key (`app.seed.Past.subject`), by its type and id."""
+    from app.seed import subject_ids
+
+    return {
+        (subject_type, str(id_)): key
+        for subject_type, ids in subject_ids(db).items()
+        for key, id_ in ids.items()
+    }
+
+
 def _oversight(db: Session) -> dict:
     """What 8.6 adds, without ids or read-now times, so two resets can be compared."""
     from app import agent_registry, autonomy, decisions
@@ -1260,7 +1271,7 @@ def _oversight(db: Session) -> dict:
     requests = {r.id: r.seed_key for r in db.scalars(select(ProjectRequest))}
     projects = {p.id: p.seed_key for p in db.scalars(select(Project))}
     owners = {"request": requests, "project": projects}
-    risks = {str(r.id): r.seed_key for r in db.scalars(select(Risk))}
+    keys = _subject_keys(db)
     return {
         "risks": sorted(
             (r.seed_key, r.status, r.source, r.band, r.review_date)
@@ -1278,15 +1289,9 @@ def _oversight(db: Session) -> dict:
             (e.kind, owners[e.subject_type][e.subject_id], e.pass_number, e.outcome, e.answer)
             for e in db.scalars(select(EthicsReview))
         ),
-        # The current set, its risks by seed key (each reset gives them new ids).
+        # The current set, its subjects by seed key (each reset gives them new ids).
         "history": [
-            (
-                r.agent,
-                r.subject_type,
-                risks[r.subject_id] if r.subject_type == "risk" else r.subject_id,
-                r.status,
-                r.created_at,
-            )
+            (r.agent, r.subject_type, keys[r.subject_type, r.subject_id], r.status, r.created_at)
             for r in _current_history(db)
         ],
         "runs": {
@@ -1395,8 +1400,11 @@ def test_a_reset_in_a_later_week_appends_a_fresh_history_that_matches_the_moved_
 
     # The risk rows name risks that exist now, by id, as the risk routes write them.
     risks = {r.id: r.seed_key for r in db.scalars(select(Risk))}
+    route = str(_project(db, DELIVERY_PROJECT).id)
     agent_run = next(
-        r for r in current if r.agent == "risk_agent" and r.subject_id == DELIVERY_PROJECT
+        r
+        for r in current
+        if r.agent == "risk_agent" and (r.subject_type, r.subject_id) == ("project", route)
     )
     assert [risks[i] for i in agent_run.action_taken["saved_risk_ids"]] == [RISKS[-1]["seed_key"]]
     assert "saved_risks" not in agent_run.action_taken
@@ -1408,8 +1416,9 @@ def test_a_reset_in_a_later_week_appends_a_fresh_history_that_matches_the_moved_
     assert periods[0].period_start == first_report + timedelta(days=14)
     drafts = [r for r in current if r.agent == "status_report_agent"]
     assert drafts
+    by_id = {str(report.id): report for report in periods}
     for row in drafts:
-        report = periods[int(row.subject_id.rsplit(":report-", 1)[1]) - 1]
+        report = by_id[row.subject_id]
         assert report.period_start <= row.created_at.date() <= report.period_end, row.subject_id
 
 
@@ -1458,6 +1467,7 @@ def test_seeded_runs_agree_with_the_records(db):
     seed(db, reset=True)
     db.commit()
     settings = get_settings()
+    keys = _subject_keys(db)
     for row in _seeded_history(db):
         action = row.action_taken
         if row.input_tokens is not None:
@@ -1467,26 +1477,30 @@ def test_seeded_runs_agree_with_the_records(db):
             continue
         if row.agent == "closure_agent":
             # The sections and lessons it drafted are the ones its closure report labels its own.
-            finished = FINISHED[row.subject_id]
+            key = keys[row.subject_type, row.subject_id]
+            finished = FINISHED[key]
             assert tuple(action["sections"]) == finished["agent"]
             agent_lessons = [x for x in finished["lessons"] if x["source"] == "agent"]
             assert action["lessons"] == len(agent_lessons)
-            project = _project(db, row.subject_id)
-            report = db.scalar(select(ClosureReport).where(ClosureReport.project_id == project.id))
+            report = db.get(ClosureReport, int(row.subject_id))
+            project = db.get(Project, report.project_id)
+            assert project.seed_key == key
             for name in action["sections"]:
                 assert report.section_sources[name]["source"] == "agent"
             lessons = db.scalars(select(Lesson).where(Lesson.project_id == project.id)).all()
             assert sum(1 for x in lessons if x.source == "agent") == action["lessons"]
         else:
-            key, number = row.subject_id.rsplit(":report-", 1)
+            key, number = keys[row.subject_type, row.subject_id].rsplit(":report-", 1)
             expected = ROUTING["reports"][int(number) - 1]["agent"]
             assert tuple(action["sections"]) == expected
             project = _project(db, key)
-            report = db.scalars(
+            reports = db.scalars(
                 select(StatusReport)
                 .where(StatusReport.project_id == project.id)
                 .order_by(StatusReport.period_start)
-            ).all()[int(number) - 1]
+            ).all()
+            report = reports[int(number) - 1]
+            assert str(report.id) == row.subject_id
             for name in action["sections"]:
                 assert report.section_sources[name]["source"] == "agent"
 
@@ -1504,10 +1518,84 @@ def test_after_the_seed_with_the_import_the_log_has_every_kind_and_no_unmapped_a
     # The decision-kind drift check from item 8.2, against what the seed wrote.
     agents = set(db.scalars(select(AuditDecision.agent).distinct()))
     assert unmapped(agents) == set()
-    # A seeded history decision names its project by seed key and finds it after the reset.
-    history = {f"audit:{row.id}" for row in _seeded_history(db)}
-    seeded = [d for d in found if d.source_ref in history]
-    assert seeded and all(d.project_id is not None for d in seeded if d.seed_key)
+    # The seeded history's decisions are in the log (their projects: see the test below).
+    history = {f"audit:{row.id}" for row in _current_history(db)}
+    assert any(d.source_ref in history for d in found)
+
+
+def test_every_current_history_row_names_a_real_record_of_its_type(db):
+    from datetime import date
+
+    from app.models import (
+        ClosureReport,
+        Lesson,
+        PlanDeliverable,
+        ProjectProposal,
+        ProjectRequest,
+        StatusReport,
+    )
+    from app.seed import history
+
+    models = {
+        "project": Project,
+        "request": ProjectRequest,
+        "project_request": ProjectRequest,
+        "risk": Risk,
+        "proposal": ProjectProposal,
+        "closure_report": ClosureReport,
+        "status_report": StatusReport,
+        "lesson": Lesson,
+        "deliverable": PlanDeliverable,
+    }
+    seed(db, reset=True)
+    db.commit()
+    current = _current_history(db)
+    assert {row.subject_type for row in current} == set(models)
+    assert {past.subject_type for past in history(date.today())} == set(models)
+    for row in current:
+        assert row.subject_id.isdigit(), (row.subject_type, row.subject_id)
+        assert db.get(models[row.subject_type], int(row.subject_id)), row.subject_id
+        assert "seed_key" not in row.action_taken
+    # Each names the record its seed key named: a lesson and a deliverable by their place.
+    keys = _subject_keys(db)
+    lesson = next(row for row in current if row.subject_type == "lesson")
+    statements = _project(db, keys[lesson.subject_type, lesson.subject_id].split(":")[0])
+    lessons = db.scalars(
+        select(Lesson.id).where(Lesson.project_id == statements.id).order_by(Lesson.id)
+    ).all()
+    assert keys["lesson", lesson.subject_id].endswith(":lesson-2")
+    assert int(lesson.subject_id) == lessons[1]
+
+
+def test_the_seeded_history_shows_the_same_rows_and_projects_as_before(db):
+    """The Agents page and the decision log show each row of `app.seed.history` once, with the
+    project it names, as when the rows named their project by seed key."""
+    from app import agent_registry, autonomy, decisions, delivery
+    from app.seed import delivery_start, history
+
+    seed(db, reset=True)
+    db.commit()
+    db.expire_all()
+    expected = history(delivery_start(delivery.today()))
+    current = _current_history(db)
+    keys = _subject_keys(db)
+    assert [
+        (r.agent, r.subject_type, keys[r.subject_type, r.subject_id], r.status, r.created_at)
+        for r in current
+    ] == [(p.agent, p.subject_type, p.subject, p.status, p.at) for p in expected]
+    # The decision log: each history decision once, with its project.
+    projects = {p.seed_key: p.id for p in db.scalars(select(Project))}
+    by_ref = {f"audit:{row.id}": past for row, past in zip(current, expected, strict=True)}
+    logged = [d for d in decisions.read(db) if d.source_ref in by_ref]
+    assert logged and len({d.source_ref for d in logged}) == len(logged)
+    for d in logged:
+        past = by_ref[d.source_ref]
+        assert d.project_id == (projects[past.project] if past.project else None), past
+    # The Agents page: every agent's recent runs are this run's history rows.
+    rows = {row.id for row in current}
+    for name in autonomy.AGENTS:
+        runs = agent_registry.recent_runs(db, name)
+        assert runs and {r.id for r in runs} <= rows, name
 
 
 def test_reset_skips_the_import_and_says_so_without_its_files(db, tmp_path, capsys):
@@ -1658,3 +1746,21 @@ def test_the_first_enforce_pass_runs_the_simulated_review_and_raises_one_objecti
     assert seat.status == ethics.WAITING_ANSWERS and seat.simulated
     assert len(seat.open_objections()) == 1
     assert _count(db, GateDecision) == gates_before
+
+
+def test_the_orchestrator_doesnt_count_a_seeded_run_as_an_agents_work(db):
+    """The planner's seeded shadow run names the project in planning by id, yet the planner
+    still drafts its empty plan: the seeded history pictures runs, it isn't one."""
+    from app.agents import planner_agent
+    from app.orchestrator import _agent_ran
+
+    seed(db, reset=True)
+    db.commit()
+    project = _project(db, "project-playbook-refresh")
+    seeded = [
+        r
+        for r in _current_history(db)
+        if (r.agent, r.subject_id, r.status) == ("planner_agent", str(project.id), "ok")
+    ]
+    assert seeded
+    assert not _agent_ran(db, planner_agent.AGENT, planner_agent.AUDIT_SUBJECT, project.id)
