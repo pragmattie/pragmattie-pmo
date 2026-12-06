@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit import current_history
@@ -526,21 +526,125 @@ def _note_recorded(row: AuditDecision, recorded: _Recorded) -> None:
         add(recorded.published, row.subject_id)
 
 
-def _audit(db: Session, recorded: _Recorded) -> list[Decision]:
-    stmt = select(AuditDecision).where(
-        AuditDecision.agent.in_(list(AUDIT_RULES)), current_history(db)
-    )
+@dataclass
+class _Query:
+    """One read of the log: the filters, the projects it may show (None for all), and the filter
+    keeping the current seed run's history rows (worked out once)."""
+
+    db: Session
+    filters: Filters
+    allowed: set[int] | None
+    history: Any
+
+
+@dataclass
+class _Entry:
+    """A decision found, before it is built: what orders it, and how to build it. Only the
+    entries on the page are built."""
+
+    when: datetime
+    rank: tuple[int, int]
+    make: Callable[[], Decision]
+
+
+def _allowed(filters: Filters, projects: Collection[int] | None) -> set[int] | None:
+    """The projects the log may show: the scope and the project filter together."""
+    if projects is None:
+        return None if filters.project_id is None else {filters.project_id}
+    own = set(projects)
+    return own if filters.project_id is None else own & {filters.project_id}
+
+
+def _dates(column: Any, filters: Filters) -> list[Any]:
+    """The date range as conditions on `column` (`date_to` inclusive)."""
     found = []
-    for row in db.scalars(stmt):
-        if row.status == "ok":
-            _note_recorded(row, recorded)
-        rule = _rule(row)
-        if rule is not None:
-            found.append(_from_audit_row(row, rule))
+    if filters.date_from is not None:
+        found.append(column >= datetime.combine(filters.date_from, time()))
+    if filters.date_to is not None:
+        found.append(column < datetime.combine(filters.date_to + timedelta(days=1), time()))
     return found
 
 
+def _may_give(agent: str, action: str, rule: Rule, filters: Filters) -> bool:
+    """Whether an audit action can give a decision of the filtered kind and outcome."""
+    kinds, outcomes = {rule.kind}, {rule.outcome}
+    if agent == "gate" and action in REQUEST_WORDS:
+        kinds.add("request_decision")
+        outcomes.add(REQUEST_WORDS[action][1])
+    if agent == V1_AGENT:
+        outcomes |= set(V1_OUTCOMES)
+    any_outcome = rule.kind == "client_answer"  # the client's answer is its own outcome
+    return (filters.kind is None or filters.kind in kinds) and (
+        filters.outcome is None or any_outcome or filters.outcome in outcomes
+    )
+
+
+def _audit(q: _Query) -> list[_Entry]:
+    """The audit's decisions. Kind, outcome and dates narrow the rows read, by agent and action;
+    the rest is read from the row: its rule's `when`, who decided, and its project (from the row
+    or its subject), so those filter here, and each matching row is built to be counted."""
+    wanted: dict[str, list[str]] = {}
+    for agent, rules in AUDIT_RULES.items():
+        for action, rule in rules.items():
+            if _may_give(agent, action, rule, q.filters):
+                wanted.setdefault(agent, []).append(action)
+    if not wanted:
+        return []
+    action = AuditDecision.action_taken["action"].as_string()
+    stmt = select(AuditDecision).where(
+        AuditDecision.status == "ok",
+        or_(*(and_(AuditDecision.agent == a, action.in_(acts)) for a, acts in wanted.items())),
+        q.history,
+        *_dates(AuditDecision.created_at, q.filters),
+    )
+    found = [d for row in q.db.scalars(stmt) if (d := from_audit(row)) is not None]
+    if q.allowed is not None:
+        _fill_projects(q.db, found)
+    return [
+        _Entry(d.when, d.rank, lambda d=d: d) for d in found if _matches(d, q.filters, q.allowed)
+    ]
+
+
+def _recorded(q: _Query, agents: tuple[str, ...], subjects: Iterable[int]) -> _Recorded:
+    """The feature-table rows the audit already records, among those about `subjects`. Each
+    writer's audit row names the table row's subject (the gate decision's request or project,
+    the change request, the proposal, the deliverable, the report), so only those are read."""
+    recorded = _Recorded()
+    ids = sorted({str(s) for s in subjects})
+    if not ids:
+        return recorded
+    stmt = select(
+        AuditDecision.agent,
+        AuditDecision.subject_id,
+        AuditDecision.action_taken,
+        AuditDecision.output,
+    ).where(
+        AuditDecision.agent.in_(agents),
+        AuditDecision.status == "ok",
+        AuditDecision.subject_id.in_(ids),
+        q.history,
+    )
+    for row in q.db.execute(stmt):
+        _note_recorded(row, recorded)
+    return recorded
+
+
 # --- Reading the feature tables (decisions with no audit row, such as the demo data's)
+#
+# Each table's filter is exact in SQL (project, kind, outcome, who and dates), so only matching
+# rows are read. A row the audit records is then dropped, and the rest are counted unbuilt.
+
+
+def _raw_outcomes(given: dict[str, str], wanted: str) -> set[str]:
+    """The stored outcomes that read as `wanted`: those mapped to it, and itself when unmapped."""
+    found = {raw for raw, outcome in given.items() if outcome == wanted}
+    return found | ({wanted} if wanted not in given else set())
+
+
+def _who_of(user_column: Any, source_column: Any, who: str) -> Any:
+    """A person's or the simulated client's row, as `_person` reads it."""
+    simulated = or_(source_column == SIMULATED_SOURCE, user_column.is_(None))
+    return {SIMULATED: simulated, PERSON: ~simulated}.get(who, false())
 
 
 def _person(user_id: int | None, source: str | None = None) -> tuple[str, str, int | None]:
@@ -549,156 +653,272 @@ def _person(user_id: int | None, source: str | None = None) -> tuple[str, str, i
     return "", PERSON, user_id
 
 
-def _gate_decisions(db: Session, recorded: _Recorded) -> Iterable[Decision]:
-    for row in db.scalars(select(GateDecision)):
-        if row.id in recorded.gate_decisions:
-            continue
-        action = f"gate_{row.outcome}"
-        if row.subject_type == "request":
-            kind = "request_decision"
-            words, outcome = REQUEST_WORDS.get(action, ("Decided the request", row.outcome))
-        else:
-            kind = "gate_decision"
-            rule = AUDIT_RULES["gate"].get(action)
-            words = rule.words if rule else "Decided at the {gate}"
-            if row.policy_version == V1_RECORD:
-                words = V1_GATE_WORDS
-            words = words.format(gate=GATE_NAMES_BY_ID.get(row.gate_id, "gate"))
-            outcome = rule.outcome if rule else row.outcome
+REQUEST_OUTCOMES = {action.removeprefix("gate_"): out for action, (_, out) in REQUEST_WORDS.items()}
+GATE_OUTCOMES = {
+    action.removeprefix("gate_"): r.outcome for action, r in AUDIT_RULES["gate"].items()
+}
+
+
+def _gate_decisions(q: _Query) -> list[_Entry]:
+    f, row = q.filters, GateDecision
+    request = row.subject_type == "request"
+    where = _dates(row.created_at, f)
+    if f.kind is not None:
+        kinds = {"request_decision": request, "gate_decision": ~request}
+        if f.kind not in kinds:
+            return []
+        where.append(kinds[f.kind])
+    if f.outcome is not None:
+        where.append(
+            or_(
+                and_(request, row.outcome.in_(_raw_outcomes(REQUEST_OUTCOMES, f.outcome))),
+                and_(~request, row.outcome.in_(_raw_outcomes(GATE_OUTCOMES, f.outcome))),
+            )
+        )
+    if f.who is not None:
         v1 = row.policy_version == V1_RECORD
-        yield Decision(
-            when=row.created_at,
-            kind=kind,
-            summary=words,
-            subject_type=row.subject_type,
-            subject_id=str(row.subject_id),
-            actor=V1_GOVERNANCE if v1 else "",
-            actor_kind=V1 if v1 else PERSON,
-            outcome=outcome,
-            reason=row.reason,
-            source_ref=f"gate_decisions:{row.id}",
-            project_id=row.subject_id if row.subject_type == "project" else None,
-            request_id=row.subject_id if row.subject_type == "request" else None,
-            record=_table_record({"criteria": row.criteria}),
-            actor_user_id=None if v1 else row.decided_by,
-            rank=(1, row.id),
+        where.append({V1: v1, PERSON: ~v1}.get(f.who, false()))
+    if q.allowed is not None:
+        # A gate decides a request or a project; a request's project is the request's.
+        requests = select(ProjectRequest.id).where(ProjectRequest.project_id.in_(q.allowed))
+        where.append(
+            or_(
+                and_(row.subject_type == "project", row.subject_id.in_(q.allowed)),
+                and_(request, row.subject_id.in_(requests)),
+            )
         )
+    rows = list(q.db.scalars(select(row).where(*where)))
+    recorded = _recorded(q, ("gate",), (r.subject_id for r in rows)).gate_decisions
+    return [
+        _Entry(r.created_at, (1, r.id), lambda r=r: _gate_decision(r))
+        for r in rows
+        if r.id not in recorded
+    ]
 
 
-def _change_decisions(db: Session, recorded: _Recorded) -> Iterable[Decision]:
-    stmt = select(ChangeRequest).where(
-        ChangeRequest.decided_by.is_not(None),
-        ChangeRequest.decided_at.is_not(None),
-        ChangeRequest.status.in_(("approved", "rejected")),
+def _gate_decision(row: GateDecision) -> Decision:
+    action = f"gate_{row.outcome}"
+    if row.subject_type == "request":
+        kind = "request_decision"
+        words, outcome = REQUEST_WORDS.get(action, ("Decided the request", row.outcome))
+    else:
+        kind = "gate_decision"
+        rule = AUDIT_RULES["gate"].get(action)
+        words = rule.words if rule else "Decided at the {gate}"
+        if row.policy_version == V1_RECORD:
+            words = V1_GATE_WORDS
+        words = words.format(gate=GATE_NAMES_BY_ID.get(row.gate_id, "gate"))
+        outcome = rule.outcome if rule else row.outcome
+    v1 = row.policy_version == V1_RECORD
+    return Decision(
+        when=row.created_at,
+        kind=kind,
+        summary=words,
+        subject_type=row.subject_type,
+        subject_id=str(row.subject_id),
+        actor=V1_GOVERNANCE if v1 else "",
+        actor_kind=V1 if v1 else PERSON,
+        outcome=outcome,
+        reason=row.reason,
+        source_ref=f"gate_decisions:{row.id}",
+        project_id=row.subject_id if row.subject_type == "project" else None,
+        request_id=row.subject_id if row.subject_type == "request" else None,
+        record=_table_record({"criteria": row.criteria}),
+        actor_user_id=None if v1 else row.decided_by,
+        rank=(1, row.id),
     )
-    for row in db.scalars(stmt):
-        if row.id in recorded.changes:
-            continue
-        rule = AUDIT_RULES["change"][f"change_{row.status}"]
-        yield Decision(
-            when=row.decided_at,
-            kind=rule.kind,
-            summary=rule.words,
-            subject_type="change_request",
-            subject_id=str(row.id),
-            actor="",
-            actor_kind=PERSON,
-            outcome=rule.outcome,
-            reason=row.decision_reason,
-            source_ref=f"change_requests:{row.id}",
-            project_id=row.project_id,
-            record=_table_record({"title": row.title, "changes": row.changes}),
-            actor_user_id=row.decided_by,
-            rank=(2, row.id),
-        )
 
 
-def _proposal_events(db: Session, recorded: _Recorded) -> Iterable[Decision]:
+CHANGE_STATUSES = ("approved", "rejected")
+
+
+def _change_decisions(q: _Query) -> list[_Entry]:
+    f, row = q.filters, ChangeRequest
+    if f.kind not in (None, "change_decision") or f.who not in (None, PERSON):
+        return []
+    statuses = CHANGE_STATUSES if f.outcome is None else {f.outcome} & set(CHANGE_STATUSES)
+    where = [
+        row.decided_by.is_not(None),
+        row.decided_at.is_not(None),
+        row.status.in_(statuses),
+        *_dates(row.decided_at, f),
+    ]
+    if q.allowed is not None:
+        where.append(row.project_id.in_(q.allowed))
+    rows = list(q.db.scalars(select(row).where(*where))) if statuses else []
+    recorded = _recorded(q, ("change",), (r.id for r in rows)).changes
+    return [
+        _Entry(r.decided_at, (2, r.id), lambda r=r: _change_decision(r))
+        for r in rows
+        if r.id not in recorded
+    ]
+
+
+def _change_decision(row: ChangeRequest) -> Decision:
+    rule = AUDIT_RULES["change"][f"change_{row.status}"]
+    return Decision(
+        when=row.decided_at,
+        kind=rule.kind,
+        summary=rule.words,
+        subject_type="change_request",
+        subject_id=str(row.id),
+        actor="",
+        actor_kind=PERSON,
+        outcome=rule.outcome,
+        reason=row.decision_reason,
+        source_ref=f"change_requests:{row.id}",
+        project_id=row.project_id,
+        record=_table_record({"title": row.title, "changes": row.changes}),
+        actor_user_id=row.decided_by,
+        rank=(2, row.id),
+    )
+
+
+EVENT_KINDS = ("approve", "return", "sent", "answer")
+
+
+def _proposal_events(q: _Query) -> list[_Entry]:
+    f, event = q.filters, ProposalEvent
+    rules = AUDIT_RULES["proposal"]
+    kinds = [k for k in EVENT_KINDS if f.kind in (None, rules[k].kind)]
+    where = [event.kind.in_(kinds), *_dates(event.created_at, f)]
+    if f.outcome is not None:
+        # The client's answer reads as the answer given, or `answered` when none is recorded.
+        unanswered = or_(event.answer.is_(None), event.answer == "")
+        answered = event.answer == f.outcome
+        if f.outcome == rules["answer"].outcome:
+            answered = or_(answered, unanswered)
+        fixed = [k for k in EVENT_KINDS if k != "answer" and rules[k].outcome == f.outcome]
+        where.append(or_(event.kind.in_(fixed), and_(event.kind == "answer", answered)))
+    if f.who is not None:
+        where.append(_who_of(event.actor_user_id, event.source, f.who))
+    if q.allowed is not None:
+        where.append(ProjectProposal.project_id.in_(q.allowed))
     stmt = (
-        select(ProposalEvent, ProjectProposal.project_id)
-        .join(ProjectProposal, ProjectProposal.id == ProposalEvent.proposal_id)
-        .where(ProposalEvent.kind.in_(("approve", "return", "sent", "answer")))
+        select(event, ProjectProposal.project_id)
+        .join(ProjectProposal, ProjectProposal.id == event.proposal_id)
+        .where(*where)
     )
-    for event, project_id in db.execute(stmt).all():
-        if event.id in recorded.events:
-            continue
-        rule = AUDIT_RULES["proposal"][event.kind]
-        name, actor_kind, user_id = _person(event.actor_user_id, event.source)
-        outcome = event.answer if event.kind == "answer" and event.answer else rule.outcome
-        yield Decision(
-            when=event.created_at,
-            kind=rule.kind,
-            summary=rule.words,
-            subject_type="proposal",
-            subject_id=str(event.proposal_id),
-            actor=name,
-            actor_kind=actor_kind,
-            outcome=outcome,
-            reason=event.reason or event.note,
-            source_ref=f"proposal_events:{event.id}",
-            project_id=project_id,
-            record=_table_record(
-                {"sent_to": event.sent_to, "sent_on": event.sent_on, "means": event.means}
-            ),
-            actor_user_id=user_id,
-            rank=(3, event.id),
-        )
+    rows = q.db.execute(stmt).all() if kinds else []
+    recorded = _recorded(q, ("proposal",), (e.proposal_id for e, _ in rows)).events
+    return [
+        _Entry(e.created_at, (3, e.id), lambda e=e, p=p: _proposal_event(e, p))
+        for e, p in rows
+        if e.id not in recorded
+    ]
 
 
-def _acceptances(db: Session, recorded: _Recorded) -> Iterable[Decision]:
-    stmt = select(DeliverableAcceptance).where(DeliverableAcceptance.kind == "answer")
-    for row in db.scalars(stmt):
-        if row.id in recorded.acceptances:
-            continue
+def _proposal_event(event: ProposalEvent, project_id: int) -> Decision:
+    rule = AUDIT_RULES["proposal"][event.kind]
+    name, actor_kind, user_id = _person(event.actor_user_id, event.source)
+    outcome = event.answer if event.kind == "answer" and event.answer else rule.outcome
+    return Decision(
+        when=event.created_at,
+        kind=rule.kind,
+        summary=rule.words,
+        subject_type="proposal",
+        subject_id=str(event.proposal_id),
+        actor=name,
+        actor_kind=actor_kind,
+        outcome=outcome,
+        reason=event.reason or event.note,
+        source_ref=f"proposal_events:{event.id}",
+        project_id=project_id,
+        record=_table_record(
+            {"sent_to": event.sent_to, "sent_on": event.sent_on, "means": event.means}
+        ),
+        actor_user_id=user_id,
+        rank=(3, event.id),
+    )
+
+
+def _acceptances(q: _Query) -> list[_Entry]:
+    f, row = q.filters, DeliverableAcceptance
+    if f.kind not in (None, ANSWER):
+        return []
+    where = [row.kind == "answer", *_dates(row.created_at, f)]
+    if f.outcome is not None:
         accepted = row.answer == "accepted"
-        name, actor_kind, user_id = _person(row.recorded_by, row.source)
-        agent = "simulated_client" if actor_kind == SIMULATED else "delivery"
-        action = "deliverable_accepted" if accepted else "deliverable_not_accepted"
-        rule = AUDIT_RULES[agent][action]
-        yield Decision(
-            when=row.created_at,
-            kind=rule.kind,
-            summary=rule.words,
-            subject_type="plan_deliverable",
-            subject_id=str(row.deliverable_id),
-            actor=name,
-            actor_kind=actor_kind,
-            outcome=rule.outcome,
-            reason=row.note,
-            source_ref=f"deliverable_acceptances:{row.id}",
-            project_id=row.project_id,
-            record=_table_record(
-                {"deliverable": row.deliverable_name, "round": row.round, "missing": row.missing}
-            ),
-            actor_user_id=user_id,
-            rank=(4, row.id),
-        )
+        not_accepted = or_(row.answer.is_(None), row.answer != "accepted")
+        where.append({"accepted": accepted, "not_accepted": not_accepted}.get(f.outcome, false()))
+    if f.who is not None:
+        where.append(_who_of(row.recorded_by, row.source, f.who))
+    if q.allowed is not None:
+        where.append(row.project_id.in_(q.allowed))
+    rows = list(q.db.scalars(select(row).where(*where)))
+    agents = ("delivery", "simulated_client")
+    recorded = _recorded(q, agents, (r.deliverable_id for r in rows)).acceptances
+    return [
+        _Entry(r.created_at, (4, r.id), lambda r=r: _acceptance(r))
+        for r in rows
+        if r.id not in recorded
+    ]
 
 
-def _published_reports(db: Session, recorded: _Recorded) -> Iterable[Decision]:
-    stmt = select(StatusReport).where(
-        StatusReport.published_by.is_not(None), StatusReport.published_at.is_not(None)
+def _acceptance(row: DeliverableAcceptance) -> Decision:
+    accepted = row.answer == "accepted"
+    name, actor_kind, user_id = _person(row.recorded_by, row.source)
+    agent = "simulated_client" if actor_kind == SIMULATED else "delivery"
+    action = "deliverable_accepted" if accepted else "deliverable_not_accepted"
+    rule = AUDIT_RULES[agent][action]
+    return Decision(
+        when=row.created_at,
+        kind=rule.kind,
+        summary=rule.words,
+        subject_type="plan_deliverable",
+        subject_id=str(row.deliverable_id),
+        actor=name,
+        actor_kind=actor_kind,
+        outcome=rule.outcome,
+        reason=row.note,
+        source_ref=f"deliverable_acceptances:{row.id}",
+        project_id=row.project_id,
+        record=_table_record(
+            {"deliverable": row.deliverable_name, "round": row.round, "missing": row.missing}
+        ),
+        actor_user_id=user_id,
+        rank=(4, row.id),
     )
+
+
+def _published_reports(q: _Query) -> list[_Entry]:
+    f, row = q.filters, StatusReport
     rule = AUDIT_RULES["status_report"]["published"]
-    for row in db.scalars(stmt):
-        if row.id in recorded.published:
-            continue
-        yield Decision(
-            when=row.published_at,
-            kind=rule.kind,
-            summary=rule.words,
-            subject_type="status_report",
-            subject_id=str(row.id),
-            actor="",
-            actor_kind=PERSON,
-            outcome=rule.outcome,
-            reason=None,
-            source_ref=f"status_reports:{row.id}",
-            project_id=row.project_id,
-            record=_table_record({"period_start": row.period_start, "period_end": row.period_end}),
-            actor_user_id=row.published_by,
-            rank=(5, row.id),
-        )
+    if f.kind not in (None, rule.kind) or f.outcome not in (None, rule.outcome):
+        return []
+    if f.who not in (None, PERSON):
+        return []
+    where = [row.published_by.is_not(None), row.published_at.is_not(None)]
+    where += _dates(row.published_at, f)
+    if q.allowed is not None:
+        where.append(row.project_id.in_(q.allowed))
+    rows = list(q.db.scalars(select(row).where(*where)))
+    recorded = _recorded(q, ("status_report",), (r.id for r in rows)).published
+    return [
+        _Entry(r.published_at, (5, r.id), lambda r=r: _published_report(r))
+        for r in rows
+        if r.id not in recorded
+    ]
+
+
+def _published_report(row: StatusReport) -> Decision:
+    rule = AUDIT_RULES["status_report"]["published"]
+    return Decision(
+        when=row.published_at,
+        kind=rule.kind,
+        summary=rule.words,
+        subject_type="status_report",
+        subject_id=str(row.id),
+        actor="",
+        actor_kind=PERSON,
+        outcome=rule.outcome,
+        reason=None,
+        source_ref=f"status_reports:{row.id}",
+        project_id=row.project_id,
+        record=_table_record({"period_start": row.period_start, "period_end": row.period_end}),
+        actor_user_id=row.published_by,
+        rank=(5, row.id),
+    )
 
 
 def _table_record(output: dict[str, Any]) -> dict[str, Any]:
@@ -744,9 +964,9 @@ def _owners_stmt(subject_type: str, ids: set[int]):
     return stmt.where(model.id.in_(ids))
 
 
-def _fill_in(db: Session, found: list[Decision]) -> None:
-    """Each decision's project (from its subject when it doesn't name one), project name and
-    person's name."""
+def _fill_projects(db: Session, found: list[Decision]) -> None:
+    """Each decision's project: from its subject when it doesn't name one, and an imported
+    decision's from its `import_key`."""
     wanted: dict[str, set[int]] = {}
     for d in found:
         if d.project_id is None and d.subject_type in PROJECT_OF and d.subject_id.isdigit():
@@ -766,6 +986,10 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
             if d.import_key is not None:
                 d.project_id = imported.get(d.import_key)
 
+
+def _fill_in(db: Session, found: list[Decision]) -> None:
+    """Each decision's project, project name and person's name."""
+    _fill_projects(db, found)
     project_ids = {d.project_id for d in found if d.project_id is not None}
     names: dict[int, str] = {}
     if project_ids:
@@ -811,26 +1035,52 @@ def _matches(d: Decision, filters: Filters, projects: Collection[int] | None) ->
     return end is None or d.when < datetime.combine(end + timedelta(days=1), time())
 
 
+SOURCES = (
+    _audit,
+    _gate_decisions,
+    _change_decisions,
+    _proposal_events,
+    _acceptances,
+    _published_reports,
+)
+
+
+def _entries(
+    db: Session, filters: Filters | None, projects: Collection[int] | None
+) -> list[_Entry]:
+    """Every decision matching `filters`, newest first (ties in a stable order), unbuilt. Each
+    source reads only its matching rows; the merge and the order are here."""
+    filters = filters or Filters()
+    q = _Query(db, filters, _allowed(filters, projects), current_history(db))
+    found = [entry for source in SOURCES for entry in source(q)]
+    found.sort(key=lambda e: (e.when, e.rank), reverse=True)
+    return found
+
+
+def page(
+    db: Session,
+    filters: Filters | None = None,
+    projects: Collection[int] | None = None,
+    *,
+    limit: int,
+    offset: int = 0,
+) -> tuple[list[Decision], int]:
+    """One page of the decisions `read` gives, and how many there are in all. Only the page's
+    decisions are built and named."""
+    found = _entries(db, filters, projects)
+    shown = [entry.make() for entry in found[offset : offset + limit]]
+    _fill_in(db, shown)
+    return shown, len(found)
+
+
 def read(
     db: Session, filters: Filters | None = None, projects: Collection[int] | None = None
 ) -> list[Decision]:
     """Every decision matching `filters`, newest first (ties in a stable order). `projects`
     limits the log to those projects' decisions (a sponsor's or project manager's own); None
     reads them all."""
-    filters = filters or Filters()
-    recorded = _Recorded()
-    found = _audit(db, recorded)
-    for source in (
-        _gate_decisions,
-        _change_decisions,
-        _proposal_events,
-        _acceptances,
-        _published_reports,
-    ):
-        found.extend(source(db, recorded))
-    _fill_in(db, found)
-    shown = [d for d in found if _matches(d, filters, projects)]
-    shown.sort(key=lambda d: (d.when, d.rank), reverse=True)
+    shown = [entry.make() for entry in _entries(db, filters, projects)]
+    _fill_in(db, shown)
     return shown
 
 

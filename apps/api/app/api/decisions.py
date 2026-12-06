@@ -111,10 +111,10 @@ def list_decisions(
     offset: Offset = 0,
 ) -> DecisionPageOut:
     scope = _scope(db, user, filters.project_id)
-    found = log.read(db, filters, scope)
+    found, total = log.page(db, filters, scope, limit=limit, offset=offset)
     return DecisionPageOut(
-        items=[_out(d) for d in found[offset : offset + limit]],
-        total=len(found),
+        items=[_out(d) for d in found],
+        total=total,
         limit=limit,
         offset=offset,
         kinds=[ChoiceOut(id=k, title=title) for k, title in log.KINDS.items()],
