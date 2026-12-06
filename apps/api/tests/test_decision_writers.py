@@ -30,7 +30,15 @@ from app.config import get_settings
 from app.db import engine
 from app.imports.pragmattie_sync import importer
 from app.main import app
-from app.models import Base, OrchestratorAction, Project, Risk, User, ValueCaseBenefit
+from app.models import (
+    AuditDecision,
+    Base,
+    OrchestratorAction,
+    Project,
+    Risk,
+    User,
+    ValueCaseBenefit,
+)
 from app.seed import demo_people
 
 URL = "/api/v1/decisions"
@@ -333,6 +341,29 @@ def _kind(web: TestClient, kind: str) -> list[dict]:
     return ok(web.get(URL, params={"kind": kind, "limit": 100}))["items"]
 
 
+def _recorded_in_audit(db: Session) -> set[str]:
+    """The table rows (as their `source_ref`) that an ok audit row also records, read from the
+    audit rows the writers in this test made."""
+    found: set[str] = set()
+    for row in db.scalars(select(AuditDecision).where(AuditDecision.status == "ok")):
+        action = row.action_taken if isinstance(row.action_taken, dict) else {}
+        output = row.output if isinstance(row.output, dict) else {}
+        name = action.get("action")
+        if row.agent == "gate" and action.get("decision_id") is not None:
+            found.add(f"gate_decisions:{action['decision_id']}")
+        elif row.agent == "change" and name in ("change_approved", "change_rejected"):
+            found.add(f"change_requests:{row.subject_id}")
+        elif row.agent == "proposal" and action.get("event_id") is not None:
+            found.add(f"proposal_events:{action['event_id']}")
+        elif name in ("deliverable_accepted", "deliverable_not_accepted"):
+            acceptance = output.get("acceptance") or {}
+            if acceptance.get("id") is not None:
+                found.add(f"deliverable_acceptances:{acceptance['id']}")
+        elif row.agent == "status_report" and name == "published":
+            found.add(f"status_reports:{row.subject_id}")
+    return found
+
+
 def test_each_kind_made_by_its_writer_is_in_the_log_once(world):
     auditor = world.web("auditor")
     for kind, write in WRITERS.items():
@@ -348,12 +379,16 @@ def test_each_kind_made_by_its_writer_is_in_the_log_once(world):
     assert page["total"] == len(found)
     assert {d["kind"] for d in found} == set(decisions.KINDS)
     refs = [d["source_ref"] for d in found]
-    # Every real writer records its decision in the audit too, so each is shown once: from the
-    # audit, never again from its own table. Only the gates an imported project passed in v1's
-    # record are read from their table, as they have no audit row (item 8.5).
     assert len(refs) == len(set(refs))
-    from_tables = [d for d in found if d["source_ref"].startswith(TABLE_REFS)]
-    assert [d for d in from_tables if d["actor_kind"] != "v1"] == []
+    # A decision recorded both in the audit and in its own table is shown once: from the audit,
+    # never again from its table. Table rows with no audit row (the go-ahead gates the borrowed
+    # setup helpers insert directly, and the gates imported from v1) are rightly read from the
+    # table, so the check is on the rows the audit records, not on every table row.
+    recorded = _recorded_in_audit(world.db)
+    for table in TABLE_REFS:
+        assert any(ref.startswith(table) for ref in recorded), f"no {table} row in the audit"
+    from_tables = {ref for ref in refs if ref.startswith(TABLE_REFS)}
+    assert from_tables & recorded == set()
 
     response = auditor.get(CSV_URL)
     assert response.status_code == 200, response.text
