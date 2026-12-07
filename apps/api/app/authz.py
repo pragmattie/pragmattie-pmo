@@ -36,6 +36,9 @@ class Action(StrEnum):
     STANDARDS_READ = "standards:read"
     ORCHESTRATOR_RUN = "orchestrator:run"
     AGENT_SWITCH = "agent:switch"
+    # Setting or clearing a request's or project's high-impact flag (items 8.4, 9.6); the route
+    # then checks the subject and who may clear it.
+    HIGH_IMPACT_FLAG = "high_impact:flag"
 
 
 # Admin manages users, may start an orchestrator pass and switch an agent off (item 8.3), but holds
@@ -61,6 +64,7 @@ PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.RISK_ACCEPT,
             Action.PROPOSAL_APPROVE,
             Action.STANDARDS_READ,
+            Action.HIGH_IMPACT_FLAG,
         }
     ),
     Role.PROJECT_MANAGER: frozenset(
@@ -70,6 +74,7 @@ PERMISSIONS: dict[Role, frozenset[Action]] = {
             Action.RISK_ACCEPT,
             Action.REPORT_PUBLISH,
             Action.STANDARDS_READ,
+            Action.HIGH_IMPACT_FLAG,
         }
     ),
     Role.ETHICS_REVIEWER: frozenset(

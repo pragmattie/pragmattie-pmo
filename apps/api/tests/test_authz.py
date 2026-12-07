@@ -10,7 +10,7 @@ import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_intake import add_readiness, add_value_case
 
@@ -107,6 +107,7 @@ def test_permissions_table_is_exactly_the_agreed_one():
             a.RISK_ACCEPT,
             a.PROPOSAL_APPROVE,
             a.STANDARDS_READ,
+            a.HIGH_IMPACT_FLAG,
         },
         Role.PROJECT_MANAGER: {
             a.PROJECT_READ,
@@ -114,6 +115,7 @@ def test_permissions_table_is_exactly_the_agreed_one():
             a.RISK_ACCEPT,
             a.REPORT_PUBLISH,
             a.STANDARDS_READ,
+            a.HIGH_IMPACT_FLAG,
         },
         Role.ETHICS_REVIEWER: {a.PROJECT_READ, a.GATE_DECIDE, a.AUDIT_READ, a.STANDARDS_READ},
         Role.AUDITOR: {a.PROJECT_READ, a.AUDIT_READ, a.STANDARDS_READ},
@@ -141,6 +143,7 @@ def test_roles_and_actions_are_the_spec_values():
         "standards:read",
         "orchestrator:run",
         "agent:switch",
+        "high_impact:flag",
     }
 
 
@@ -1312,11 +1315,10 @@ for _subject, _base in ETHICS.items():
         ),
     }
     # The sponsor reviews only in the reviewer's place (no reviewer on staff, agents off), and
-    # only the sponsor overrules; the flag is the sponsor's or project manager's.
+    # only the sponsor overrules. The flag's own permission (item 9.6) keeps the other roles out.
     ETHICS_DECIDERS |= {
         ("POST", f"{_base}/ethics-review"): {Role.SPONSOR, Role.ETHICS_REVIEWER},
         ("POST", f"{_base}/ethics-review/objections/{{key}}/overrule"): {Role.SPONSOR},
-        ("PUT", f"{_base}/high-impact"): {Role.SPONSOR, Role.PROJECT_MANAGER},
     }
 
 SAMPLES |= ETHICS_SAMPLES
@@ -1602,6 +1604,9 @@ def test_matrix_covers_the_existing_routes():
     assert by_method[("GET", "/api/v1/agents")] == readers
     assert by_method[("GET", "/api/v1/agents/{name}")] == readers
     assert by_method[("POST", "/api/v1/agents/{name}/switch")] == Action.AGENT_SWITCH
+    # Item 9.6: the high-impact flag has its own permission, held by sponsors and project managers.
+    for path in ("/api/v1/requests/{subject_id}", "/api/v1/projects/{subject_id}"):
+        assert by_method[("PUT", f"{path}/high-impact")] == Action.HIGH_IMPACT_FLAG
     # Every role reads its own inbox; an admin's or auditor's is always empty.
     assert by_method[("GET", "/api/v1/inbox")] == Action.PROJECT_READ
     assert by_method[("GET", "/api/v1/inbox/count")] == Action.PROJECT_READ
@@ -1630,6 +1635,25 @@ def test_matrix(web, db, sign_in, role, method, path, guard):
     sign_in(web, db, role)
     response = _request(web, method, path, target.id)
     assert response.status_code == _expected(guard, role, method, path), response.text
+
+
+@pytest.mark.parametrize("role", [Role.AUDITOR, Role.ETHICS_REVIEWER])
+@pytest.mark.parametrize("subject", ["request", "project"])
+def test_the_high_impact_guard_refuses_before_the_handler(web, db, sign_in, role, subject):
+    """Item 9.6: the auditor and the ethics reviewer lack `high_impact:flag`, so the guard answers
+    403 and the handler never runs: no refusal row is written and the flag is unchanged."""
+    target = _target(db)
+    sign_in(web, db, role)
+    path = f"{ETHICS[subject]}/high-impact"
+    sample = SAMPLES[("PUT", path)](target.id)
+    audit_before = db.scalar(select(func.count()).select_from(AuditDecision))
+    response = web.put(**sample)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "your role does not allow this"
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(AuditDecision)) == audit_before
+    model = ProjectRequest if subject == "request" else Project
+    assert db.get(model, int(sample["url"].split("/")[4])).high_impact is False
 
 
 @pytest.mark.parametrize(

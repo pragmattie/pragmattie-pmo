@@ -1,7 +1,7 @@
 // Project requests and the queue: shapes, API calls and the pure helpers the Intake pages use.
 // Which buttons show is only a convenience: the API checks every permission and status again.
 
-import { ApiError, call, type HistoryEntry, type Page } from './risks'
+import { ApiError, call, type HistoryEntry, type Page, type Person } from './risks'
 
 export type RequestStatus = 'draft' | 'submitted' | 'approved' | 'declined' | 'withdrawn'
 export type Sort = 'submitted_at' | '-submitted_at' | 'wanted_by' | '-wanted_by'
@@ -20,6 +20,13 @@ export interface ProjectRequest {
   wanted_by: string | null
   uses_ai: boolean
   known_risks: string | null
+  // High-impact AI work: an ethics review at the approval gate (items 8.4, 9.6).
+  high_impact?: boolean
+  // The request's sponsor (item 9.6): when named, only they clear the high-impact flag.
+  sponsor_user_id?: number | null
+  sponsor_name?: string | null
+  // Whether the named sponsor is still an active sponsor; when not, any sponsor clears the flag.
+  sponsor_active?: boolean
   requested_by: number
   requested_by_name: string | null
   status: RequestStatus
@@ -43,6 +50,7 @@ export interface RequestInput {
   wanted_by: string | null
   uses_ai: boolean
   known_risks: string | null
+  sponsor_user_id: number | null
 }
 
 export interface Benefit {
@@ -351,6 +359,8 @@ const base = '/api/v1/requests'
 
 export const intakeApi = {
   clients: () => call<Page<Client>>('/api/v1/clients?limit=100'),
+  // The active sponsors a request may name (the API lists only active people).
+  sponsors: () => call<Page<Person>>('/api/v1/users?role=sponsor&limit=100'),
   list: (query: string) => call<Page<ProjectRequest>>(`${base}?${query}`),
   get: (id: number) => call<ProjectRequest>(`${base}/${id}`),
   history: (id: number, offset = 0) =>

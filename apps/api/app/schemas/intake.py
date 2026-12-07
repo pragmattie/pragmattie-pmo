@@ -56,6 +56,8 @@ class RequestFields(BaseModel):
     wanted_by: date | None = None
     uses_ai: bool = False
     known_risks: LongText | None = None
+    # The request's sponsor (item 9.6): an active sponsor, or none.
+    sponsor_user_id: int | None = None
 
     @model_validator(mode="after")
     def _budget_in_order(self) -> Self:
@@ -85,6 +87,7 @@ class RequestUpdate(BaseModel):
     wanted_by: date | None = None
     uses_ai: bool | None = None
     known_risks: LongText | None = None
+    sponsor_user_id: int | None = None
 
 
 class RequestTransition(BaseModel):
@@ -110,6 +113,12 @@ class RequestOut(BaseModel):
     wanted_by: date | None
     uses_ai: bool
     known_risks: str | None
+    # Set by a sponsor or project manager (item 8.4); the request's sponsor (item 9.6).
+    high_impact: bool = False
+    sponsor_user_id: int | None = None
+    sponsor_name: str | None = None
+    # Whether the named sponsor is still an active sponsor; when not, any sponsor clears the flag.
+    sponsor_active: bool = False
     requested_by: int
     requested_by_name: str | None = None
     status: str

@@ -232,6 +232,74 @@ def test_an_unknown_client_is_422(web, db, pm):
     assert _audit(db) == []
 
 
+def test_a_request_names_an_active_sponsor_or_none(web, db, pm, sign_in):
+    """Item 9.6: the optional sponsor is an active sponsor, shown by name and in the audit row."""
+    sponsor = sign_in(TestClient(app), db, "sponsor")
+    response = _create(web, sponsor_user_id=sponsor.id)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["sponsor_user_id"], body["sponsor_name"]) == (sponsor.id, sponsor.display_name)
+    assert body["high_impact"] is False
+    assert _audit(db)[0].output["sponsor_user_id"] == sponsor.id
+
+    rid = body["id"]
+    cleared = web.patch(f"{URL}/{rid}", json={"version": 1, "sponsor_user_id": None})
+    assert cleared.status_code == 200, cleared.text
+    assert (cleared.json()["sponsor_user_id"], cleared.json()["sponsor_name"]) == (None, None)
+    rows = _audit(db)
+    assert (rows[1].signals["sponsor_user_id"], rows[1].output["sponsor_user_id"]) == (
+        sponsor.id,
+        None,
+    )
+    named = web.patch(f"{URL}/{rid}", json={"version": 2, "sponsor_user_id": sponsor.id})
+    assert named.json()["sponsor_user_id"] == sponsor.id
+
+
+@pytest.mark.parametrize("who", ["project_manager", "inactive", "unknown"])
+def test_a_request_sponsor_must_be_an_active_sponsor(web, db, pm, sign_in, who):
+    if who == "project_manager":
+        user_id = pm.id
+    elif who == "inactive":
+        gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+        gone.is_active = False
+        db.commit()
+        user_id = gone.id
+    else:
+        user_id = 9999
+    response = _create(web, sponsor_user_id=user_id)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "sponsor_user_id must be an active sponsor"
+    assert _audit(db) == []
+    rid = _create(web).json()["id"]
+    edit = web.patch(f"{URL}/{rid}", json={"version": 1, "sponsor_user_id": user_id})
+    assert edit.status_code == 422
+    assert len(_audit(db)) == 1
+
+
+def test_a_draft_whose_sponsor_was_deactivated_can_still_be_edited(web, db, pm, sign_in):
+    """Only a changed sponsor is checked: the web sends the unchanged sponsor on every save."""
+    sponsor = sign_in(TestClient(app), db, "sponsor")
+    rid = _create(web, sponsor_user_id=sponsor.id).json()["id"]
+    sponsor.is_active = False
+    db.commit()
+
+    edit = web.patch(
+        f"{URL}/{rid}",
+        json={"version": 1, "title": "Renamed pilot", "sponsor_user_id": sponsor.id},
+    )
+    assert edit.status_code == 200, edit.text
+    assert (edit.json()["title"], edit.json()["sponsor_user_id"]) == ("Renamed pilot", sponsor.id)
+    assert edit.json()["sponsor_active"] is False
+
+    gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+    gone.is_active = False
+    db.commit()
+    swap = web.patch(f"{URL}/{rid}", json={"version": 2, "sponsor_user_id": gone.id})
+    assert swap.status_code == 422
+    assert swap.json()["detail"] == "sponsor_user_id must be an active sponsor"
+    assert web.get(f"{URL}/{rid}").json()["sponsor_user_id"] == sponsor.id
+
+
 def test_a_draft_is_edited_submitted_and_withdrawn_with_one_audit_row_each(web, db, pm):
     rid = _ready(web, pm)
 
@@ -549,3 +617,38 @@ def test_queue_shows_client_and_requester_names(web, db, pm, client_row):
     assert items["A"]["client_name"] == client_row.name
     assert items["B"]["client_name"] is None
     assert items["A"]["requested_by_name"] == pm.display_name
+
+
+def test_listing_requests_with_sponsors_does_not_query_once_per_row(web, db, pm, sign_in):
+    """Item 9.6: whether each request's sponsor is still active is loaded in one query."""
+    from sqlalchemy import event
+
+    def statements_for_a_list() -> int:
+        statements: list[str] = []
+
+        def capture(_conn, _cursor, statement, *_args):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert web.get(URL).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        return len(statements)
+
+    def add_sponsored_request(n: int) -> None:
+        sponsor = sign_in(TestClient(app), db, "sponsor", f"sponsor{n}@pmo.example")
+        assert _create(web, sponsor_user_id=sponsor.id).status_code == 201
+
+    add_sponsored_request(0)
+    one = statements_for_a_list()
+    gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+    for n in range(1, 5):
+        add_sponsored_request(n)
+    assert _create(web, sponsor_user_id=gone.id).status_code == 201
+    gone.is_active = False
+    db.commit()
+    assert statements_for_a_list() == one
+    items = web.get(URL).json()["items"]
+    assert len(items) == 6
+    assert sorted(i["sponsor_active"] for i in items) == [False] + [True] * 5

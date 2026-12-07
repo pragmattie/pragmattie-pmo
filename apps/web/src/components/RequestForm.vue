@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import {
   type Client,
@@ -8,13 +8,16 @@ import {
   type ProjectRequest,
   type RequestInput,
 } from '../lib/intake'
+import type { Person } from '../lib/risks'
 
 // Adds a blank project request, or edits a draft. The API checks every rule again; these checks
-// only save a round trip. Who asked for it is the signed-in person, set by the API.
+// only save a round trip. Who asked for it is the signed-in person, set by the API. The sponsor
+// (item 9.6) is optional and chosen from active sponsors.
 const props = defineProps<{
   modelValue: boolean
   request: ProjectRequest | null
   clients: Client[]
+  sponsors?: Person[]
   busy: boolean
   error: string
 }>()
@@ -35,6 +38,7 @@ function blank(): RequestInput {
     wanted_by: null,
     uses_ai: false,
     known_risks: null,
+    sponsor_user_id: null,
   }
 }
 
@@ -50,10 +54,22 @@ function fromRequest(request: ProjectRequest): RequestInput {
     wanted_by: request.wanted_by,
     uses_ai: request.uses_ai,
     known_risks: request.known_risks,
+    sponsor_user_id: request.sponsor_user_id ?? null,
   }
 }
 
 const form = reactive<RequestInput>(blank())
+
+// The sponsor list holds only active sponsors. A draft whose sponsor has since been deactivated
+// keeps them, so they are listed by name and marked inactive rather than shown as an unknown id.
+const sponsorItems = computed<Person[]>(() => {
+  const items = props.sponsors ?? []
+  const request = props.request
+  const id = request?.sponsor_user_id
+  if (!request || id == null || items.some((person) => person.id === id)) return items
+  const name = request.sponsor_name ?? 'Former sponsor'
+  return [...items, { id, display_name: `${name} (inactive)` } as Person]
+})
 const formRef = ref<{ validate: () => Promise<{ valid: boolean }> } | null>(null)
 
 watch(
@@ -128,6 +144,17 @@ async function submit() {
                 item-value="id"
                 clearable
                 data-test="field-client"
+              />
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-select
+                v-model="form.sponsor_user_id"
+                label="Sponsor (optional)"
+                :items="sponsorItems"
+                item-title="display_name"
+                item-value="id"
+                clearable
+                data-test="field-sponsor"
               />
             </v-col>
             <v-col cols="12" sm="6">

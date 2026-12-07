@@ -59,6 +59,8 @@ class ProjectDetailOut(BaseModel):
     request_id: int | None = None
     # `native`, or `imported` from another product's record: then read-only (item 8.5).
     origin: str = "native"
+    # Set by a sponsor or project manager (item 8.4); the web shows it as a switch (item 9.6).
+    high_impact: bool = False
     created_at: datetime
 
 

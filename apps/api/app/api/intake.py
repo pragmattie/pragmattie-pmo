@@ -7,6 +7,8 @@ edit, submit or withdraw any request (work gets handed over); the audit row reco
   submitted date or wanted-by date. Requests without that date come last either way, and the id
   breaks ties so pages are stable.
 - `POST /requests` creates a `draft`; `requested_by` is the signed-in person, never the client.
+  `sponsor_user_id` (item 9.6) is optional and must name an active sponsor, or it is a 422.
+  `sponsor_active` says whether the named sponsor still is one (false when none is named).
 - `PATCH /requests/{id}` edits a draft only. Any other status is a 409.
 - `POST /requests/{id}/submit` moves a draft to `submitted`; `POST /requests/{id}/withdraw` moves a
   draft or submitted request to `withdrawn`. `declined` and `withdrawn` are final.
@@ -69,6 +71,7 @@ from app.models import (
     utcnow,
 )
 from app.models.intake import FINAL_STATUSES, READINESS_AREAS
+from app.roles import Role
 from app.schemas.common import DEFAULT_LIMIT, Limit, Offset, Page, paginate
 from app.schemas.intake import (
     DraftResult,
@@ -95,6 +98,7 @@ AUDIT_SUBJECT = "project_request"
 NOT_FOUND = "project request not found"
 STALE = "this request has changed since you read it; reload it and try again"
 BAD_CLIENT = "client_id must be an existing client"
+BAD_SPONSOR = "sponsor_user_id must be an active sponsor"
 FINAL = "a declined or withdrawn request is final and can't be changed"
 NOT_DRAFT_EDIT = "only a draft can be edited; this request must be returned to draft first"
 NOT_DRAFT_SUBMIT = "only a draft can be submitted"
@@ -221,6 +225,32 @@ def _check_client(db: Session, client_id: int | None) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_CLIENT)
 
 
+def active_sponsor(db: Session, user_id: int | None) -> User | None:
+    """The user, if they are an active sponsor; otherwise None. A request's sponsor is checked
+    when it is saved and again whenever it counts (item 9.6), as they may since have left."""
+    if user_id is None:
+        return None
+    user = db.get(User, user_id)
+    if user is None or not user.is_active or user.role != Role.SPONSOR:
+        return None
+    return user
+
+
+def _active_sponsor_ids(db: Session, ids: set[int]) -> set[int]:
+    """Which of these users are active sponsors, in one query (item 9.6)."""
+    if not ids:
+        return set()
+    stmt = select(User.id).where(
+        User.id.in_(ids), User.is_active.is_(True), User.role == Role.SPONSOR
+    )
+    return set(db.scalars(stmt))
+
+
+def _check_sponsor(db: Session, sponsor_user_id: int | None) -> None:
+    if sponsor_user_id is not None and active_sponsor(db, sponsor_user_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_SPONSOR)
+
+
 def _save(db: Session) -> None:
     try:
         db.flush()
@@ -247,12 +277,16 @@ def _names(db: Session, model: type, ids: set[int], name_column: Any) -> dict[in
 def _out(db: Session, rows: list[ProjectRequest]) -> list[RequestOut]:
     """Requests with their client's and requester's names (display name, never the email)."""
     clients = _names(db, Client, {r.client_id for r in rows if r.client_id}, Client.name)
-    people = _names(db, User, {r.requested_by for r in rows}, User.display_name)
+    ids = {r.requested_by for r in rows} | {r.sponsor_user_id for r in rows if r.sponsor_user_id}
+    people = _names(db, User, ids, User.display_name)
+    active = _active_sponsor_ids(db, {r.sponsor_user_id for r in rows if r.sponsor_user_id})
     return [
         RequestOut.model_validate(row).model_copy(
             update={
                 "client_name": clients.get(row.client_id) if row.client_id else None,
                 "requested_by_name": people.get(row.requested_by),
+                "sponsor_name": people.get(row.sponsor_user_id) if row.sponsor_user_id else None,
+                "sponsor_active": row.sponsor_user_id in active,
             }
         )
         for row in rows
@@ -297,6 +331,7 @@ def create_request(
     db: Annotated[Session, Depends(get_db)],
 ) -> RequestOut:
     _check_client(db, body.client_id)
+    _check_sponsor(db, body.sponsor_user_id)
     request = ProjectRequest(**body.model_dump(), requested_by=user.id, status="draft")
     db.add(request)
     db.flush()
@@ -363,6 +398,10 @@ def update_request(
         raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from None
     if "client_id" in changes:
         _check_client(db, fields.client_id)
+    # Only a changed sponsor is checked, so a draft whose sponsor has since been deactivated
+    # can still be edited; a new sponsor must be active.
+    if fields.sponsor_user_id != request.sponsor_user_id:
+        _check_sponsor(db, fields.sponsor_user_id)
 
     before = snapshot(request)
     for name, value in fields.model_dump().items():

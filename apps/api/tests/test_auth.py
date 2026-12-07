@@ -81,6 +81,7 @@ def test_correct_login_sets_cookies_and_returns_the_user(web, user):
         "display_name": "Ada Reviewer",
         "role": "project_manager",
         "actions": [
+            "high_impact:flag",
             "project:read",
             "project:write",
             "report:publish",

@@ -17,7 +17,7 @@ import {
   type Sort,
   SORTS,
 } from '../lib/intake'
-import { label } from '../lib/risks'
+import { label, type Person } from '../lib/risks'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -27,6 +27,8 @@ const router = useRouter()
 const canWrite = computed(() => auth.can('project:write'))
 
 const clients = ref<Client[]>([])
+// The active sponsors a request may name (item 9.6).
+const sponsors = ref<Person[]>([])
 const filters = reactive<QueueFilters>({ ...NO_QUEUE_FILTERS })
 const sort = ref<Sort>('submitted_at')
 const page = ref(1)
@@ -80,6 +82,13 @@ onMounted(async () => {
     clients.value = (await intakeApi.clients()).items
   } catch {
     // The queue still works; the client filter is just empty.
+  }
+  if (canWrite.value) {
+    try {
+      sponsors.value = (await intakeApi.sponsors()).items
+    } catch {
+      // A request can still be added; its sponsor is named later.
+    }
   }
   await load()
 })
@@ -217,6 +226,7 @@ const day = (value: string | null) => (value ? new Date(value).toLocaleDateStrin
       v-model="formOpen"
       :request="null"
       :clients="clients"
+      :sponsors="sponsors"
       :busy="busy"
       :error="formError"
       @save="create"

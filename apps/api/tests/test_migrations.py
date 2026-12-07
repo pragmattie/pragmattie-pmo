@@ -63,6 +63,7 @@ def test_migrations_upgrade_check_and_downgrade(tmp_path, monkeypatch):
             "fk_project_requests_client": "clients",
             "fk_project_requests_requested_by": "users",
             "fk_project_requests_project": "projects",
+            "fk_project_requests_sponsor_user": "users",
         }
         request_uniques = {
             uq["name"]: uq["column_names"]
@@ -921,5 +922,47 @@ def test_0037_downgrade_refuses_while_an_answer_from_v1s_record_exists(tmp_path,
             assert conn.exec_driver_sql("SELECT * FROM deliverable_acceptances").all() == before
             version = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
         assert version == "0037"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_0038_adds_a_request_sponsor_that_existing_requests_lack(tmp_path, monkeypatch):
+    """Item 9.6: existing requests get no sponsor; the downgrade drops the key and the column and
+    keeps every request."""
+    from app.config import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migrate.db'}")
+    get_settings.cache_clear()
+    try:
+        config = Config(str(API_DIR / "alembic.ini"))
+        command.upgrade(config, "0037")
+        engine = create_engine(get_settings().database_url)
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO users (id, email, display_name, password_hash, role, is_active, "
+                "failed_logins, created_at) VALUES (1, 'pm@pmo.example', 'P', 'x', "
+                "'project_manager', 1, 0, '2026-12-01')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO project_requests (id, title, asked_for, problem, outcome, uses_ai, "
+                "high_impact, requested_by, status, version, created_at, updated_at) VALUES "
+                "(1, 'T', 'A', 'P', 'O', 0, 0, 1, 'draft', 1, '2026-12-01', '2026-12-01')"
+            )
+        command.upgrade(config, "0038")
+        with engine.connect() as conn:
+            sponsor = conn.exec_driver_sql("SELECT sponsor_user_id FROM project_requests").all()
+        assert sponsor == [(None,)]
+        fks = {fk["name"] for fk in inspect(engine).get_foreign_keys("project_requests")}
+        assert "fk_project_requests_sponsor_user" in fks
+
+        command.downgrade(config, "0037")
+        inspector = inspect(engine)
+        columns = {c["name"] for c in inspector.get_columns("project_requests")}
+        assert "sponsor_user_id" not in columns
+        fks = {fk["name"] for fk in inspector.get_foreign_keys("project_requests")}
+        assert "fk_project_requests_sponsor_user" not in fks
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT id FROM project_requests").all() == [(1,)]
+        command.upgrade(config, "0038")
     finally:
         get_settings.cache_clear()
