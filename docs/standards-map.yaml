@@ -263,3 +263,7 @@ features:
     title: Seeded history names real records
     rules: [R5]
     notes: Seeded history rows name each subject by its real id; a seed-run table marks the current run, so finding it never scans the audit trail, which stays append-only.
+  - id: P9-decision-log-sql
+    title: Decision log filtered at the source
+    rules: [R5]
+    notes: Read-only; each source filters in SQL and only the page is built. Tested via the real writer of each kind; a decision in both audit and table is shown once.

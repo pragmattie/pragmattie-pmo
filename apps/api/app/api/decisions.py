@@ -40,8 +40,8 @@ router = APIRouter(tags=["decisions"])
 OWNERS = (Role.SPONSOR, Role.PROJECT_MANAGER)
 NOT_YOURS = "you can read the decisions of your own projects only"
 
-Kind = Annotated[str | None, Query(pattern=r"^[a-z_]{1,64}$")]
-Outcome = Annotated[str | None, Query(pattern=r"^[a-z_]{1,64}$")]
+Kind = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
+Outcome = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
 ProjectId = Annotated[int | None, Query(ge=1)]
 
 
@@ -111,10 +111,10 @@ def list_decisions(
     offset: Offset = 0,
 ) -> DecisionPageOut:
     scope = _scope(db, user, filters.project_id)
-    found = log.read(db, filters, scope)
+    found, total = log.page(db, filters, scope, limit=limit, offset=offset)
     return DecisionPageOut(
-        items=[_out(d) for d in found[offset : offset + limit]],
-        total=len(found),
+        items=[_out(d) for d in found],
+        total=total,
         limit=limit,
         offset=offset,
         kinds=[ChoiceOut(id=k, title=title) for k, title in log.KINDS.items()],
