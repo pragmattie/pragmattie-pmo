@@ -249,14 +249,6 @@ class Snapshot:
         """Oldest first."""
         return self._by_plan(PlanEstimateLine, plan_id, (PlanEstimateLine.id,))
 
-    def deliverable(self, deliverable_id: int) -> PlanDeliverable | None:
-        """A deliverable by id, from the scope's plans when it is there."""
-        for plan_id in self._plans():
-            for found in self.deliverables(plan_id):
-                if found.id == deliverable_id:
-                    return found
-        return self.db.get(PlanDeliverable, deliverable_id)
-
     # --- By deliverable, proposal and report
 
     def latest_acceptance(self, deliverable_id: int) -> DeliverableAcceptance | None:
