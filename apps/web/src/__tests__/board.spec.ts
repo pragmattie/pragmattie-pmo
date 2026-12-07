@@ -7,7 +7,10 @@ import {
   type Board,
   boardQuery,
   type Card,
+  filtersFromQuery,
+  filtersToQuery,
   HIGHLIGHT_MS,
+  lineLink,
   moneyText,
   movedKeys,
   reportText,
@@ -17,6 +20,7 @@ import {
   risksText,
   states,
   updatedText,
+  type Waiting,
 } from '../lib/board'
 import type { ProposalStatus } from '../lib/proposals'
 import { makeVuetify } from '../plugins/vuetify'
@@ -355,8 +359,10 @@ describe('the board page', () => {
   it('opens the request or project page from a card', async () => {
     vi.stubGlobal('fetch', signedInAs('auditor'))
     const { wrapper } = await mountAt('/board')
-    expect(wrapper.find('[data-test="card-project-2"]').attributes('href')).toBe('/projects/2')
-    expect(wrapper.find('[data-test="card-request-4"]').attributes('href')).toBe('/intake/4')
+    const link = (key: string) =>
+      wrapper.find(`[data-test="card-${key}"] [data-test="card-link"]`).attributes('href')
+    expect(link('project-2')).toBe('/projects/2')
+    expect(link('request-4')).toBe('/intake/4')
     wrapper.unmount()
   })
 
@@ -550,7 +556,202 @@ describe('board clarity (item 7.9)', () => {
   })
 })
 
+// A waiting line about the given subject, for the line-link tests (item 9.4).
+function line(step: string, subject_type: string, subject_id: number, count = 1): Waiting {
+  return {
+    step,
+    subject_type,
+    subject_id,
+    holder: 'person',
+    who: 'project_manager',
+    text: `Waiting: ${step} ${subject_type} ${subject_id}`,
+    due_at: null,
+    simulated: false,
+    count,
+    subject_ids: Array.from({ length: count }, (_, i) => subject_id + i),
+    next_column: null,
+    next_column_title: null,
+  }
+}
+
+// Each line type, the page it opens on.
+const LINES: [string, Waiting, string][] = [
+  ['the gate', line('pass_gate', 'project', 2), '/projects/2'],
+  ['a plan to draft', line('draft_plan', 'project', 2), '/projects/2'],
+  ['a report to draft', line('draft_status_report', 'project', 2), '/projects/2/status-reports'],
+  ['a closure report', line('draft_closure_report', 'project', 2), '/projects/2/closure'],
+  ['a risk', line('score_risk', 'risk', 11), '/risks?project=2&risk=11'],
+  ['a group of risks', line('score_risk', 'risk', 11, 3), '/risks?project=2'],
+  ['a deliverable', line('client_acceptance', 'deliverable', 6), '/projects/2'],
+  ['a proposal', line('submit_proposal', 'proposal', 8), '/projects/2'],
+  ['a change request', line('decide_change', 'change_request', 9), '/projects/2'],
+  [
+    'a report to publish',
+    line('publish_status_report', 'status_report', 31),
+    '/projects/2/status-reports?report=31',
+  ],
+  [
+    'a report unread',
+    line('report_unread', 'status_report', 31),
+    '/projects/2/status-reports/31/executive',
+  ],
+  ['an ethics review', line('ethics_review', 'project', 2), '/projects/2'],
+]
+
+describe('a link on every line (item 9.4)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('links each line type to the page that shows its item, and the link works', async () => {
+    const project = card({ waiting: LINES.map(([, w]) => w) })
+    vi.stubGlobal('fetch', signedInAs('sponsor', [makeBoard([project, REQUEST])]))
+    const { wrapper, router } = await mountAt('/board')
+    const links = wrapper.findAll('[data-test="card-project-2"] [data-test="waiting-link"]')
+    expect(links.map((l) => l.attributes('href'))).toEqual(LINES.map(([, , href]) => href))
+    // A request's line opens the request.
+    const requestLine = wrapper.find('[data-test="card-request-4"] [data-test="waiting-link"]')
+    expect(requestLine.attributes('href')).toBe('/intake/4')
+    // Each resolves to a real page, not the catch-all home.
+    for (const [what, , href] of LINES) {
+      const found = router.resolve(href)
+      expect(found.name, what).not.toBe('home')
+      expect(found.matched.length, what).toBeGreaterThan(0)
+    }
+    await links[4].trigger('click')
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/risks?project=2&risk=11'),
+    )
+    wrapper.unmount()
+  })
+
+  it('links every line, on every card', async () => {
+    vi.stubGlobal('fetch', signedInAs('sponsor'))
+    const { wrapper } = await mountAt('/board')
+    const lines = wrapper.findAll('[data-test^="waiting-person"], [data-test^="waiting-agent"]')
+    expect(lines.length).toBeGreaterThan(0)
+    for (const l of lines) expect(l.find('a[data-test="waiting-link"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('filters in the address (item 9.4)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  type Filters = Record<string, unknown>
+  const filtersOf = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) =>
+    (wrapper.findComponent({ name: 'BoardView' }).vm as unknown as { filters: Filters }).filters
+
+  it('puts the filters in the address, and the copied address shows the same board', async () => {
+    const fetch = signedInAs('sponsor')
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper, router } = await mountAt('/board')
+    const filters = filtersOf(wrapper)
+    filters.client_id = 5
+    filters.waiting = 'person'
+    filters.show_stopped = true
+    await flushPromises()
+    const address = '/board?client_id=5&waiting=person&show_stopped=true'
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(address))
+    const asked = boardCalls(fetch).at(-1)
+    wrapper.unmount()
+    document.body.innerHTML = ''
+
+    // A refresh, or the address opened in a new tab: a new app on the same address.
+    const again = signedInAs('sponsor')
+    vi.stubGlobal('fetch', again)
+    const opened = await mountAt(address)
+    expect(boardCalls(again)).toEqual([asked])
+    expect(filtersOf(opened.wrapper)).toEqual({
+      client_id: 5,
+      project_manager: null,
+      waiting: 'person',
+      show_stopped: true,
+    })
+    expect(opened.router.currentRoute.value.fullPath).toBe(address)
+    opened.wrapper.unmount()
+  })
+
+  it('shows the same board on Back to it', async () => {
+    vi.stubGlobal('fetch', signedInAs('sponsor'))
+    const { wrapper, router } = await mountAt('/board')
+    filtersOf(wrapper).project_manager = 'Pat Lee'
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/board?project_manager=Pat+Lee'),
+    )
+    await router.push('/projects/2')
+    await flushPromises()
+    router.back()
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/board?project_manager=Pat+Lee'),
+    )
+    await flushPromises()
+    expect(filtersOf(wrapper).project_manager).toBe('Pat Lee')
+    wrapper.unmount()
+  })
+
+  it('ignores values that are not valid or not on the board', async () => {
+    const fetch = signedInAs('sponsor')
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper } = await mountAt(
+      '/board?client_id=abc&waiting=everyone&show_stopped=yes&colour=red',
+    )
+    expect(wrapper.find('[data-test="board-error"]').exists()).toBe(false)
+    expect(boardCalls(fetch)).toEqual(['/api/v1/board'])
+    expect(filtersOf(wrapper)).toEqual({
+      client_id: null,
+      project_manager: null,
+      waiting: null,
+      show_stopped: false,
+    })
+    wrapper.unmount()
+    document.body.innerHTML = ''
+
+    // Well formed, but a client and project manager the board doesn't offer.
+    const unknown = signedInAs('sponsor')
+    vi.stubGlobal('fetch', unknown)
+    const opened = await mountAt('/board?client_id=99&project_manager=Nobody&waiting=agent')
+    await flushPromises()
+    expect(filtersOf(opened.wrapper)).toEqual({
+      client_id: null,
+      project_manager: null,
+      waiting: 'agent',
+      show_stopped: false,
+    })
+    await vi.waitFor(() =>
+      expect(opened.router.currentRoute.value.fullPath).toBe('/board?waiting=agent'),
+    )
+    expect(boardCalls(unknown).at(-1)).toBe('/api/v1/board?waiting=agent')
+    opened.wrapper.unmount()
+  })
+})
+
 describe('the board helpers', () => {
+  it('reads the filters from a query, ignoring what is not valid', () => {
+    expect(filtersFromQuery({ client_id: '5', project_manager: 'Pat Lee', waiting: 'agent' })).toEqual(
+      { client_id: 5, project_manager: 'Pat Lee', waiting: 'agent', show_stopped: false },
+    )
+    expect(
+      filtersFromQuery({ client_id: ['5', '6'], waiting: 'x', show_stopped: 'true', project_manager: '' }),
+    ).toEqual({ client_id: null, project_manager: null, waiting: null, show_stopped: true })
+    for (const bad of ['0', '-1', '1.5', '1e3', ' 5', '99999999999']) {
+      expect(filtersFromQuery({ client_id: bad }).client_id, bad).toBeNull()
+    }
+    expect(filtersToQuery({ client_id: 5, project_manager: null, waiting: 'person', show_stopped: false }))
+      .toEqual({ client_id: '5', waiting: 'person' })
+  })
+
+  it("links a request's every line to the request", () => {
+    expect(lineLink({ kind: 'request', id: 4 }, line('ethics_review', 'request', 4))).toEqual({
+      name: 'request',
+      params: { id: 4 },
+    })
+  })
+
   it('words every proposal status, none as a raw code', () => {
     const every: ProposalStatus[] = [
       'draft',

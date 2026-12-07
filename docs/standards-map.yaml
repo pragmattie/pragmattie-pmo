@@ -271,3 +271,7 @@ features:
     title: Agent registry in SQL
     rules: [R2, R5]
     notes: Holds counted in SQL from audit rows; each run links to its exact decision. A switch on a stale view, or racing another admin, gets 409 and records nothing.
+  - id: P9-board-links
+    title: Board filters in the address and a link on every line
+    rules: [R1]
+    notes: Read-only; filters live in the query string, invalid ones ignored. Each line opens the page that shows its item, where a person decides.

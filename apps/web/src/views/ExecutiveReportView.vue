@@ -49,6 +49,9 @@ const detailed = computed(() => ({
   params: { id: String(projectId.value) },
   query: { report: String(reportId.value) },
 }))
+// Opened directly (a sponsor's link or a new tab), Back leads to the status report it shows
+// (item 9.4), as the other report pages lead to theirs.
+const parent = computed(() => ({ title: 'Status report', to: detailed.value }))
 
 function print() {
   window.print()
@@ -57,7 +60,7 @@ function print() {
 
 <template>
   <v-container class="py-6 executive-page print-one-page" data-test="executive">
-    <BackButton />
+    <BackButton :parent="parent" />
     <div class="d-flex flex-wrap align-center ga-2 mb-4 no-print">
       <v-btn variant="text" :to="detailed" data-test="executive-detailed">Detailed report</v-btn>
       <v-spacer />
