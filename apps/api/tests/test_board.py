@@ -2,11 +2,13 @@
 (the orchestrator's next steps), the summary, the filters and who may read it. No test calls a
 model."""
 
+import itertools
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from test_intake import add_value_case
 from test_orchestrator import (
@@ -44,6 +46,7 @@ from app.models import (
     ProjectPlan,
     ProjectProposal,
     ProjectRequest,
+    User,
     utcnow,
 )
 from app.orchestrator import StepAction, hold, next_steps
@@ -776,3 +779,52 @@ def test_grouping_keeps_the_first_order_and_counts():
         ("report_unread", 1, (9,)),
     ]
     assert found[0].text == "Waiting on the sponsor: 2 risks to score"
+
+
+# --- A fixed number of statements (item 9.7)
+
+
+def _worlds(db: Session, monkeypatch, copies: int) -> None:
+    """`copies` more of the orchestrator tests' world: a subject in every state that has a next
+    step, from requests through planning, delivery (deliverables, reports, risks, proposals and
+    change requests) to closure. Each copy has its own users."""
+    import test_orchestrator
+
+    real = test_orchestrator._user
+    names = itertools.count(len(db.scalars(select(User.id)).all()))
+
+    def user(db, role="project_manager", name="pm"):
+        return real(db, role, f"{name}-{next(names)}")
+
+    monkeypatch.setattr(test_orchestrator, "_user", user)
+    for _ in range(copies):
+        _world(db)
+    monkeypatch.setattr(test_orchestrator, "_user", real)
+
+
+def _statements(web: TestClient) -> tuple[int, int]:
+    """The statements one read of the board runs, and how many cards it shows."""
+    found: list[str] = []
+
+    def count(_conn, _cursor, statement, *_args) -> None:
+        found.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        body = _get(web)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    return len(found), len(_api_cards(body))
+
+
+def test_the_board_runs_the_same_statements_however_large_the_portfolio(
+    db, web, sign_in, settings, monkeypatch
+):
+    _worlds(db, monkeypatch, 1)
+    sign_in(web, db, "sponsor")
+    _statements(web)  # the first read of the policies and the session
+    small, small_cards = _statements(web)
+    _worlds(db, monkeypatch, 3)
+    large, large_cards = _statements(web)
+    assert large_cards == 4 * small_cards
+    assert large == small, (small, large)

@@ -58,7 +58,7 @@ from app.models.proposal import TEXT_SECTIONS
 from app.models.report import SECTIONS, StatusReportRead
 from app.orchestrator import NO_AGENT, StepAction, next_steps, run_pass
 from app.policy import load_reporting
-from app.risks import drop_stale_suggestion, snapshot
+from app.risks import drop_stale_suggestion, risk_policy, snapshot
 
 REQUEST = {
     "title": "Warehouse forecasting pilot",
@@ -2088,3 +2088,20 @@ def test_no_agent_ever_takes_a_report_flag():
     assert {"report_overdue_pm", "report_overdue_sponsor", "report_unread"} <= (
         orchestrator.PERSON_ONLY
     )
+
+
+def test_next_steps_match_each_subjects_own_steps(db, rules, settings):
+    """Item 9.7: the batched read of every subject gives each subject exactly the steps it gets
+    on its own, in the same order."""
+    _world(db)
+    now = utcnow()
+    steps = next_steps(db, rules, risk_rules=risk_policy(), now=now)
+    by_subject: dict[tuple[str, int], list] = {}
+    for step in steps:
+        by_subject.setdefault((step.subject_type, step.subject_id), []).append(step)
+    assert len(by_subject) > 20
+    for (subject_type, subject_id), found in by_subject.items():
+        alone = orchestrator.subject_steps(
+            db, rules, subject_type, subject_id, risk_rules=risk_policy(), now=now
+        )
+        assert alone == found, (subject_type, subject_id)
