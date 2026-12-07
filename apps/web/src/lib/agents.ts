@@ -3,7 +3,7 @@
 // policy files and settings by a person, never here. The API holds every rule: the switch only
 // turns an agent off, and only an admin may use it.
 
-import { call } from './risks'
+import { ApiError, call } from './risks'
 
 export type StepMode = 'agent' | 'window' | 'person'
 export type RunMode = 'off' | 'shadow' | 'enforce'
@@ -84,11 +84,19 @@ const base = '/api/v1/agents'
 
 export const agentApi = {
   list: () => call<AgentList>(base),
-  switch: (name: string, on: boolean, reason: string) =>
+  get: (name: string) => call<AgentDetail>(`${base}/${encodeURIComponent(name)}`),
+  // `expectedMode` is the status the admin saw: if another admin has switched the agent since,
+  // the API answers 409 with the current mode and who changed it, and records nothing.
+  switch: (name: string, on: boolean, reason: string, expectedMode: AgentStatus) =>
     call<AgentDetail>(`${base}/${encodeURIComponent(name)}/switch`, {
       method: 'POST',
-      body: JSON.stringify({ on, reason }),
+      body: JSON.stringify({ on, reason, expected_mode: expectedMode }),
     }),
+}
+
+// A switch the API refused because the agent changed meanwhile (or the policy disables it).
+export function isConflict(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409
 }
 
 export const STATUS_TEXT: Record<AgentStatus, string> = {
@@ -129,11 +137,9 @@ export function runWarning(registry: Pick<Registry, 'orchestrator_mode' | 'agent
   return `${notes.join('. ')}. No agent acts, whatever its switch says.`
 }
 
-// The decision log filtered to a run's day (and project, when it has one).
+// The decision log opened at the run's own decision. No filters, so the decision is always in
+// the view of anyone who may read the registry's run history.
 export function decisionLink(run: AgentRun): Record<string, string> | null {
   if (!run.decision_ref) return null
-  const day = run.when.slice(0, 10)
-  const query: Record<string, string> = { who: 'agent', date_from: day, date_to: day }
-  if (run.project_id !== null) query.project = String(run.project_id)
-  return query
+  return { ref: run.decision_ref }
 }

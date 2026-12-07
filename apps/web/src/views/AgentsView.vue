@@ -49,7 +49,7 @@ async function submit(agent: Agent) {
   if (target === null || f.reason.trim().length < REASON_MIN) return
   f.saving = true
   try {
-    await store.switchAgent(agent.name, target, f.reason.trim())
+    await store.switchAgent(agent.name, target, f.reason.trim(), agent.status)
     f.open = false
     f.reason = ''
     f.error = ''

@@ -64,6 +64,10 @@ export interface DecisionPage {
   kinds: Choice[]
   outcomes: Choice[]
   projects: ProjectChoice[]
+  // The decision asked for with `ref`, when it is on this page (then `offset` is its page's);
+  // null, with `ref_found` false, when it isn't in the reader's view under these filters.
+  ref: string | null
+  ref_found: boolean
 }
 
 export interface DecisionFilters {
@@ -209,6 +213,14 @@ export function recorded(value: unknown): string {
 }
 
 export const PAGE_SIZE = 50
+export const NOT_IN_VIEW = "That decision isn't in your view"
+
+// The decision a link asks to open (`?ref=audit:41`), or null when none or not a ref.
+export function refFromQuery(query: LocationQuery): string | null {
+  const value = query.ref
+  const ref = Array.isArray(value) ? value[0] : value
+  return typeof ref === 'string' && /^[a-z_]{1,64}:\d{1,18}$/.test(ref) ? ref : null
+}
 
 function params(filters: DecisionFilters): URLSearchParams {
   return new URLSearchParams(filtersToQuery(filters))
@@ -221,10 +233,12 @@ export function csvPath(filters: DecisionFilters): string {
 }
 
 export const decisionApi = {
-  list: (filters: DecisionFilters, page: number, perPage = PAGE_SIZE) => {
+  // With `ref` (a decision's `source_ref`), the API answers with the page holding it instead.
+  list: (filters: DecisionFilters, page: number, perPage = PAGE_SIZE, ref: string | null = null) => {
     const query = params(filters)
     query.set('limit', String(perPage))
     query.set('offset', String((page - 1) * perPage))
+    if (ref) query.set('ref', ref)
     return call<DecisionPage>(`/api/v1/decisions?${query.toString()}`)
   },
   // The CSV of the current filter, fetched with the session so the API checks access, then

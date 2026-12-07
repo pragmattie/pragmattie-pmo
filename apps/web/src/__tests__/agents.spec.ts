@@ -81,13 +81,27 @@ function json(body: unknown, status = 200) {
   })
 }
 
-function api(role: string, found: AgentList = registry()) {
+const CHANGED =
+  'this agent was changed by Other Admin while you were looking: it is now switched off. ' +
+  'Nothing was recorded; check it and try again'
+
+function api(role: string, found: AgentList = registry(), conflict = false) {
   const user = { id: 7, email: `${role}@pmo.example`, display_name: 'Test User', role, actions: ACTIONS[role] }
   return vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/v1/auth/me') return json(user)
     if (path === '/api/v1/health') return json({ status: 'ok', version: '0.1.0' })
     if (path === '/api/v1/inbox/count') return json({ count: 0 })
     if (path === '/api/v1/agents') return json(found)
+    if (path === '/api/v1/agents/risk_agent' && conflict) {
+      const changed = agent({
+        status: 'switched_off',
+        switch: { on: false, reason: 'Switched off by the other admin', changed_by: 'Other Admin', changed_at: '2027-01-05T10:00:00' },
+      })
+      return json({ ...found, agent: changed })
+    }
+    if (path === '/api/v1/agents/risk_agent/switch' && init?.method === 'POST' && conflict) {
+      return json({ detail: CHANGED }, 409)
+    }
     if (path === '/api/v1/agents/risk_agent/switch' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body))
       const switched = agent({
@@ -184,10 +198,34 @@ describe('agents page', () => {
     expect(JSON.parse(String(post![1]!.body))).toEqual({
       on: false,
       reason: 'Paused while its prompt is reviewed',
+      expected_mode: 'on',
     })
     expect(wrapper.get('[data-test="status-risk_agent"]').text()).toBe('Switched off here')
     expect(wrapper.get('[data-test="switch-note-risk_agent"]').text()).toContain('Paused while')
     expect(wrapper.get('[data-test="switch-risk_agent"]').text()).toContain('Switch on')
+  })
+
+  it("shows a 409's message and refreshes the agent when someone switched it meanwhile", async () => {
+    const fetch = api('admin', registry(), true)
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper } = await mountAt('/agents')
+    await wrapper.get('[data-test="switch-risk_agent"]').trigger('click')
+    await wrapper
+      .get('[data-test="switch-reason-risk_agent"] textarea')
+      .setValue('Paused while its prompt is reviewed')
+    await wrapper.get('[data-test="switch-confirm-risk_agent"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="switch-form-risk_agent"]').text()).toContain(CHANGED)
+    expect(fetch.mock.calls.some(([path]) => path === '/api/v1/agents/risk_agent')).toBe(true)
+    expect(wrapper.get('[data-test="status-risk_agent"]').text()).toBe('Switched off here')
+    expect(wrapper.get('[data-test="switch-note-risk_agent"]').text()).toContain('Other Admin')
+  })
+
+  it('links each run to its decision', async () => {
+    vi.stubGlobal('fetch', api('auditor'))
+    const { wrapper } = await mountAt('/agents')
+    const link = wrapper.get('[data-test="run-link-41"]')
+    expect(decodeURIComponent(link.attributes('href')!)).toBe('/decisions?ref=audit:41')
   })
 
   it('is not in the menu for a sponsor, and its address leads home', async () => {
@@ -211,14 +249,9 @@ describe('agent helpers', () => {
     expect(runWarning({ orchestrator_mode: 'enforce', agent_mode: 'shadow' })).toContain('AGENT_MODE=shadow')
   })
 
-  it("links a run to the decision log on its day and project", () => {
+  it('links a run to its exact entry in the decision log', () => {
     const run = agent().recent_runs[0] as AgentRun
-    expect(decisionLink(run)).toEqual({
-      who: 'agent',
-      date_from: '2027-01-04',
-      date_to: '2027-01-04',
-      project: '2',
-    })
+    expect(decisionLink(run)).toEqual({ ref: 'audit:41' })
     expect(decisionLink({ ...run, decision_ref: null })).toBeNull()
   })
 })
