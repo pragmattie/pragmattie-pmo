@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import {
   type Client,
@@ -59,6 +59,17 @@ function fromRequest(request: ProjectRequest): RequestInput {
 }
 
 const form = reactive<RequestInput>(blank())
+
+// The sponsor list holds only active sponsors. A draft whose sponsor has since been deactivated
+// keeps them, so they are listed by name and marked inactive rather than shown as an unknown id.
+const sponsorItems = computed<Person[]>(() => {
+  const items = props.sponsors ?? []
+  const request = props.request
+  const id = request?.sponsor_user_id
+  if (!request || id == null || items.some((person) => person.id === id)) return items
+  const name = request.sponsor_name ?? 'Former sponsor'
+  return [...items, { id, display_name: `${name} (inactive)` } as Person]
+})
 const formRef = ref<{ validate: () => Promise<{ valid: boolean }> } | null>(null)
 
 watch(
@@ -139,7 +150,7 @@ async function submit() {
               <v-select
                 v-model="form.sponsor_user_id"
                 label="Sponsor (optional)"
-                :items="sponsors ?? []"
+                :items="sponsorItems"
                 item-title="display_name"
                 item-value="id"
                 clearable

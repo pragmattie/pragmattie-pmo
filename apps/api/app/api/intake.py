@@ -398,7 +398,9 @@ def update_request(
         raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from None
     if "client_id" in changes:
         _check_client(db, fields.client_id)
-    if "sponsor_user_id" in changes:
+    # Only a changed sponsor is checked, so a draft whose sponsor has since been deactivated
+    # can still be edited; a new sponsor must be active.
+    if fields.sponsor_user_id != request.sponsor_user_id:
         _check_sponsor(db, fields.sponsor_user_id)
 
     before = snapshot(request)

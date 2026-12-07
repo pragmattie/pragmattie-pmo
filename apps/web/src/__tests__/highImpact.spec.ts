@@ -256,4 +256,47 @@ describe("the request form's sponsor", () => {
     expect(saved.sponsor_user_id).toBe(2)
     wrapper.unmount()
   })
+
+  it('names a sponsor who is no longer active and keeps them on save', async () => {
+    const vuetify = makeVuetify()
+    const named = {
+      id: 1,
+      title: 'Forecast pilot',
+      client_id: null,
+      client_name: null,
+      asked_for: 'A forecast',
+      problem: 'Stock-outs',
+      outcome: 'Fewer stock-outs',
+      budget_low: null,
+      budget_high: null,
+      wanted_by: null,
+      uses_ai: true,
+      known_risks: null,
+      sponsor_user_id: 3,
+      sponsor_name: 'Gale Former',
+      sponsor_active: false,
+      requested_by: ME,
+      requested_by_name: 'Pat Manager',
+      status: 'draft',
+      submitted_at: null,
+      version: 1,
+      created_at: '2026-12-01T09:00:00',
+      updated_at: '2026-12-01T09:00:00',
+    } as ProjectRequest
+    const sponsors = [{ id: 2, display_name: 'Sam Sponsor' }]
+    const wrapper = mount(RequestForm, {
+      props: { modelValue: true, request: named, clients: [], sponsors, busy: false, error: '' },
+      global: { plugins: [vuetify] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="field-sponsor"]')?.textContent).toContain(
+      'Gale Former (inactive)',
+    )
+    ;(document.body.querySelector('[data-test="form-save"]') as HTMLElement).click()
+    await flushPromises()
+    const [[saved]] = wrapper.emitted('save') as [[Record<string, unknown>]]
+    expect(saved.sponsor_user_id).toBe(3)
+    wrapper.unmount()
+  })
 })

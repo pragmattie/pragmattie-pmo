@@ -276,6 +276,30 @@ def test_a_request_sponsor_must_be_an_active_sponsor(web, db, pm, sign_in, who):
     assert len(_audit(db)) == 1
 
 
+def test_a_draft_whose_sponsor_was_deactivated_can_still_be_edited(web, db, pm, sign_in):
+    """Only a changed sponsor is checked: the web sends the unchanged sponsor on every save."""
+    sponsor = sign_in(TestClient(app), db, "sponsor")
+    rid = _create(web, sponsor_user_id=sponsor.id).json()["id"]
+    sponsor.is_active = False
+    db.commit()
+
+    edit = web.patch(
+        f"{URL}/{rid}",
+        json={"version": 1, "title": "Renamed pilot", "sponsor_user_id": sponsor.id},
+    )
+    assert edit.status_code == 200, edit.text
+    assert (edit.json()["title"], edit.json()["sponsor_user_id"]) == ("Renamed pilot", sponsor.id)
+    assert edit.json()["sponsor_active"] is False
+
+    gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+    gone.is_active = False
+    db.commit()
+    swap = web.patch(f"{URL}/{rid}", json={"version": 2, "sponsor_user_id": gone.id})
+    assert swap.status_code == 422
+    assert swap.json()["detail"] == "sponsor_user_id must be an active sponsor"
+    assert web.get(f"{URL}/{rid}").json()["sponsor_user_id"] == sponsor.id
+
+
 def test_a_draft_is_edited_submitted_and_withdrawn_with_one_audit_row_each(web, db, pm):
     rid = _ready(web, pm)
 
