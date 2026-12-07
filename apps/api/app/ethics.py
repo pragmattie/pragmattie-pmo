@@ -269,7 +269,9 @@ def inputs(db: Source, subject_type: str, row: Any) -> dict[str, Any]:
         plan = snap.plan(row.id)
         data["plan"] = None
         if plan is not None:
-            milestones = [m.name for m in snap.milestones(plan.id)]
+            # Read in id order, as before the snapshot (which keeps them in date order).
+            by_id = sorted(snap.milestones(plan.id), key=lambda m: m.id)
+            milestones = [m.name for m in by_id]
             deliverables = [d.name for d in snap.deliverables(plan.id)]
             data["plan"] = {
                 "scope_in": plan.scope_in,
