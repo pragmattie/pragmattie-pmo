@@ -38,7 +38,6 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import autonomy
@@ -361,12 +360,10 @@ def criterion(seat_now: Seat) -> tuple[bool, str] | None:
 # --- Who may act
 
 
-def reviewers_on_staff(db: Session) -> bool:
-    """Whether an active user holds the ethics reviewer role: then a person takes the seat."""
-    stmt = select(func.count(User.id)).where(
-        User.role == Role.ETHICS_REVIEWER, User.is_active.is_(True)
-    )
-    return (db.scalar(stmt) or 0) > 0
+def reviewers_on_staff(db: Source) -> bool:
+    """Whether an active user holds the ethics reviewer role: then a person takes the seat.
+    `db` is a session or a snapshot; the query lives in `Snapshot.reviewers_on_staff`."""
+    return of(db).reviewers_on_staff()
 
 
 def simulated_can_act(policy: autonomy.AutonomyPolicy, settings: Settings) -> bool:
