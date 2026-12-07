@@ -104,3 +104,68 @@ export const ethicsApi = {
       body: JSON.stringify({ reason }),
     }),
 }
+
+// The high-impact flag (items 8.4, 9.6): high-impact AI work gets an ethics review at its gate.
+// Sponsors and project managers hold `high_impact:flag`. While the gate is open, the switch is
+// editable only for a person the API would let change it now:
+// - setting it: on a request, the one who raised it; on a project, its own sponsor or project
+//   manager (anyone holding the permission, when the project names neither);
+// - clearing it: a sponsor only; the project's own, or the request's own when it names one.
+// Everyone else sees the state read-only. The API checks every rule again, and also refuses to
+// clear the flag while a review round is open.
+export interface HighImpactRequest {
+  status: string
+  requested_by: number
+  sponsor_user_id?: number | null
+  high_impact?: boolean
+}
+
+export interface HighImpactProject {
+  stage: string
+  origin?: string
+  sponsor_user_id: number | null
+  pm_user_id: number | null
+  high_impact?: boolean
+}
+
+export const HIGH_IMPACT_FLAG = 'high_impact:flag'
+
+export function highImpactReason(subject: EthicsSubject): string {
+  const gate = subject === 'request' ? 'approval' : 'go-ahead'
+  return (
+    `High-impact AI work needs an ethics review before it passes the ${gate} gate. ` +
+    'Only the sponsor clears the flag.'
+  )
+}
+
+export function gateOpen(subject: EthicsSubject, row: HighImpactRequest | HighImpactProject) {
+  if (subject === 'request') return ['draft', 'submitted'].includes((row as HighImpactRequest).status)
+  const project = row as HighImpactProject
+  return project.stage === 'planning' && project.origin !== 'imported'
+}
+
+export function mayFlag(
+  subject: EthicsSubject,
+  row: HighImpactRequest | HighImpactProject,
+  user: { id: number; role: string; actions?: string[] } | null | undefined,
+): boolean {
+  if (!user || !user.actions?.includes(HIGH_IMPACT_FLAG) || !gateOpen(subject, row)) return false
+  if (row.high_impact) {
+    if (user.role !== 'sponsor') return false
+    const sponsor = row.sponsor_user_id ?? null
+    if (subject === 'project') return sponsor === user.id
+    return sponsor === null || sponsor === user.id
+  }
+  if (subject === 'request') return (row as HighImpactRequest).requested_by === user.id
+  const project = row as HighImpactProject
+  const named = [project.sponsor_user_id, project.pm_user_id].filter((id) => id !== null)
+  return named.length === 0 || named.includes(user.id)
+}
+
+export const highImpactApi = {
+  set: (subject: EthicsSubject, id: number, highImpact: boolean) =>
+    call<{ subject_type: EthicsSubject; subject_id: number; high_impact: boolean }>(
+      `/api/v1/${subject === 'request' ? 'requests' : 'projects'}/${id}/high-impact`,
+      { method: 'PUT', body: JSON.stringify({ high_impact: highImpact }) },
+    ),
+}

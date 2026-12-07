@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import GateSection from '../components/GateSection.vue'
+import HighImpactSwitch from '../components/HighImpactSwitch.vue'
 import PageTrail from '../components/PageTrail.vue'
 import ReadinessSection from '../components/ReadinessSection.vue'
 import RequestForm from '../components/RequestForm.vue'
@@ -21,7 +22,7 @@ import {
   REQUEST_CONFLICT,
   type RequestInput,
 } from '../lib/intake'
-import { ApiError, changedFields, type HistoryEntry, label } from '../lib/risks'
+import { ApiError, changedFields, type HistoryEntry, label, type Person } from '../lib/risks'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -32,6 +33,7 @@ const request = ref<ProjectRequest | null>(null)
 const history = ref<HistoryEntry[]>([])
 const historyTotal = ref(0)
 const clients = ref<Client[]>([])
+const sponsors = ref<Person[]>([])
 const message = ref('')
 const messageType = ref<'error' | 'warning' | 'success'>('success')
 // What a request still needs before it can be submitted, when the API lists it.
@@ -69,6 +71,7 @@ const fields = computed<[string, string][]>(() => {
     ['Wanted by', r.wanted_by ?? 'Not given'],
     ['Uses AI', r.uses_ai ? 'Yes' : 'No'],
     ['Risks already seen', r.known_risks ?? 'None given'],
+    ['Sponsor', r.sponsor_name ?? 'Not named'],
     ['Requested by', r.requested_by_name ?? `User ${r.requested_by}`],
     ['Submitted', r.submitted_at ? new Date(r.submitted_at).toLocaleString() : 'Not yet'],
   ]
@@ -102,6 +105,11 @@ onMounted(async () => {
       clients.value = (await intakeApi.clients()).items
     } catch {
       // Editing still works without the client list; only the client can't be changed.
+    }
+    try {
+      sponsors.value = (await intakeApi.sponsors()).items
+    } catch {
+      // Likewise without the sponsor list; only the sponsor can't be changed.
     }
   }
 })
@@ -204,6 +212,12 @@ async function sectionConflict(text: string, items: string[] = []) {
   show(text.includes('changed') ? REQUEST_CONFLICT : text, 'warning', items)
 }
 
+// The flag changed the request's version, and adds or drops the ethics review at its gate.
+async function highImpactChanged(highImpact: boolean) {
+  await load()
+  show(highImpact ? 'Flagged as high impact.' : 'High-impact flag cleared.', 'success')
+}
+
 // A gate decision changed the request's status and version: reload it and its history.
 async function gateDecided(text: string) {
   await load()
@@ -276,6 +290,13 @@ function describe(entry: HistoryEntry): string {
         </template>
       </dl>
 
+      <HighImpactSwitch
+        subject="request"
+        :subject-id="request.id"
+        :row="request"
+        @changed="highImpactChanged"
+      />
+
       <ValueCaseSection
         :request="request"
         :can-write="canWrite"
@@ -328,6 +349,7 @@ function describe(entry: HistoryEntry): string {
       v-model="formOpen"
       :request="request"
       :clients="clients"
+      :sponsors="sponsors"
       :busy="busy"
       :error="formError"
       @save="save"

@@ -6,6 +6,7 @@ import BackButton from '../components/BackButton.vue'
 import ChangesSection from '../components/ChangesSection.vue'
 import DeliverySection from '../components/DeliverySection.vue'
 import GateSection from '../components/GateSection.vue'
+import HighImpactSwitch from '../components/HighImpactSwitch.vue'
 import PageTrail from '../components/PageTrail.vue'
 import PlanSection from '../components/PlanSection.vue'
 import ProposalSection from '../components/ProposalSection.vue'
@@ -57,6 +58,15 @@ const atAcceptance = computed(
 const atCloseOut = computed(
   () => !!project.value && ['closure', 'closed'].includes(project.value.stage),
 )
+
+// A changed high-impact flag adds or drops the ethics review at the go-ahead gate: reload the
+// gate (its `version` prop) without reloading the whole page.
+const gateRefresh = ref(0)
+function highImpactChanged(highImpact: boolean) {
+  if (project.value) project.value = { ...project.value, high_impact: highImpact }
+  gateRefresh.value += 1
+  show(highImpact ? 'Flagged as high impact.' : 'High-impact flag cleared.', 'success')
+}
 
 function gateLoaded(gate: AnyGate) {
   baseline.value = 'baseline' in gate ? gate.baseline : null
@@ -208,6 +218,12 @@ watch(projectId, load, { immediate: true })
         <span v-if="project.client_name">Client: {{ project.client_name }}.</span>
         Sponsor: {{ project.sponsor }}. Project manager: {{ project.pm }}.
       </p>
+      <HighImpactSwitch
+        subject="project"
+        :subject-id="project.id"
+        :row="project"
+        @changed="highImpactChanged"
+      />
 
       <section class="mb-6" data-test="brief">
         <h2 class="text-subtitle-1 mb-2">Brief</h2>
@@ -264,6 +280,7 @@ watch(projectId, load, { immediate: true })
       <GateSection
         subject="project"
         :subject-id="project.id"
+        :version="gateRefresh"
         :read-only="imported"
         class="mb-6"
         @loaded="gateLoaded"

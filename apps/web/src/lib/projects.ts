@@ -19,6 +19,8 @@ export interface ProjectDetail {
   request_id: number | null
   // `imported` from another product's record (item 8.5): read-only.
   origin: 'native' | 'imported'
+  // High-impact AI work: an ethics review at the go-ahead gate (items 8.4, 9.6).
+  high_impact?: boolean
   created_at: string
 }
 
