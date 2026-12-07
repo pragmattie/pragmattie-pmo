@@ -105,13 +105,6 @@ export function boardQuery(filters: BoardFilters): string {
   return query ? `?${query}` : ''
 }
 
-export const NO_FILTERS: BoardFilters = {
-  client_id: null,
-  project_manager: null,
-  waiting: null,
-  show_stopped: false,
-}
-
 // One query value as a string, or null when it is missing, repeated or empty.
 function one(value: LocationQuery[string] | undefined): string | null {
   return typeof value === 'string' && value !== '' ? value : null
