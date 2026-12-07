@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
 import {
@@ -8,9 +9,13 @@ import {
   boardApi,
   cardLink,
   ethicsSimulated,
+  filtersFromQuery,
+  filtersToQuery,
   HIGHLIGHT_MS,
   healthColor,
   healthText,
+  knownFilters,
+  lineLink,
   moneyText,
   movedKeys,
   NOTHING_WAITING,
@@ -19,6 +24,7 @@ import {
   RATING_COLORS,
   reportText,
   risksText,
+  sameFilters,
   states,
   updatedText,
   WAITING_CHOICES,
@@ -28,20 +34,22 @@ import { bandColor } from '../lib/risks'
 
 // The portfolio board: every request and project as a card in a column by stage, with what each
 // is waiting on and whether an agent or a person has it. It is read-only: a card opens the
-// request's or project's page, where a person acts. It refreshes every 15 seconds and briefly
-// highlights a card that changed column or waiting state.
+// request's or project's page, and each line on it the page of the item it is about, where a
+// person acts. It refreshes every 15 seconds and briefly highlights a card that changed column or
+// waiting state. The filters live in the query string (item 9.4), so a refresh, Back or a shared
+// link shows the same board.
+const route = useRoute()
+const router = useRouter()
 const board = ref<Board | null>(null)
 const error = ref('')
 const loading = ref(false)
 // When the board was last read successfully ("Updated 14:05"); a failed read keeps it.
 const updatedAt = ref<Date | null>(null)
 const highlighted = ref<Set<string>>(new Set())
-const filters = ref<BoardFilters>({
-  client_id: null,
-  project_manager: null,
-  waiting: null,
-  show_stopped: false,
-})
+const filters = ref<BoardFilters>(filtersFromQuery(route.query))
+// Set when the filters came from the address: the next board drops a client or project manager
+// it doesn't offer.
+let fromAddress = true
 
 let timer: ReturnType<typeof setInterval> | null = null
 let last = new Map<string, string>()
@@ -64,6 +72,11 @@ async function load() {
     board.value = found
     updatedAt.value = new Date()
     error.value = ''
+    if (fromAddress) {
+      fromAddress = false
+      const known = knownFilters(filters.value, found)
+      if (!sameFilters(known, filters.value)) filters.value = known
+    }
     if (moved.length) {
       highlighted.value = new Set([...highlighted.value, ...moved])
       setTimeout(() => {
@@ -79,14 +92,31 @@ async function load() {
   }
 }
 
-// A new filter is a new board: nothing on it has "moved".
+// A new filter is a new board: nothing on it has "moved". The address follows it, replacing the
+// entry so Back leaves the board rather than stepping through each filter.
 watch(
   filters,
-  () => {
+  (now) => {
     last = new Map()
+    if (!sameFilters(now, filtersFromQuery(route.query))) {
+      router.replace({ query: filtersToQuery(now) })
+    }
     load()
   },
   { deep: true },
+)
+
+// An address with other filters (Back or Forward to the board as it was): the board follows it.
+watch(
+  () => route.query,
+  (query) => {
+    if (route.name !== 'board') return
+    const wanted = filtersFromQuery(query)
+    if (!sameFilters(wanted, filters.value)) {
+      fromAddress = true
+      filters.value = wanted
+    }
+  },
 )
 
 onMounted(() => {
@@ -204,7 +234,6 @@ onUnmounted(() => {
           <v-card
             v-for="card in column.cards"
             :key="card.key"
-            :to="cardLink(card)"
             class="board-card mb-3"
             :class="[
               card.held_by ? `held-${card.held_by}` : 'held-none',
@@ -216,7 +245,9 @@ onUnmounted(() => {
           >
             <v-card-item>
               <v-card-title class="text-body-1 font-weight-bold text-wrap" data-test="card-name">
-                {{ card.name }}
+                <RouterLink :to="cardLink(card)" class="item-link" data-test="card-link">
+                  {{ card.name }}
+                </RouterLink>
               </v-card-title>
               <v-card-subtitle data-test="card-client">
                 {{ card.client_name ?? 'Internal' }}
@@ -302,8 +333,10 @@ onUnmounted(() => {
                   >
                     Next column: {{ w.next_column_title }}
                   </div>
-                  <span class="holder">{{ w.holder === 'person' ? 'Person' : 'Agent' }}:</span>
-                  {{ w.text }}
+                  <RouterLink :to="lineLink(card, w)" class="item-link" data-test="waiting-link">
+                    <span class="holder">{{ w.holder === 'person' ? 'Person' : 'Agent' }}:</span>
+                    {{ w.text }}
+                  </RouterLink>
                   <span v-if="w.simulated" class="text-secondary"> (simulated)</span>
                 </div>
               </div>
@@ -357,6 +390,14 @@ onUnmounted(() => {
   font-size: 0.75rem;
   font-style: normal;
   font-weight: bold;
+}
+.item-link {
+  color: inherit;
+  text-decoration: none;
+}
+.item-link:hover,
+.item-link:focus-visible {
+  text-decoration: underline;
 }
 .holder {
   text-transform: uppercase;

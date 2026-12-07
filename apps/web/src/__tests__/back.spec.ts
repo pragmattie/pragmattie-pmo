@@ -126,6 +126,18 @@ describe('Back', () => {
     wrapper.unmount()
   })
 
+  it('leads from the executive report back to its status report (item 9.4)', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/projects/5/status-reports/31/executive')
+    const back = wrapper.find('[data-test="back"]')
+    expect(back.text()).toBe('Back to Status report')
+    await back.trigger('click')
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/projects/5/status-reports?report=31'),
+    )
+    wrapper.unmount()
+  })
+
   it('is not shown on a page with neither an earlier page nor a parent', async () => {
     vi.stubGlobal('fetch', signedIn())
     const { wrapper } = await mountAt('/board')
