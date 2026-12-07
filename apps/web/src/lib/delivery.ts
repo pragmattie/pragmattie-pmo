@@ -36,7 +36,8 @@ export interface AcceptanceRound {
   answered_on: string | null
   missing: string | null
   note: string | null
-  source: 'person' | 'simulated'
+  // `v1_record` for an imported deliverable v1 recorded as done (item 9.5): no person.
+  source: 'person' | 'simulated' | 'v1_record'
   recorded_by: number | null
   recorded_by_name: string | null
   created_at: string
@@ -113,6 +114,7 @@ export const MAX_MEANS = 100
 export const MAX_ACCEPTANCE_TEXT = 1000
 
 export const SIMULATED_LABEL = 'Simulated client'
+export const V1_RECORD_LABEL = "v1's record"
 
 export const STATUS_TEXT: Record<DeliverableStatus, string> = {
   not_started: 'Not started',
@@ -188,7 +190,11 @@ export function roundText(round: AcceptanceRound): string {
     return `Round ${round.round}: offered to ${round.offered_to} on ${round.offered_on} by ${round.means}`
   }
   const who =
-    round.source === 'simulated' ? SIMULATED_LABEL : (round.recorded_by_name ?? 'Unknown')
+    round.source === 'simulated'
+      ? SIMULATED_LABEL
+      : round.source === 'v1_record'
+        ? V1_RECORD_LABEL
+        : (round.recorded_by_name ?? 'Unknown')
   const answer = round.answer === 'accepted' ? 'Accepted' : 'Not accepted'
   const missing = round.missing ? `; missing: ${round.missing}` : ''
   return `Round ${round.round}: ${answer} on ${round.answered_on} (recorded by ${who})${missing}`

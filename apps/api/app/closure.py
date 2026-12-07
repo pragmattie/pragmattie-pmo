@@ -22,6 +22,8 @@
 - **Sections**: what was delivered, how it compares with the value case, and what remains. Who
   wrote each is kept as on a status report (`app.reports.mark_section`), and the checker
   (`app.reports.check`) flags any number in the text that isn't a figure.
+- **Imported** (item 9.5): an imported project's closure report is written by its import from v1's
+  record, and its lessons are labelled `V1_LESSONS` rather than recorded.
 - **Freezing** (`freeze`): passing the close-out gate stamps `frozen_at`, and the figures, text
   and benefits as they were then are what the closed project shows.
 """
@@ -62,6 +64,8 @@ from app.models.portfolio import CANCELLED
 from app.plans import CENT, milestones_of
 
 CLOSURE = "closure"
+# What an imported project's closure view says in place of lessons (item 9.5): v1 kept none.
+V1_LESSONS = "Not recorded in v1."
 CLOSED = "closed"
 AUDIT_AGENT = "closure"
 SUBJECT = "closure_report"

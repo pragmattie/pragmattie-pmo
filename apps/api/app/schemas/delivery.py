@@ -99,7 +99,8 @@ class AnswerIn(_Input):
 
 class AcceptanceOut(BaseModel):
     """One offer or answer in a deliverable's history. `source` is `simulated` for the simulated
-    client's answer, which has no person."""
+    client's answer, or `v1_record` for an imported deliverable v1 recorded as done (item 9.5);
+    neither has a person."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -113,7 +114,7 @@ class AcceptanceOut(BaseModel):
     answered_on: date | None
     missing: str | None
     note: str | None
-    source: Literal["person", "simulated"]
+    source: Literal["person", "simulated", "v1_record"]
     recorded_by: int | None
     recorded_by_name: str | None = None
     created_at: datetime

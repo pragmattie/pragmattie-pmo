@@ -14,10 +14,21 @@ snapshot, in the caller's transaction:
   decision whose policy version is `v1-record` and with no decider: no person here decided it),
   not decided here. The go-ahead record anchors baseline 1, taken when the plan is first made,
   so later snapshots never move its dates.
+- **Acceptance** (item 9.5): each deliverable v1 recorded as done gets one `accepted` answer from
+  v1's record (`source` `v1_record`, no person), dated the day its issue closed, so the acceptance
+  and closure views count it. It is written once and never changed.
 - **Spend**: one entry per day that has implementer or reviewer runs, in USD. Each entry is the
   running total to that day (spend entries are figures to date), summed as `Decimal` and rounded to
   the cent once, so the newest entry equals the export's run costs to the cent. No person here
   entered them, so their `created_by` is empty and the delivery view shows them as v1's record.
+  A day an earlier import wrote that the export no longer has gets a zero entry superseding it
+  (item 9.5); then the days from the earliest dropped one are written again (or, with none after
+  it, the export's last day), so the newest entry is still the export's total. Nothing is changed
+  or deleted.
+- **The closure report** (item 9.5): once the project is closed, one closure report from v1's
+  record, written once: the figures read from the records (`app.closure.build_figures`), text on
+  the milestones, deliverables, spend and gates, and `frozen_at` set. No lessons are recorded:
+  v1 kept none, and the closure view says so (`app.closure.V1_LESSONS`).
 - **Decisions**: each v1 decision row (risk tier, gate verdict, review, release; implementer runs
   are spend, not decisions), and each decided approval, is one `v1_governance` audit row
   keeping v1's time, actor and tier, matched by its v1 key, so it is never added twice. It names
@@ -42,11 +53,13 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import closure
 from app.audit import record_decision
 from app.baselines import freeze
 from app.decisions import V1_AGENT, V1_RECORD
 from app.models import (
     AuditDecision,
+    DeliverableAcceptance,
     GateDecision,
     PlanDeliverable,
     PlanMilestone,
@@ -57,6 +70,8 @@ from app.models import (
 )
 from app.models.audit import STATUSES as AUDIT_STATUSES
 from app.models.audit import TRIGGERS
+from app.models.delivery import ACCEPTED_ANSWER, ANSWER
+from app.models.delivery import V1_RECORD as V1_RECORD_SOURCE
 from app.models.plan import ACCEPTED, DESCRIPTION_MAX, NAME_MAX, NOT_STARTED
 from app.models.portfolio import IMPORTED
 from app.plans import new_plan
@@ -98,6 +113,17 @@ GATE_REASON = (
 )
 SCOPE = "The agentic rebuild of PragMattie Sync CRM: milestones M0 to M7 of {repository}."
 REACHED_NOTE = "Closed in the rebuild repository."
+SPEND_NOTE = "Agent run costs to date in USD from v1's record ({runs} runs this day)."
+DROPPED_NOTE = "No agent run costs this day in v1's record any more: a later export dropped it."
+ACCEPTANCE_NOTE = "From v1's record: accepted when the issue closed in the rebuild repository."
+CLOSURE_FIGURES = (
+    "milestones_reached",
+    "milestones_total",
+    "deliverables_accepted",
+    "deliverables_in_baseline",
+    "final_spend",
+    "final_spend_as_of",
+)
 
 
 class ImportFailed(RuntimeError):
@@ -276,7 +302,10 @@ class Counts:
     deliverables_updated: int = 0
     gates: int = 0
     baselines: int = 0
+    acceptances: int = 0
     spend_entries: int = 0
+    spend_days_dropped: int = 0
+    closure_report: bool = False
     decisions: int = 0
 
     @property
@@ -495,34 +524,139 @@ def _gates(
     db.flush()
 
 
-def _spend(db: Session, project: Project, days: list[tuple[date, Decimal, int]]) -> int:
+def _spend_entry(
+    project: Project, day: date, amount: Decimal, note: str, current: ProjectSpend | None
+) -> ProjectSpend:
+    return ProjectSpend(
+        project_id=project.id,
+        amount=amount,
+        as_of=day,
+        note=note,
+        supersedes_id=current.id if current is not None else None,
+        created_by=None,
+        created_at=datetime.combine(day, datetime.max.time()).replace(microsecond=0),
+    )
+
+
+def _spend(
+    db: Session, project: Project, days: list[tuple[date, Decimal, int]], counts: Counts
+) -> None:
     """Add the day entries that are missing or differ, oldest first. Once one differs, every
-    later day is written again, so the newest entry is always the export's total. No person here
-    entered them, so `created_by` is empty: they are v1's record."""
+    later day is written again, so the newest entry is always the export's total. A day an
+    earlier import wrote that the export no longer has is superseded by a zero entry first, and
+    the days from it on are written again after it; when the export has no day after it, its last
+    day is written again, so the total isn't left at zero. No person here entered them, so
+    `created_by` is empty: they are v1's record."""
     newest: dict[date, ProjectSpend] = {}
     stmt = select(ProjectSpend).where(ProjectSpend.project_id == project.id)
     for row in db.scalars(stmt.order_by(ProjectSpend.id)):
         newest[row.as_of] = row
+    exported = {day for day, _, _ in days}
+    dropped = sorted(d for d, row in newest.items() if d not in exported and row.amount != 0)
+    for day in dropped:
+        db.add(_spend_entry(project, day, Decimal("0.00"), DROPPED_NOTE, newest[day]))
+    counts.spend_days_dropped = len(dropped)
     added, rewriting = 0, False
     for day, total, runs in days:
         current = newest.get(day)
-        if not rewriting and current is not None and current.amount == total:
+        unchanged = current is not None and current.amount == total
+        if not rewriting and unchanged and not (dropped and day > dropped[0]):
             continue
         rewriting = True
-        db.add(
-            ProjectSpend(
-                project_id=project.id,
-                amount=total,
-                as_of=day,
-                note=f"Agent run costs to date in USD from v1's record ({runs} runs this day).",
-                supersedes_id=current.id if current is not None else None,
-                created_by=None,
-                created_at=datetime.combine(day, datetime.max.time()).replace(microsecond=0),
+        db.add(_spend_entry(project, day, total, SPEND_NOTE.format(runs=runs), current))
+        added += 1
+    if dropped and not added and days:
+        day, total, runs = days[-1]
+        db.add(_spend_entry(project, day, total, SPEND_NOTE.format(runs=runs), newest[day]))
+        added += 1
+    counts.spend_entries = added
+    db.flush()
+
+
+def _acceptances(
+    db: Session, project: Project, plan: ProjectPlan, milestones: list[Milestone], counts: Counts
+) -> None:
+    """One `accepted` answer from v1's record for each deliverable v1 recorded as done that has
+    no acceptance row yet, dated the day its issue closed. No person here recorded it."""
+    deliverables = {}
+    for row in db.scalars(select(PlanDeliverable).where(PlanDeliverable.plan_id == plan.id)):
+        match = ISSUE_NAME.match(row.name)
+        if match:
+            deliverables[int(match.group(1))] = row
+    have = set(
+        db.scalars(
+            select(DeliverableAcceptance.deliverable_id).where(
+                DeliverableAcceptance.project_id == project.id
             )
         )
-        added += 1
+    )
+    for milestone in milestones:
+        for issue in milestone.issues:
+            row = deliverables[issue.number]
+            if issue.closed_at is None or row.status != ACCEPTED or row.id in have:
+                continue
+            db.add(
+                DeliverableAcceptance(
+                    project_id=project.id,
+                    deliverable_id=row.id,
+                    deliverable_name=row.name,
+                    round=1,
+                    kind=ANSWER,
+                    answer=ACCEPTED_ANSWER,
+                    answered_on=issue.closed_at.date(),
+                    note=ACCEPTANCE_NOTE,
+                    source=V1_RECORD_SOURCE,
+                    recorded_by=None,
+                    created_at=issue.closed_at,
+                )
+            )
+            counts.acceptances += 1
     db.flush()
-    return added
+
+
+def _figure(figures: list[dict[str, Any]], key: str) -> Any:
+    return next((f["value"] for f in figures if f["key"] == key), None)
+
+
+def closure_sections(figures: list[dict[str, Any]]) -> dict[str, str]:
+    """The closure report's text from v1's record. Every number in it is one of the report's
+    figures, so the checker flags nothing."""
+    value = {key: _figure(figures, key) for key in CLOSURE_FIGURES}
+    spend = (
+        f"Agent run costs to date were ${value['final_spend']} as of "
+        f"{value['final_spend_as_of']}, from v1's run costs."
+        if value["final_spend"] is not None
+        else "v1's record has no agent run costs."
+    )
+    return {
+        "delivered": (
+            f"From v1's record of the PragMattie Sync rebuild. {value['milestones_reached']} of "
+            f"{value['milestones_total']} milestones were reached, each on the day it closed in "
+            f"the rebuild repository, and {value['deliverables_accepted']} of "
+            f"{value['deliverables_in_baseline']} deliverables were accepted when their issues "
+            f"closed. {spend}"
+        ),
+        "value_case": (
+            "From v1's record: the rebuild has no value case here, so there is nothing to "
+            "compare it with."
+        ),
+        "remaining": (
+            "Nothing remains in v1's record. The go-ahead, acceptance and close-out gates were "
+            "passed by v1's record, not decided here. Lessons were not recorded in v1."
+        ),
+    }
+
+
+def _closure_report(db: Session, project: Project, stage: str, counts: Counts) -> None:
+    """The closed project's closure report from v1's record, written once and frozen."""
+    if stage != "closed" or closure.report_of(db, project.id) is not None:
+        return
+    report = closure.new_report(db, project, created_by=None)
+    report.sections = closure_sections(report.figures)
+    closure.run_check(report)
+    report.frozen_at = report.figures_at
+    db.flush()
+    counts.closure_report = True
 
 
 def _summary(row: dict[str, Any]) -> str:
@@ -689,7 +823,9 @@ def run(db: Session, *, folder: Path | None = None, reset: bool = False) -> Resu
     counts.project_created, counts.project_updated = made, updated
     _gates(db, project, plan, stage, _gate_times(milestones, created), counts)
     _progress(db, plan, milestones, counts)
-    counts.spend_entries = _spend(db, project, days)
+    _acceptances(db, project, plan, milestones, counts)
+    _spend(db, project, days, counts)
+    _closure_report(db, project, stage, counts)
     counts.decisions, linked = _decisions(db, export)
     if counts.changed or reset:
         record_decision(

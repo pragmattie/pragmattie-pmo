@@ -31,6 +31,7 @@ import {
 } from '../lib/risks'
 import { bandColors, makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
+import { actionControls } from './actionControls'
 
 global.ResizeObserver = class {
   observe() {}
@@ -609,12 +610,21 @@ describe('role-based buttons', () => {
     expect(has(wrapper, 'add-risk')).toBe(false)
     expect(has(wrapper, 'add-from-library')).toBe(false)
     expect(has(wrapper, 'suggest-risks')).toBe(false)
+    // It says why, and offers nothing but choosing what to look at (item 9.5).
+    expect(wrapper.get('[data-test="imported-banner"]').text()).toContain(
+      'Imported from PragMattie Sync: read-only',
+    )
+    // The picker, heat map, filters, rows and table headers only choose what is shown.
+    const viewing = ['project-picker', 'heat-kind-', 'heat-cell-', 'filter-', 'risk-row-', 'risk-table']
+    expect(actionControls(viewing)).toEqual([])
     // Risk 5 is Low: a project manager would otherwise get Accept, Edit and Close on it.
     await openRow(wrapper, 5)
     expect(has(wrapper, 'risk-drawer')).toBe(true)
     expect(has(wrapper, 'accept-risk')).toBe(false)
     expect(has(wrapper, 'edit-risk')).toBe(false)
     expect(has(wrapper, 'close-risk')).toBe(false)
+    // Closing the drawer only stops looking at the risk.
+    expect(actionControls([...viewing, 'drawer-close'])).toEqual([])
   })
 
   it('hides the close button on a closed risk', async () => {

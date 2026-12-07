@@ -7,6 +7,7 @@ import type { ProjectRequest } from '../lib/intake'
 import { budgetText, label, risksLink } from '../lib/projects'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
+import { actionControls } from './actionControls'
 
 global.ResizeObserver = class {
   observe() {}
@@ -231,6 +232,8 @@ describe('the project page', () => {
     await mountAt('/projects/5', { project: { origin: 'imported' } })
     expect(find('imported-banner')?.textContent).toContain("Imported from PragMattie Sync's record")
     expect(find('imported-banner')?.textContent).toContain('read-only')
+    // No action control, even for its project manager (item 9.5).
+    expect(actionControls()).toEqual([])
   })
 
   it('shows no imported banner on a native project', async () => {

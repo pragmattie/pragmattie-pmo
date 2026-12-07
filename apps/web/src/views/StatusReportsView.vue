@@ -44,9 +44,8 @@ const auth = useAuthStore()
 const projectId = computed(() => Number(route.params.id))
 const reportId = computed(() => (route.query.report ? Number(route.query.report) : null))
 const project = ref<ProjectDetail | null>(null)
-const canWrite = computed(
-  () => project.value?.origin !== 'imported' && auth.can('report:publish'),
-)
+const imported = computed(() => project.value?.origin === 'imported')
+const canWrite = computed(() => !imported.value && auth.can('report:publish'))
 
 const periods = ref<PeriodsPage | null>(null)
 const report = ref<StatusReport | null>(null)
@@ -222,6 +221,15 @@ const flagsBySection = computed(() => {
       manager writes the text and publishes; the sponsor sees published reports.
     </p>
 
+    <v-alert
+      v-if="imported"
+      type="info"
+      variant="tonal"
+      class="mb-4"
+      data-test="imported-banner"
+    >
+      Imported from PragMattie Sync: read-only. No status report can be made, edited or published here.
+    </v-alert>
     <v-alert v-if="error" type="warning" variant="tonal" class="mb-4" data-test="error">
       {{ error }}
       <ul v-if="errorItems.length" class="pl-4 mt-1" data-test="error-items">
