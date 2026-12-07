@@ -283,3 +283,7 @@ features:
     title: High-impact flag permission and request sponsor
     rules: [R1, R3, R5, R6]
     notes: Only sponsors and project managers hold the flag permission; a request's named sponsor alone clears its flag. Each change is audited.
+  - id: P9-board-fixed-statements
+    title: Board in a fixed number of statements
+    rules: [R1]
+    notes: Read-only; one snapshot reads each kind of record once for all cards. Checks and next steps have one implementation, so board, inbox and gates agree.
