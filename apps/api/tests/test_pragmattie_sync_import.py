@@ -27,6 +27,8 @@ from app.main import app
 from app.models import (
     AuditDecision,
     Base,
+    ClosureReport,
+    DeliverableAcceptance,
     GateDecision,
     PlanDeliverable,
     PlanMilestone,
@@ -97,6 +99,8 @@ def _state(db: Session) -> dict:
             for b in db.scalars(select(ProjectBaseline))
         ],
         "spend": rows(ProjectSpend, "id", "as_of", "amount"),
+        "acceptances": rows(DeliverableAcceptance, "id", "deliverable_id", "answer", "source"),
+        "closure_reports": rows(ClosureReport, "id", "version", "frozen_at"),
         "audit": rows(AuditDecision, "id", "agent", "subject_id"),
     }
 
@@ -227,16 +231,27 @@ def test_importing_again_changes_nothing(db, inputs):
     assert _state(db) == before
 
 
-def test_a_changed_record_is_brought_up_to_date(db, inputs):
-    first = _import(db, inputs)
-    snapshot = json.loads((inputs / "milestones.json").read_text())
+def _close_everything(folder: Path) -> None:
+    """Close M2 and its open issue, so the snapshot's project is closed."""
+    snapshot = json.loads((folder / "milestones.json").read_text())
     for milestone in snapshot["milestones"]:
         if milestone["title"].startswith("M2"):
             milestone.update(state="closed", closed_at="2026-05-04T10:00:00Z")
     for issue in snapshot["issues"]:
         if issue["number"] == 4:
             issue.update(state="closed", closed_at="2026-05-03T10:00:00Z")
-    (inputs / "milestones.json").write_text(json.dumps(snapshot))
+    (folder / "milestones.json").write_text(json.dumps(snapshot))
+
+
+def _drop_decisions(folder: Path, *ids: int) -> None:
+    export = json.loads((folder / "export.json").read_text())
+    export["decisions"] = [r for r in export["decisions"] if r["id"] not in ids]
+    (folder / "export.json").write_text(json.dumps(export))
+
+
+def test_a_changed_record_is_brought_up_to_date(db, inputs):
+    first = _import(db, inputs)
+    _close_everything(inputs)
     export = _export()
     # A new reviewer run: spend and a decision.
     reviewer = next(r for r in export["decisions"] if r["agent"] == "reviewer")
@@ -458,3 +473,111 @@ def test_the_portfolio_marks_the_imported_project(db, inputs, client, sign_in):
     assert row["imported"] is True
     assert row["baseline_number"] == 1
     assert row["spend_to_date"] == "1.64"
+
+
+# --- Item 9.5: acceptance, dropped spend days and the closure report from v1's record
+
+
+def test_every_done_deliverable_has_an_acceptance_from_v1s_record(db, inputs, client, sign_in):
+    result = _import(db, inputs)
+    done = list(db.scalars(select(PlanDeliverable).where(PlanDeliverable.status == "accepted")))
+    assert len(done) == 4  # issues 1, 2, 3 and 5 closed
+    rows = {r.deliverable_id: r for r in db.scalars(select(DeliverableAcceptance))}
+    assert set(rows) == {d.id for d in done}
+    for deliverable in done:
+        row = rows[deliverable.id]
+        assert (row.kind, row.answer, row.source) == ("answer", "accepted", "v1_record")
+        assert row.recorded_by is None and row.round == 1
+    issue_1 = next(d for d in done if d.name.startswith("#1 "))
+    assert rows[issue_1.id].answered_on == date(2026, 1, 20)
+
+    # The delivery view shows each as from v1's record, naming no person.
+    sign_in(client, db, "auditor")
+    view = client.get(f"/api/v1/projects/{result.project_id}/delivery").json()
+    [shown] = [d for d in view["deliverables"] if d["id"] == issue_1.id]
+    assert [(a["source"], a["recorded_by"]) for a in shown["acceptance"]] == [("v1_record", None)]
+
+
+def test_a_dropped_spend_day_is_superseded_by_a_zero_entry(db, inputs):
+    result = _import(db, inputs)
+    before = list(db.scalars(select(ProjectSpend).order_by(ProjectSpend.id)))
+    [dropped] = [e for e in before if e.as_of == date(2026, 1, 12)]
+    _drop_decisions(inputs, 4)  # the only run on 12 January
+
+    again = _import(db, inputs)
+    # 0.123456 + 0.010004 + 0.004999 to the cent.
+    assert again.spend_total == Decimal("0.14")
+    assert newest_spend(db, result.project_id).amount == Decimal("0.14")
+    after = list(db.scalars(select(ProjectSpend).order_by(ProjectSpend.id)))
+    # Nothing is changed or deleted: the earlier entries are all still there as they were.
+    assert [(e.id, e.as_of, e.amount) for e in after[: len(before)]] == [
+        (e.id, e.as_of, e.amount) for e in before
+    ]
+    new = after[len(before) :]
+    assert [(e.as_of, e.amount, e.supersedes_id) for e in new] == [
+        (date(2026, 1, 12), Decimal("0.00"), dropped.id),
+        (date(2026, 2, 3), Decimal("0.14"), before[-1].id),
+    ]
+    assert all(e.created_by is None for e in new)
+    assert (again.counts.spend_days_dropped, again.counts.spend_entries) == (1, 1)
+    # Importing the same export again changes nothing.
+    state = _state(db)
+    assert not _import(db, inputs).counts.changed
+    assert _state(db) == state
+
+
+def test_a_dropped_last_spend_day_writes_the_last_day_left_again(db, inputs):
+    result = _import(db, inputs)
+    before = list(db.scalars(select(ProjectSpend).order_by(ProjectSpend.id)))
+    _drop_decisions(inputs, 7)  # the only run on 3 February, the last day
+
+    again = _import(db, inputs)
+    new = list(db.scalars(select(ProjectSpend).order_by(ProjectSpend.id)))[len(before) :]
+    # The zero entry first, then 12 January again, so the newest entry is the export's total.
+    assert [(e.as_of, e.amount) for e in new] == [
+        (date(2026, 2, 3), Decimal("0.00")),
+        (date(2026, 1, 12), Decimal("1.63")),
+    ]
+    assert newest_spend(db, result.project_id).amount == Decimal("1.63") == again.spend_total
+    assert len(list(db.scalars(select(ProjectSpend)))) == len(before) + 2
+    assert not _import(db, inputs).counts.changed
+
+
+def test_the_closed_project_has_a_frozen_closure_report_from_v1s_record(
+    db, inputs, client, sign_in
+):
+    first = _import(db, inputs)
+    assert db.scalar(select(ClosureReport)) is None  # not closed yet: no report
+    _close_everything(inputs)
+    result = _import(db, inputs)
+    assert result.counts.closure_report
+
+    sign_in(client, db, "auditor")
+    body = client.get(f"/api/v1/projects/{first.project_id}/closure").json()
+    report = body["report"]
+    assert report["frozen_at"] is not None
+    assert report["flags"] == []
+    figures = {f["key"]: f["value"] for f in report["figures"]}
+    assert figures["milestones_reached"] == figures["milestones_total"] == 3
+    assert figures["deliverables_accepted"] == 5
+    assert figures["final_spend"] == "1.64"
+    delivered = report["sections"]["delivered"]
+    assert delivered.startswith("From v1's record")
+    assert "3 of 3 milestones" in delivered and "$1.64" in delivered
+    assert "close-out gates were passed by v1's record" in report["sections"]["remaining"]
+    # Lessons stay empty, labelled as not recorded in v1.
+    assert body["lessons"] == []
+    assert body["lessons_note"] == "Not recorded in v1."
+    # Importing again leaves the report as it was.
+    state = _state(db)
+    assert not _import(db, inputs).counts.changed
+    assert _state(db) == state
+
+
+def test_a_native_projects_closure_has_no_lessons_note(db, client, sign_in):
+    project = Project(name="Native", stage="closure", sponsor="S", pm="P", status="on_track")
+    db.add(project)
+    db.commit()
+    sign_in(client, db, "auditor")
+    body = client.get(f"/api/v1/projects/{project.id}/closure").json()
+    assert body["lessons_note"] is None
