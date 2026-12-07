@@ -3,7 +3,8 @@
 `create_from_request` builds, from an approved request:
 
 - the project, in stage `planning` with status `on_track`, named after the request, with the
-  request's client, the deciding sponsor and the project manager the sponsor named;
+  request's client, its sponsor (the request's own when it names one, item 9.6; otherwise the
+  deciding sponsor) and the project manager the deciding sponsor named;
 - its brief, prefilled from the request and its value case, with who decides what taken from the
   approvers file's roles and what each role may decide here;
 - its plan, empty but for scope in and out copied from the brief (item 5.1);
@@ -301,7 +302,10 @@ def _first_risks(db: Session, request: ProjectRequest, project: Project) -> list
 
 
 def create_from_request(db: Session, request: ProjectRequest, sponsor: User, pm: User) -> Created:
-    """The project and the records planning starts from, flushed but not committed."""
+    """The project and the records planning starts from, flushed but not committed. `sponsor` is
+    the deciding sponsor, who gives way to the request's own sponsor when it names one."""
+    if request.sponsor_user_id is not None:
+        sponsor = db.get(User, request.sponsor_user_id) or sponsor
     project = Project(
         client_id=request.client_id,
         name=request.title,

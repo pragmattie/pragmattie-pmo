@@ -17,12 +17,13 @@ isn't clear (`app.api.gates`).
 - `POST .../ethics-review/objections/{key}/overrule` (`gate:decide`): the sponsor overrules an
   objection still open after the re-review, with a reason of at least 20 characters (only the
   project's own sponsor, for a project; any sponsor for a request, never on one they raised).
-- `PUT /requests/{id}/high-impact` and `/projects/{id}/high-impact` (`project:read`): the
-  `high_impact` flag, while the subject is still before its gate. A sponsor or project manager
-  sets it (the project's own, for a project; for a request, only the one who raised it). Only
-  the sponsor clears it (the project's `sponsor_user_id`; for a request, a user with the sponsor
-  role), and nobody while a review round is open (objections waiting for answers, the re-review
-  due, or objections with the sponsor): 409 with the reason.
+- `PUT /requests/{id}/high-impact` and `/projects/{id}/high-impact` (`high_impact:flag`, held by
+  sponsors and project managers only, item 9.6): the `high_impact` flag, while the subject is
+  still before its gate. A sponsor or project manager sets it (the project's own, for a project;
+  for a request, only the one who raised it). Only the sponsor clears it (the project's
+  `sponsor_user_id`; for a request, its `sponsor_user_id` if it names one, else any user with the
+  sponsor role), and nobody while a review round is open (objections waiting for answers, the
+  re-review due, or objections with the sponsor): 409 with the reason.
 
 Each change is one `ethics_reviews` row (append-only) and one audit row; each refused attempt is
 one audit row (`status: rejected`) and changes nothing. A gates file without its
@@ -79,6 +80,7 @@ NOT_THE_REQUESTER = "only the project manager who raised this request answers an
 NOT_FLAGGER = "only the sponsor or project manager sets the high-impact flag"
 NOT_REQUEST_FLAGGER = "only the person who raised this request sets the high-impact flag"
 NOT_CLEARER = "only the sponsor clears the high-impact flag"
+NOT_REQUEST_CLEARER = "only this request's sponsor clears the high-impact flag"
 ROUND_OPEN = "the high-impact flag can't be cleared while an ethics review round is open: {detail}"
 FLAG_CLOSED = "the high-impact flag is set only before the gate is decided"
 SIMULATED_ACTOR = "Simulated ethics reviewer"
@@ -201,11 +203,20 @@ def _refuse(
 
 def _is_subject_sponsor(subject_type: str, row: Any, user: User) -> bool:
     """Whether the user is this subject's sponsor: for a project, the user it names as its
-    sponsor (a project naming none has no sponsor who may); a request names no sponsor, so any
-    user with the sponsor role (who didn't raise it: checked by the caller)."""
+    sponsor (a project naming none has no sponsor who may); for a request, any user with the
+    sponsor role (who didn't raise it: checked by the caller). Clearing the high-impact flag
+    narrows a request to its own sponsor: `_may_clear`."""
     if user.role != Role.SPONSOR:
         return False
     return subject_type != PROJECT or row.sponsor_user_id == user.id
+
+
+def _may_clear(subject_type: str, row: Any, user: User) -> bool:
+    """Whether the user may clear the high-impact flag: the subject's sponsor, and for a request
+    that names a sponsor (item 9.6), only that one."""
+    if not _is_subject_sponsor(subject_type, row, user):
+        return False
+    return subject_type != REQUEST or row.sponsor_user_id in (None, user.id)
 
 
 def _locked_seat(db: Session, subject_type: str, subject_id: int) -> tuple[Any, Seat]:
@@ -297,9 +308,12 @@ def _high_impact(
     row, seat = _locked_seat(db, subject_type, subject_id)
     flagger = user.role in (Role.SPONSOR, Role.PROJECT_MANAGER)
     if not body.high_impact:
-        # Only the sponsor clears the flag: the project's own, or for a request any sponsor.
-        if not _is_subject_sponsor(subject_type, row, user):
-            raise _refuse(db, seat, user, "high_impact", "not_the_sponsor", 403, NOT_CLEARER)
+        # Only the sponsor clears the flag: the project's own; for a request, the one it names, or
+        # any sponsor when it names none.
+        if not _may_clear(subject_type, row, user):
+            named = subject_type == REQUEST and row.sponsor_user_id is not None
+            message = NOT_REQUEST_CLEARER if named else NOT_CLEARER
+            raise _refuse(db, seat, user, "high_impact", "not_the_sponsor", 403, message)
     elif subject_type == REQUEST:
         # Only the requester's side sets it on a request: the one who raised it.
         if not (flagger and row.requested_by == user.id):
@@ -352,6 +366,7 @@ def _high_impact(
 Reader = Annotated[User, Depends(require(Action.PROJECT_READ))]
 Decider = Annotated[User, Depends(require(Action.GATE_DECIDE))]
 Writer = Annotated[User, Depends(require(Action.PROJECT_WRITE))]
+Flagger = Annotated[User, Depends(require(Action.HIGH_IMPACT_FLAG))]
 Db = Annotated[Session, Depends(get_db)]
 
 
@@ -413,13 +428,13 @@ def overrule_project_objection(
 
 @router.put("/requests/{subject_id}/high-impact", response_model=HighImpactOut)
 def set_request_high_impact(
-    subject_id: int, body: HighImpactIn, user: Reader, db: Db
+    subject_id: int, body: HighImpactIn, user: Flagger, db: Db
 ) -> HighImpactOut:
     return _high_impact(REQUEST, subject_id, body, user, db)
 
 
 @router.put("/projects/{subject_id}/high-impact", response_model=HighImpactOut)
 def set_project_high_impact(
-    subject_id: int, body: HighImpactIn, user: Reader, db: Db
+    subject_id: int, body: HighImpactIn, user: Flagger, db: Db
 ) -> HighImpactOut:
     return _high_impact(PROJECT, subject_id, body, user, db)

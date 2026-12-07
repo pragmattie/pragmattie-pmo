@@ -87,6 +87,11 @@ class ProjectRequest(Base):
     requested_by: Mapped[int] = mapped_column(
         ForeignKey(f"{USERS_TABLE}.id", name="fk_project_requests_requested_by"), index=True
     )
+    # The sponsor who answers for this request (item 9.6): an active sponsor, or none. When set,
+    # only this sponsor clears the high-impact flag, and the project it becomes takes them.
+    sponsor_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey(f"{USERS_TABLE}.id", name="fk_project_requests_sponsor_user")
+    )
     status: Mapped[str] = mapped_column(String(16), default="draft")
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
     # The project this request became when it passed the approval gate (item 4.6).
