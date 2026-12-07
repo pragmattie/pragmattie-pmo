@@ -771,6 +771,54 @@ def test_a_projects_flag_is_cleared_only_by_its_own_sponsor(web, db, pm, sign_in
     assert sponsor.put(url, json={"high_impact": False}).status_code == 200
 
 
+def test_a_requests_flag_is_cleared_only_by_the_sponsor_it_names(web, db, pm, sign_in):
+    """Item 9.6: a request naming a sponsor has its flag cleared by that sponsor only, and the
+    set and the clear are both in the decision log."""
+    named, named_user = _as(db, sign_in, "sponsor")
+    other, other_user = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    auditor, _ = _as(db, sign_in, "auditor")
+    rid = _create_green(web, db, pm)
+    db.execute(
+        update(ProjectRequest).where(ProjectRequest.id == rid).values(sponsor_user_id=named_user.id)
+    )
+    db.commit()
+    url = f"{URL}/{rid}/high-impact"
+    assert web.put(url, json={"high_impact": True}).status_code == 200
+    response = other.put(url, json={"high_impact": False})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "only this request's sponsor clears the high-impact flag"
+    refused = _last_ethics_audit(db, "rejected")
+    assert refused.action_taken["refusal"] == "not_the_sponsor"
+    assert refused.actor_user_id == other_user.id
+    assert db.get(ProjectRequest, rid).high_impact is True
+    assert named.put(url, json={"high_impact": False}).status_code == 200
+    db.expire_all()
+    assert db.get(ProjectRequest, rid).high_impact is False
+
+    log = auditor.get("/api/v1/decisions", params={"kind": "high_impact_flag"}).json()["items"]
+    assert [(d["summary"], d["outcome"], d["actor"], d["request_id"]) for d in log] == [
+        ("Cleared the high-impact flag before the approval gate", "cleared", "Sponsor", rid),
+        (
+            "Flagged the work high-impact before the approval gate",
+            "flagged",
+            "Project Manager",
+            rid,
+        ),
+    ]
+    cleared = auditor.get("/api/v1/decisions", params={"outcome": "cleared"}).json()["items"]
+    assert [d["kind"] for d in cleared] == ["high_impact_flag"]
+
+
+def test_any_sponsor_clears_the_flag_on_a_request_naming_none(web, db, pm, sign_in):
+    _as(db, sign_in, "sponsor")
+    other, _ = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    rid = _create_green(web, db, pm)
+    assert db.get(ProjectRequest, rid).sponsor_user_id is None
+    url = f"{URL}/{rid}/high-impact"
+    assert web.put(url, json={"high_impact": True}).status_code == 200
+    assert other.put(url, json={"high_impact": False}).status_code == 200
+
+
 def test_nobody_clears_the_flag_while_a_round_is_open(web, db, pm, sponsor):
     rid = _create_green(web, db, pm)
     assert web.put(f"{URL}/{rid}/high-impact", json={"high_impact": True}).status_code == 200
