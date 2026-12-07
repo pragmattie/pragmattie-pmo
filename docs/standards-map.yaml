@@ -280,6 +280,6 @@ features:
     rules: [R1, R5, R6]
     notes: No page offers an action; 403 before 409. Done work is accepted from v1's record; a dropped spend day gets a zero entry, append-only; the import writes its closure report.
   - id: P9-high-impact-flag
-    title: High-impact flag, its own permission and a request sponsor
+    title: High-impact flag permission and request sponsor
     rules: [R1, R3, R5, R6]
-    notes: Only sponsors and project managers hold the flag permission. A request's own sponsor alone clears its flag. The web switch shows the reason; each change is audited.
+    notes: Only sponsors and project managers hold the flag permission; a request's named sponsor alone clears its flag. Each change is audited.

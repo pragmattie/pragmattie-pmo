@@ -301,6 +301,12 @@ def ethics_objection(w: World) -> None:
     ok(w.web("pm").post(url, json=body))
 
 
+def high_impact_flag(w: World) -> None:
+    """The project manager who raised a request flags it high-impact while its gate is open."""
+    rid = gate_tests._submitted(w.web("pm"), w.user("pm"), uses_ai=True)
+    ok(w.web("pm").put(f"{gate_tests.URL}/{rid}/high-impact", json={"high_impact": True}))
+
+
 def v1_decision(w: World) -> None:
     """The PragMattie Sync import brings v1's decisions (it needs the demo people)."""
     demo_people(w.db)
@@ -328,6 +334,7 @@ WRITERS: dict[str, Callable[[World], None]] = {
     "agent_hold": agent_hold,
     "ethics_review": ethics_review,
     "ethics_objection": ethics_objection,
+    "high_impact_flag": high_impact_flag,
     "v1_decision": v1_decision,
 }
 

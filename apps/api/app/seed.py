@@ -867,6 +867,8 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "known_risks": "Camera alerts may be wrong at night.",
         "requested_by": SECOND_PM,
         "status": "approved",
+        # Its requester flagged it high-impact before its ethics review (items 8.4 and 9.6).
+        "high_impact": True,
         "created_at": datetime(2026, 4, 13, 9, 0),
         "at": datetime(2026, 4, 20, 10, 0),
         "value_case": {
@@ -2160,6 +2162,18 @@ def history(start: date) -> list[Past]:
     )
     driver_hours = {"probability": 3, "impact": 4, "score": 12, "band": "Medium", "status": "open"}
     rows = [
+        # The requester flagged the yard request high-impact before its ethics review (item 9.6).
+        _decided(
+            "ethics_review",
+            "request",
+            YARD_REQUEST,
+            YARD,
+            reviewed - timedelta(hours=2),
+            SECOND_PM,
+            {"action": "high_impact_set", "gate": "approval"},
+            signals={"high_impact": False},
+            output={"high_impact": True},
+        ),
         # The approval gate's ethics review round for the yard request, and the go-ahead's.
         _run(
             "ethics_reviewer_agent",
