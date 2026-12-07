@@ -21,9 +21,10 @@ isn't clear (`app.api.gates`).
   sponsors and project managers only, item 9.6): the `high_impact` flag, while the subject is
   still before its gate. A sponsor or project manager sets it (the project's own, for a project;
   for a request, only the one who raised it). Only the sponsor clears it (the project's
-  `sponsor_user_id`; for a request, its `sponsor_user_id` if it names one, else any user with the
-  sponsor role), and nobody while a review round is open (objections waiting for answers, the
-  re-review due, or objections with the sponsor): 409 with the reason.
+  `sponsor_user_id`; for a request, its `sponsor_user_id` if it names one who is still an active
+  sponsor, else any user with the sponsor role), and nobody while a review round is open
+  (objections waiting for answers, the re-review due, or objections with the sponsor): 409 with
+  the reason.
 
 Each change is one `ethics_reviews` row (append-only) and one audit row; each refused attempt is
 one audit row (`status: rejected`) and changes nothing. A gates file without its
@@ -38,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from app import agent_registry, ethics
 from app import policy as policies
-from app.api.intake import _commit, _names
+from app.api.intake import _commit, _names, active_sponsor
 from app.audit import next_attempt, record_decision, record_refusal
 from app.authz import Action, require
 from app.config import get_settings
@@ -211,12 +212,22 @@ def _is_subject_sponsor(subject_type: str, row: Any, user: User) -> bool:
     return subject_type != PROJECT or row.sponsor_user_id == user.id
 
 
-def _may_clear(subject_type: str, row: Any, user: User) -> bool:
+def _named_clearer(db: Session, subject_type: str, row: Any) -> int | None:
+    """The request's named sponsor, while they are still an active sponsor (item 9.6). When the
+    request names none, or they have left or changed role, None: any sponsor clears it, so a
+    request is never left with nobody able to."""
+    if subject_type != REQUEST:
+        return None
+    sponsor = active_sponsor(db, row.sponsor_user_id)
+    return sponsor.id if sponsor else None
+
+
+def _may_clear(db: Session, subject_type: str, row: Any, user: User) -> bool:
     """Whether the user may clear the high-impact flag: the subject's sponsor, and for a request
-    that names a sponsor (item 9.6), only that one."""
+    that names an active sponsor (item 9.6), only that one."""
     if not _is_subject_sponsor(subject_type, row, user):
         return False
-    return subject_type != REQUEST or row.sponsor_user_id in (None, user.id)
+    return _named_clearer(db, subject_type, row) in (None, user.id)
 
 
 def _locked_seat(db: Session, subject_type: str, subject_id: int) -> tuple[Any, Seat]:
@@ -309,9 +320,9 @@ def _high_impact(
     flagger = user.role in (Role.SPONSOR, Role.PROJECT_MANAGER)
     if not body.high_impact:
         # Only the sponsor clears the flag: the project's own; for a request, the one it names, or
-        # any sponsor when it names none.
-        if not _may_clear(subject_type, row, user):
-            named = subject_type == REQUEST and row.sponsor_user_id is not None
+        # any sponsor when it names none or the one it names is no longer an active sponsor.
+        if not _may_clear(db, subject_type, row, user):
+            named = _named_clearer(db, subject_type, row) is not None
             message = NOT_REQUEST_CLEARER if named else NOT_CLEARER
             raise _refuse(db, seat, user, "high_impact", "not_the_sponsor", 403, message)
     elif subject_type == REQUEST:

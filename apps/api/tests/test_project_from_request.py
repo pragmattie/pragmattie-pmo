@@ -306,6 +306,21 @@ def test_the_requests_sponsor_becomes_the_projects_sponsor(web, db, pm, sponsor,
     assert decision.decided_by == sponsor[1].id
 
 
+def test_an_inactive_request_sponsor_gives_way_to_the_decider(web, db, pm, sponsor, sign_in):
+    """Item 9.6: the request's sponsor carries over only while still an active sponsor."""
+    named = _client(db, sign_in, "sponsor", "named.sponsor@pmo.example")[1]
+    rid = _create(web, sponsor_user_id=named.id).json()["id"]
+    add_value_case(rid, pm.id)
+    assert _move(web, rid, "submit", 1).status_code == 200
+    named.is_active = False
+    db.commit()
+    response = _pass(sponsor[0], rid, pm.id)
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    project = db.get(Project, response.json()["project_id"])
+    assert (project.sponsor_user_id, project.sponsor) == (sponsor[1].id, sponsor[1].display_name)
+
+
 def test_with_no_request_sponsor_the_decider_is_the_projects_sponsor(web, db, pm, sponsor):
     rid = _submitted(web, pm)
     response = _pass(sponsor[0], rid, pm.id)

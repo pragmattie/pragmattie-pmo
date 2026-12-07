@@ -36,6 +36,7 @@ from app.models import (
 )
 from app.models.ethics import SIMULATED
 from app.policy import EthicsReviewRule
+from app.roles import Role
 
 URL = "/api/v1/requests"
 PROJECTS = "/api/v1/projects"
@@ -817,6 +818,31 @@ def test_any_sponsor_clears_the_flag_on_a_request_naming_none(web, db, pm, sign_
     url = f"{URL}/{rid}/high-impact"
     assert web.put(url, json={"high_impact": True}).status_code == 200
     assert other.put(url, json={"high_impact": False}).status_code == 200
+
+
+@pytest.mark.parametrize("left", ["deactivated", "no_longer_a_sponsor"])
+def test_any_sponsor_clears_the_flag_once_the_named_sponsor_has_left(web, db, pm, sign_in, left):
+    """Item 9.6: the named sponsor counts only while still an active sponsor; otherwise any
+    sponsor clears the flag, so a request is never left with nobody able to."""
+    _, named_user = _as(db, sign_in, "sponsor")
+    other, _ = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    rid = _create_green(web, db, pm)
+    db.execute(
+        update(ProjectRequest).where(ProjectRequest.id == rid).values(sponsor_user_id=named_user.id)
+    )
+    db.commit()
+    url = f"{URL}/{rid}/high-impact"
+    assert web.put(url, json={"high_impact": True}).status_code == 200
+    assert web.get(f"{URL}/{rid}").json()["sponsor_active"] is True
+    if left == "deactivated":
+        named_user.is_active = False
+    else:
+        named_user.role = Role.PROJECT_MANAGER
+    db.commit()
+    assert web.get(f"{URL}/{rid}").json()["sponsor_active"] is False
+    assert other.put(url, json={"high_impact": False}).status_code == 200
+    db.expire_all()
+    assert db.get(ProjectRequest, rid).high_impact is False
 
 
 def test_nobody_clears_the_flag_while_a_round_is_open(web, db, pm, sponsor):

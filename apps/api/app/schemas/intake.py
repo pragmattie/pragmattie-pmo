@@ -117,6 +117,8 @@ class RequestOut(BaseModel):
     high_impact: bool = False
     sponsor_user_id: int | None = None
     sponsor_name: str | None = None
+    # Whether the named sponsor is still an active sponsor; when not, any sponsor clears the flag.
+    sponsor_active: bool = False
     requested_by: int
     requested_by_name: str | None = None
     status: str

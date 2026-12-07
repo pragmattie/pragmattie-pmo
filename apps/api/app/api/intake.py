@@ -8,6 +8,7 @@ edit, submit or withdraw any request (work gets handed over); the audit row reco
   breaks ties so pages are stable.
 - `POST /requests` creates a `draft`; `requested_by` is the signed-in person, never the client.
   `sponsor_user_id` (item 9.6) is optional and must name an active sponsor, or it is a 422.
+  `sponsor_active` says whether the named sponsor still is one (false when none is named).
 - `PATCH /requests/{id}` edits a draft only. Any other status is a 409.
 - `POST /requests/{id}/submit` moves a draft to `submitted`; `POST /requests/{id}/withdraw` moves a
   draft or submitted request to `withdrawn`. `declined` and `withdrawn` are final.
@@ -224,11 +225,19 @@ def _check_client(db: Session, client_id: int | None) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_CLIENT)
 
 
+def active_sponsor(db: Session, user_id: int | None) -> User | None:
+    """The user, if they are an active sponsor; otherwise None. A request's sponsor is checked
+    when it is saved and again whenever it counts (item 9.6), as they may since have left."""
+    if user_id is None:
+        return None
+    user = db.get(User, user_id)
+    if user is None or not user.is_active or user.role != Role.SPONSOR:
+        return None
+    return user
+
+
 def _check_sponsor(db: Session, sponsor_user_id: int | None) -> None:
-    if sponsor_user_id is None:
-        return
-    sponsor = db.get(User, sponsor_user_id)
-    if sponsor is None or not sponsor.is_active or sponsor.role != Role.SPONSOR:
+    if sponsor_user_id is not None and active_sponsor(db, sponsor_user_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_SPONSOR)
 
 
@@ -266,6 +275,7 @@ def _out(db: Session, rows: list[ProjectRequest]) -> list[RequestOut]:
                 "client_name": clients.get(row.client_id) if row.client_id else None,
                 "requested_by_name": people.get(row.requested_by),
                 "sponsor_name": people.get(row.sponsor_user_id) if row.sponsor_user_id else None,
+                "sponsor_active": active_sponsor(db, row.sponsor_user_id) is not None,
             }
         )
         for row in rows
