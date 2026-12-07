@@ -210,6 +210,10 @@ describe('the acceptance rules', () => {
     expect(
       roundText(answerRound({ answer: 'accepted', missing: null, source: 'simulated', recorded_by: null })),
     ).toBe('Round 1: Accepted on 2027-05-25 (recorded by Simulated client)')
+    // An imported deliverable v1 recorded as done (item 9.5) names v1's record, not a person.
+    expect(
+      roundText(answerRound({ answer: 'accepted', missing: null, source: 'v1_record', recorded_by: null })),
+    ).toBe("Round 1: Accepted on 2027-05-25 (recorded by v1's record)")
   })
 
   it('opens the acceptance gate from a pass_gate item that names it', () => {
