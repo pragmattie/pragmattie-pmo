@@ -14,8 +14,10 @@ import {
   type DecisionPage,
   filtersFromQuery,
   filtersToQuery,
+  NOT_IN_VIEW,
   PAGE_SIZE,
   recordFields,
+  refFromQuery,
   sameQuery,
   subjectLink,
 } from '../lib/decisions'
@@ -25,7 +27,9 @@ import { parseUtc } from '../lib/inbox'
 // the simulated client or reviewer, or imported from v1, newest first. The filters live in the
 // address, so Back, a bookmark and a project's "Decisions" link keep them. An entry opens to the
 // record behind it. Read-only: the Audit page stays the raw record. The API limits a sponsor or
-// project manager to their own projects.
+// project manager to their own projects. A link with `?ref=` (the Agents page's run links) opens
+// the page holding that decision, within the current filters, and its record; when it isn't in
+// the reader's view the log says so.
 const route = useRoute()
 const router = useRouter()
 const display = useDisplay()
@@ -38,6 +42,10 @@ const page = ref(1)
 const filters = computed(() => filtersFromQuery(route.query))
 const drawerOpen = ref(false)
 const selected = ref<Decision | null>(null)
+// The decision a link asked to open, until the load that looks for it; and whether it wasn't found.
+let wanted = refFromQuery(route.query)
+let skipPageLoad = false
+const notInView = ref(false)
 let latest = 0
 
 const headers = [
@@ -57,11 +65,13 @@ const when = (value: string) => parseUtc(value).toLocaleString()
 async function load() {
   const asked = ++latest
   loading.value = true
+  const ref = wanted
   try {
-    const result = await decisionApi.list(filters.value, page.value)
+    const result = await decisionApi.list(filters.value, page.value, PAGE_SIZE, ref)
     if (asked !== latest) return
     found.value = result
     error.value = ''
+    if (ref) showRef(result)
   } catch (err) {
     if (asked === latest) error.value = failed(err)
   } finally {
@@ -90,6 +100,26 @@ async function exportCsv() {
   }
 }
 
+// Go to the page the API found the asked-for decision on and open it, or say it isn't in view.
+function showRef(result: DecisionPage) {
+  wanted = null
+  const row = result.ref_found ? result.items.find((d) => d.source_ref === result.ref) : undefined
+  notInView.value = !row
+  if (!row) {
+    if (page.value !== 1) {
+      skipPageLoad = true
+      page.value = 1
+    }
+    return
+  }
+  const at = Math.floor(result.offset / PAGE_SIZE) + 1
+  if (page.value !== at) {
+    skipPageLoad = true
+    page.value = at
+  }
+  open(row)
+}
+
 function open(row: Decision) {
   selected.value = row
   drawerOpen.value = true
@@ -99,12 +129,25 @@ function open(row: Decision) {
 watch(
   () => JSON.stringify(filtersToQuery(filters.value)),
   () => {
+    notInView.value = false
     if (page.value !== 1) page.value = 1
     else load()
   },
   { immediate: true },
 )
-watch(page, () => load())
+watch(page, () => {
+  if (skipPageLoad) skipPageLoad = false
+  else load()
+})
+// Another decision asked for while the log is open (a link to it from this page's address).
+watch(
+  () => refFromQuery(route.query),
+  (ref) => {
+    if (!ref) return
+    wanted = ref
+    load()
+  },
+)
 
 const projectChoices = computed(() => [
   { title: 'Every project', value: null },
@@ -146,6 +189,17 @@ const details = computed(() => (selected.value ? recordFields(selected.value) : 
 
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4" data-test="decisions-error">
       {{ error }}
+    </v-alert>
+    <v-alert
+      v-if="notInView"
+      type="info"
+      variant="tonal"
+      class="mb-4"
+      closable
+      data-test="decisions-not-in-view"
+      @click:close="notInView = false"
+    >
+      {{ NOT_IN_VIEW }}
     </v-alert>
 
     <v-row density="compact" class="mb-2">

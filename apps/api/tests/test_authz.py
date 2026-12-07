@@ -1174,7 +1174,11 @@ SAMPLES = {
     ("GET", "/api/v1/agents/{name}"): lambda _target: {"url": "/api/v1/agents/risk_agent"},
     ("POST", "/api/v1/agents/{name}/switch"): lambda _target: {
         "url": "/api/v1/agents/risk_agent/switch",
-        "json": {"on": False, "reason": "Paused while the prompt is reviewed"},
+        "json": {
+            "on": False,
+            "reason": "Paused while the prompt is reviewed",
+            "expected_mode": "on",
+        },
     },
     # ORCHESTRATOR_MODE is off in tests, so an allowed caller gets an empty pass, never a call.
     ("POST", "/api/v1/orchestrator/run"): lambda _target: {"url": "/api/v1/orchestrator/run"},

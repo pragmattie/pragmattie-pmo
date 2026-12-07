@@ -86,6 +86,8 @@ class AgentDetailOut(RegistryOut):
 
 class SwitchIn(BaseModel):
     on: bool
+    # The agent's status the admin saw. If it has changed since, the switch answers 409.
+    expected_mode: Status
     reason: str = Field(min_length=REASON_MIN, max_length=REASON_MAX)
 
     @field_validator("reason")

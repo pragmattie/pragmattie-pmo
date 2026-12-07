@@ -3,7 +3,10 @@
 Every decision taken about a request or project, by a person, an agent, the simulated client, or
 imported from v1, newest first, read through `app.decisions` (nothing is copied). Filters:
 `project`, `kind`, `who` (`person`, `agent`, `simulated` or `v1`), `outcome`, and `date_from` /
-`date_to` (inclusive). The CSV holds every row of the same filter, for an auditor.
+`date_to` (inclusive). `ref` (a decision's `source_ref`) returns the page holding that decision
+under the same filters and marks it; a ref that is unknown or outside the reader's view or the
+filters gives the first page with `ref_found` false, never 403 or 404, so nothing leaks. The CSV
+holds every row of the same filter, for an auditor.
 
 Who may read it: a role with `audit:read` reads every decision. A sponsor or project manager reads
 the decisions on the projects they are sponsor or project manager of, and gets 403 when they filter
@@ -43,6 +46,7 @@ NOT_YOURS = "you can read the decisions of your own projects only"
 Kind = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
 Outcome = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")]
 ProjectId = Annotated[int | None, Query(ge=1)]
+Ref = Annotated[str | None, Query(pattern=r"^[a-z_]{1,64}:\d{1,18}$")]
 
 
 def _scope(db: Session, user: User, project: int | None) -> set[int] | None:
@@ -109,9 +113,15 @@ def list_decisions(
     filters: Filters,
     limit: Limit = DEFAULT_LIMIT,
     offset: Offset = 0,
+    ref: Ref = None,
 ) -> DecisionPageOut:
     scope = _scope(db, user, filters.project_id)
-    found, total = log.page(db, filters, scope, limit=limit, offset=offset)
+    at = None
+    if ref is None:
+        found, total = log.page(db, filters, scope, limit=limit, offset=offset)
+    else:
+        found, total, at = log.page_at(db, ref, filters, scope, limit=limit)
+        offset = at or 0
     return DecisionPageOut(
         items=[_out(d) for d in found],
         total=total,
@@ -120,6 +130,8 @@ def list_decisions(
         kinds=[ChoiceOut(id=k, title=title) for k, title in log.KINDS.items()],
         outcomes=[ChoiceOut(id=o, title=log.outcome_title(o)) for o in log.outcomes()],
         projects=_projects(db, scope),
+        ref=ref if at is not None else None,
+        ref_found=at is not None,
     )
 
 

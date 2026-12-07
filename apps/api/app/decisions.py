@@ -544,6 +544,7 @@ class _Entry:
 
     when: datetime
     rank: tuple[int, int]
+    ref: str  # the decision's `source_ref`
     make: Callable[[], Decision]
 
 
@@ -601,7 +602,9 @@ def _audit(q: _Query) -> list[_Entry]:
     if q.allowed is not None:
         _fill_projects(q.db, found)
     return [
-        _Entry(d.when, d.rank, lambda d=d: d) for d in found if _matches(d, q.filters, q.allowed)
+        _Entry(d.when, d.rank, d.source_ref, lambda d=d: d)
+        for d in found
+        if _matches(d, q.filters, q.allowed)
     ]
 
 
@@ -690,7 +693,7 @@ def _gate_decisions(q: _Query) -> list[_Entry]:
     rows = list(q.db.scalars(select(row).where(*where)))
     recorded = _recorded(q, ("gate",), (r.subject_id for r in rows)).gate_decisions
     return [
-        _Entry(r.created_at, (1, r.id), lambda r=r: _gate_decision(r))
+        _Entry(r.created_at, (1, r.id), f"gate_decisions:{r.id}", lambda r=r: _gate_decision(r))
         for r in rows
         if r.id not in recorded
     ]
@@ -748,7 +751,7 @@ def _change_decisions(q: _Query) -> list[_Entry]:
     rows = list(q.db.scalars(select(row).where(*where))) if statuses else []
     recorded = _recorded(q, ("change",), (r.id for r in rows)).changes
     return [
-        _Entry(r.decided_at, (2, r.id), lambda r=r: _change_decision(r))
+        _Entry(r.decided_at, (2, r.id), f"change_requests:{r.id}", lambda r=r: _change_decision(r))
         for r in rows
         if r.id not in recorded
     ]
@@ -802,7 +805,12 @@ def _proposal_events(q: _Query) -> list[_Entry]:
     rows = q.db.execute(stmt).all() if kinds else []
     recorded = _recorded(q, ("proposal",), (e.proposal_id for e, _ in rows)).events
     return [
-        _Entry(e.created_at, (3, e.id), lambda e=e, p=p: _proposal_event(e, p))
+        _Entry(
+            e.created_at,
+            (3, e.id),
+            f"proposal_events:{e.id}",
+            lambda e=e, p=p: _proposal_event(e, p),
+        )
         for e, p in rows
         if e.id not in recorded
     ]
@@ -849,7 +857,9 @@ def _acceptances(q: _Query) -> list[_Entry]:
     agents = ("delivery", "simulated_client")
     recorded = _recorded(q, agents, (r.deliverable_id for r in rows)).acceptances
     return [
-        _Entry(r.created_at, (4, r.id), lambda r=r: _acceptance(r))
+        _Entry(
+            r.created_at, (4, r.id), f"deliverable_acceptances:{r.id}", lambda r=r: _acceptance(r)
+        )
         for r in rows
         if r.id not in recorded
     ]
@@ -895,7 +905,9 @@ def _published_reports(q: _Query) -> list[_Entry]:
     rows = list(q.db.scalars(select(row).where(*where)))
     recorded = _recorded(q, ("status_report",), (r.id for r in rows)).published
     return [
-        _Entry(r.published_at, (5, r.id), lambda r=r: _published_report(r))
+        _Entry(
+            r.published_at, (5, r.id), f"status_reports:{r.id}", lambda r=r: _published_report(r)
+        )
         for r in rows
         if r.id not in recorded
     ]
@@ -1068,9 +1080,30 @@ def page(
     """One page of the decisions `read` gives, and how many there are in all. Only the page's
     decisions are built and named."""
     found = _entries(db, filters, projects)
+    return _page(db, found, offset, limit), len(found)
+
+
+def page_at(
+    db: Session,
+    ref: str,
+    filters: Filters | None = None,
+    projects: Collection[int] | None = None,
+    *,
+    limit: int,
+) -> tuple[list[Decision], int, int | None]:
+    """The page holding the decision `ref` (a `source_ref`) under `filters` and `projects`, how
+    many decisions there are, and the page's offset. When `ref` isn't among them (unknown, out
+    of scope or filtered out) the first page, and None for the offset."""
+    found = _entries(db, filters, projects)
+    index = next((i for i, entry in enumerate(found) if entry.ref == ref), None)
+    offset = None if index is None else (index // limit) * limit
+    return _page(db, found, offset or 0, limit), len(found), offset
+
+
+def _page(db: Session, found: list[_Entry], offset: int, limit: int) -> list[Decision]:
     shown = [entry.make() for entry in found[offset : offset + limit]]
     _fill_in(db, shown)
-    return shown, len(found)
+    return shown
 
 
 def read(

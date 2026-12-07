@@ -136,6 +136,8 @@ function page(): DecisionPage {
     kinds: [{ id: 'risk_acceptance', title: 'Risk acceptance' }],
     outcomes: [{ id: 'accepted', title: 'Accepted' }],
     projects: [{ id: 2, name: 'Warehouse forecasting' }],
+    ref: null,
+    ref_found: false,
   }
 }
 
@@ -152,7 +154,15 @@ function signedInAs(role: string) {
     if (path === '/api/v1/auth/me') return json(user)
     if (path === '/api/v1/health') return json({ status: 'ok', version: '0.1.0' })
     if (path === '/api/v1/inbox/count') return json({ count: 0 })
-    if (path.startsWith('/api/v1/decisions?')) return json(page())
+    if (path.startsWith('/api/v1/decisions?')) {
+      // The API finds a ref only among the page's decisions here.
+      const ref = new URL(path, 'http://localhost').searchParams.get('ref')
+      const found = page()
+      if (ref && found.items.some((d) => d.source_ref === ref)) {
+        return json({ ...found, ref, ref_found: true })
+      }
+      return json(found)
+    }
     return json({ detail: 'not found' }, 404)
   })
 }
@@ -306,5 +316,28 @@ describe('the decision log page', () => {
     expect(wrapper.find('[data-test="actor-audit:5"]').text()).toBe(
       'Simulated ethics review (simulated)',
     )
+  })
+
+  it('opens the decision a link asks for', async () => {
+    const fetch = signedInAs('auditor')
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper } = await mountAt('/decisions?ref=audit:4')
+    await settled()
+    expect(listCalls(fetch)[0].get('ref')).toBe('audit:4')
+    expect(document.querySelector('[data-test="decision-detail"]')?.textContent).toContain(
+      AGENT.summary,
+    )
+    expect(wrapper.find('[data-test="decisions-not-in-view"]').exists()).toBe(false)
+  })
+
+  it("says a decision that isn't found isn't in your view, and shows the log", async () => {
+    vi.stubGlobal('fetch', signedInAs('sponsor'))
+    const { wrapper } = await mountAt('/decisions?ref=audit:999')
+    await settled()
+    expect(wrapper.get('[data-test="decisions-not-in-view"]').text()).toContain(
+      "That decision isn't in your view",
+    )
+    expect(document.querySelector('[data-test="decision-detail"]')).toBeNull()
+    expect(wrapper.find('[data-test="actor-audit:1"]').exists()).toBe(true)
   })
 })

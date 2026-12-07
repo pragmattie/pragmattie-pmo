@@ -9,7 +9,8 @@ from types import MappingProxyType
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_intake_agent import FakeClaude
 from test_intake_agent import _reply as intake_reply
@@ -20,7 +21,7 @@ from app.autonomy import AGENTS, PERSON_STEPS
 from app.config import get_settings
 from app.db import engine
 from app.main import app
-from app.models import AgentSwitch, AuditDecision, Base, InboxItem, utcnow
+from app.models import AgentSwitch, AuditDecision, Base, InboxItem, User, utcnow
 from app.orchestrator import run_pass
 
 AGENTS_URL = "/api/v1/agents"
@@ -50,8 +51,12 @@ def settings(monkeypatch):
     return current
 
 
-def _switch(web: TestClient, name: str, on: bool, reason: str = REASON):
-    return web.post(f"{AGENTS_URL}/{name}/switch", json={"on": on, "reason": reason})
+def _switch(web: TestClient, name: str, on: bool, reason: str = REASON, expected: str = ""):
+    """Switch `name`, saying the admin saw it in the mode a switch that way usually starts from
+    (on before switching off, switched off before switching on) unless `expected` says."""
+    expected = expected or ("switched_off" if on else "on")
+    body = {"on": on, "reason": reason, "expected_mode": expected}
+    return web.post(f"{AGENTS_URL}/{name}/switch", json=body)
 
 
 def _policy_with(monkeypatch, **changes):
@@ -115,7 +120,7 @@ def test_a_policy_disabled_agent_cant_be_switched_on(db, web, sign_in, monkeypat
     assert db.scalar(select(AgentSwitch)) is None
     assert db.scalar(select(AuditDecision)) is None
     # Switching it off as well is allowed, and it stays off by policy.
-    response = _switch(web, "closure_agent", on=False)
+    response = _switch(web, "closure_agent", on=False, expected="off_by_policy")
     assert response.status_code == 200
     assert response.json()["agent"]["status"] == "off_by_policy"
     effective = agent_registry.effective_autonomy(db, policy.get_autonomy())
@@ -381,3 +386,166 @@ def test_the_last_20_runs_are_listed(db, web, sign_in):
     assert len(runs) == 20
     assert runs == sorted(runs, key=lambda r: (r["when"], r["id"]), reverse=True)
     assert db.scalar(select(InboxItem)) is None
+
+
+# --- Holds, counted in SQL
+
+
+def _holds_in_python(db: Session, name: str, since) -> int:
+    """How `holds` counted before it filtered in SQL: every orchestrator row, filtered here."""
+    steps = set(agent_registry.agent_steps(name))
+    stmt = select(AuditDecision.signals, AuditDecision.action_taken).where(
+        AuditDecision.agent == "orchestrator",
+        AuditDecision.status == "ok",
+        AuditDecision.created_at >= since,
+        agent_registry.current_history(db),
+    )
+    return sum(
+        1
+        for signals, action in db.execute(stmt)
+        if isinstance(action, dict)
+        and action.get("action") == "hold"
+        and isinstance(signals, dict)
+        and signals.get("step") in steps
+    )
+
+
+def test_holds_count_only_the_agents_own_hold_rows_since_the_window(db):
+    risk_steps = agent_registry.agent_steps("risk_agent")
+    other = next(step for step in agent_registry.agent_steps("intake_agent"))
+    assert other not in risk_steps
+    attempt = iter(range(1, 100))
+    hold = {"action": "hold"}
+
+    def orchestrator(days_ago, step, action=hold, status="ok"):
+        _row(
+            db,
+            "orchestrator",
+            days_ago=days_ago,
+            status=status,
+            trigger="human",
+            action_taken=action,
+            signals={"step": step} if step else {},
+            attempt=next(attempt),
+        )
+
+    for step in risk_steps:
+        orchestrator(1, step)  # counts
+    orchestrator(2, risk_steps[0])  # counts
+    orchestrator(1, other)  # another agent's step
+    orchestrator(1, risk_steps[0], action={"action": "release"})  # not a hold
+    orchestrator(1, risk_steps[0], status="error")  # a failed row
+    orchestrator(1, None)  # a hold with no step
+    orchestrator(40, risk_steps[0])  # too old
+    _row(  # a hold on the risk agent's step, but by another agent
+        db,
+        "risk_agent",
+        days_ago=1,
+        action_taken=hold,
+        signals={"step": risk_steps[0]},
+        attempt=1,
+    )
+    db.commit()
+
+    since = utcnow() - timedelta(days=30)
+    assert agent_registry.holds(db, "risk_agent", since) == len(risk_steps) + 1
+    assert agent_registry.holds(db, "intake_agent", since) == 1
+    for name in AGENTS:
+        assert agent_registry.holds(db, name, since) == _holds_in_python(db, name, since)
+
+
+def test_holds_on_the_seeded_history_are_unchanged(db):
+    from app.seed import seed
+
+    seed(db)
+    db.commit()
+    now = utcnow()
+    counted = 0
+    for name in AGENTS:
+        for days in agent_registry.WINDOWS:
+            since = now - timedelta(days=days)
+            expected = _holds_in_python(db, name, since)
+            assert agent_registry.holds(db, name, since) == expected, (name, days)
+            counted += expected
+    assert counted > 0  # the seeded history holds some steps
+
+
+# --- Two admins at once
+
+
+def _registry_rows(db: Session) -> int:
+    db.expire_all()
+    return db.scalar(
+        select(func.count(AuditDecision.id)).where(
+            AuditDecision.agent == agent_registry.REGISTRY_AGENT
+        )
+    )
+
+
+def test_a_stale_expected_mode_gets_409_and_records_nothing(db, web, sign_in):
+    sign_in(web, db, "admin")
+    other = _user(db)
+    db.add(AgentSwitch(name="risk_agent", switched_on=False, reason=REASON, changed_by=other.id))
+    db.commit()
+
+    # The admin saw it on; someone has switched it off since.
+    response = _switch(web, "risk_agent", on=False, expected="on")
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "switched off" in detail
+    assert other.display_name in detail
+    assert _registry_rows(db) == 0
+    row = db.scalar(select(AgentSwitch))
+    assert (row.reason, row.changed_by) == (REASON, other.id)
+
+
+def test_a_stale_first_switch_gets_409(db, web, sign_in):
+    sign_in(web, db, "admin")
+    # The admin saw it switched off, but it has no switch row: it is on.
+    response = _switch(web, "intake_agent", on=False, expected="switched_off")
+    assert response.status_code == 409
+    assert "now on" in response.json()["detail"]
+    assert _registry_rows(db) == 0
+    assert db.scalar(select(AgentSwitch).where(AgentSwitch.name == "intake_agent")) is None
+
+
+def test_a_clash_on_the_first_insert_is_a_409_not_a_500(db, web, sign_in, monkeypatch):
+    sign_in(web, db, "admin")
+    other = _user(db)
+    db.commit()
+    real = agent_registry._locked
+
+    def first_look_misses(session, name):
+        # The other admin's first switch lands between this one's look and its insert.
+        if not session.info.get("raced"):
+            session.info["raced"] = True
+            with Session(engine) as theirs:
+                theirs.add(
+                    AgentSwitch(name=name, switched_on=False, reason=REASON, changed_by=other.id)
+                )
+                theirs.commit()
+            return None
+        return real(session, name)
+
+    monkeypatch.setattr(agent_registry, "_locked", first_look_misses)
+    response = _switch(web, "risk_agent", on=False, expected="on")
+    assert response.status_code == 409
+    assert "switched off" in response.json()["detail"]
+    assert other.display_name in response.json()["detail"]
+    assert _registry_rows(db) == 0
+    assert db.scalar(select(func.count(AgentSwitch.id))) == 1
+
+
+def test_the_insert_clash_raises_a_conflict_not_an_integrity_error(db, monkeypatch):
+    rules = policy.get_autonomy()
+    admin, other = _user(db, "admin", "boss"), _user(db, name="other")
+    db.add(AgentSwitch(name="risk_agent", switched_on=False, reason=REASON, changed_by=other.id))
+    db.commit()
+    monkeypatch.setattr(agent_registry, "_locked", lambda session, name: None)
+    with pytest.raises(agent_registry.SwitchConflict) as raised:
+        agent_registry.switch(
+            db, rules, "risk_agent", on=False, reason=REASON, user=admin, expected_mode="on"
+        )
+    assert not isinstance(raised.value, IntegrityError)
+    assert raised.value.current_mode == "switched_off"
+    assert raised.value.changed_by == db.get(User, other.id).display_name
