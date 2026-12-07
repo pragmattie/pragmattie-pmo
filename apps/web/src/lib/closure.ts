@@ -67,6 +67,8 @@ export interface Closure {
   report: ClosureReport | null
   benefits: Benefit[]
   lessons: Lesson[]
+  // Set for an imported project (item 9.5): its lessons weren't recorded in v1.
+  lessons_note?: string | null
   accepted_risks: { id: number; title: string; band: string | null }[]
 }
 

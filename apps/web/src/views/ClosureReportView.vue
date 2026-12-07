@@ -241,6 +241,15 @@ const flagsBySection = computed(() => {
       section and records the lessons; the sponsor closes the project at the close-out gate.
     </p>
 
+    <v-alert
+      v-if="imported"
+      type="info"
+      variant="tonal"
+      class="mb-4"
+      data-test="imported-banner"
+    >
+      Imported from PragMattie Sync: read-only. Its closure report is written from v1's record, and nothing here can change it.
+    </v-alert>
     <v-alert v-if="error" type="warning" variant="tonal" class="mb-4" data-test="error">
       {{ error }}
       <ul v-if="errorItems.length" class="pl-4 mt-1">
@@ -485,8 +494,12 @@ const flagsBySection = computed(() => {
 
       <section class="mb-6" data-test="lessons">
         <h2 class="text-h6 mb-2">Lessons</h2>
-        <p v-if="closure.lessons.length === 0" class="text-body-2 text-medium-emphasis">
-          No lessons yet.
+        <p
+          v-if="closure.lessons.length === 0"
+          class="text-body-2 text-medium-emphasis"
+          data-test="no-lessons"
+        >
+          {{ closure.lessons_note ?? 'No lessons yet.' }}
         </p>
         <v-card
           v-for="item in closure.lessons"

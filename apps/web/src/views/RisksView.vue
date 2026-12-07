@@ -583,6 +583,15 @@ async function addFromLibrary() {
       </v-btn>
     </div>
     <v-alert
+      v-if="imported"
+      type="info"
+      variant="tonal"
+      class="mb-4"
+      data-test="imported-banner"
+    >
+      Imported from PragMattie Sync: read-only. Its risks are shown as v1 recorded them, and nothing here can change them.
+    </v-alert>
+    <v-alert
       v-if="suggestion"
       :type="suggestionType"
       variant="tonal"

@@ -19,6 +19,7 @@ import {
 } from '../lib/statusReports'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
+import { actionControls } from './actionControls'
 
 global.ResizeObserver = class {
   observe() {}
@@ -433,6 +434,9 @@ describe('the Status reports page', () => {
     expect(find('actions')).toBeNull()
     expect(find('save')).toBeNull()
     expect(find('section-input-summary')).toBeNull()
+    // It says why, and offers no action control (item 9.5).
+    expect(find('imported-banner')?.textContent).toContain('Imported from PragMattie Sync: read-only')
+    expect(actionControls()).toEqual([])
   })
 
   it('shows a withdrawn report with its reason and what replaced it', async () => {

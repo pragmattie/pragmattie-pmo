@@ -15,6 +15,7 @@ import {
 import { gateSubjectFor } from '../lib/inbox'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
+import { actionControls } from './actionControls'
 
 global.ResizeObserver = class {
   observe() {}
@@ -352,6 +353,25 @@ describe('the closure report page', () => {
     expect(find('lesson-form')).toBeNull()
     expect(find('record-lesson')).toBeNull()
     expect(find('edit-lesson')).toBeNull()
+    // It says why, and offers no action control (item 9.5).
+    expect(find('imported-banner')?.textContent).toContain('Imported from PragMattie Sync: read-only')
+    expect(actionControls()).toEqual([])
+  })
+
+  it("shows the imported project's closure report with lessons not recorded in v1 (item 9.5)", async () => {
+    await mountAt(
+      closure({
+        project_origin: 'imported',
+        project_stage: 'closed',
+        report: report({ frozen_at: '2026-12-07T09:00:00' }),
+        lessons: [],
+        lessons_note: 'Not recorded in v1.',
+      }),
+    )
+    expect(find('figures')).not.toBeNull()
+    expect(find('frozen')?.textContent).toContain('The project is closed')
+    expect(find('no-lessons')?.textContent).toContain('Not recorded in v1.')
+    expect(actionControls()).toEqual([])
   })
 
   it('shows a closed project frozen, with nothing to change', async () => {
