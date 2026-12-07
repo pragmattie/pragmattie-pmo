@@ -17,31 +17,23 @@ deliverables or milestones, at the acceptance gate; and no closure report at the
 
 `GATE_CHECKS` lists the checks each gate's code names, which the orchestrator runs to ask for a
 gate, and the inbox shows while the gates file isn't applied.
+
+Each check takes a session or a snapshot (`app.snapshot`, item 9.7) and reads the records
+through it: given a session it reads only the records that check needs; the board and the
+orchestrator's next steps give the snapshot of the whole portfolio, so every caller gets the
+same answer from the one implementation.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from app import closure
-from app.api.intake import readiness_gaps, readiness_of, value_case_gaps, value_case_of
-from app.baselines import latest_baseline
-from app.changes import waiting_changes
-from app.models import (
-    PlanDeliverable,
-    PlanEstimateLine,
-    Project,
-    ProjectBrief,
-    ProjectPlan,
-    ProjectProposal,
-    ProjectRequest,
-    Risk,
-    User,
-)
+from app.api.intake import readiness_gaps, value_case_gaps
+from app.changes import WAITING
+from app.models import Project, ProjectPlan, ProjectRequest, Risk
 from app.models.plan import ACCEPTED
-from app.plans import compute_total, milestones_of, missing
+from app.plans import compute_total, missing
+from app.snapshot import Snapshot, Source, of
 
 
 @dataclass(frozen=True)
@@ -57,30 +49,30 @@ NO_TOP_BUDGET = "The brief has no top budget"
 # The escalation owner whose open risks don't hold back the go-ahead (`escalations_settled`).
 PROJECT_MANAGER = "project_manager"
 
-Check = Callable[[Session, ProjectRequest], CheckResult]
-ProjectCheck = Callable[[Session, Project], CheckResult]
+Check = Callable[[Source, ProjectRequest], CheckResult]
+ProjectCheck = Callable[[Source, Project], CheckResult]
 
 
-def value_case_confirmed(db: Session, request: ProjectRequest) -> CheckResult:
-    gaps = value_case_gaps(value_case_of(db, request.id))
+def value_case_confirmed(db: Source, request: ProjectRequest) -> CheckResult:
+    gaps = value_case_gaps(of(db).value_case(request.id))
     if gaps:
         return CheckResult(False, "missing: " + "; ".join(gaps))
     return CheckResult(True, "complete and confirmed by a person")
 
 
-def readiness_confirmed(db: Session, request: ProjectRequest) -> CheckResult:
+def readiness_confirmed(db: Source, request: ProjectRequest) -> CheckResult:
     if not request.uses_ai:
         return CheckResult(True, NOT_AI)
-    gaps = readiness_gaps(readiness_of(db, request.id))
+    gaps = readiness_gaps(of(db).readiness(request.id))
     if gaps:
         return CheckResult(False, "missing: " + "; ".join(gaps))
     return CheckResult(True, "complete and confirmed by a person")
 
 
-def readiness_not_red(db: Session, request: ProjectRequest) -> CheckResult:
+def readiness_not_red(db: Source, request: ProjectRequest) -> CheckResult:
     if not request.uses_ai:
         return CheckResult(True, NOT_AI)
-    check = readiness_of(db, request.id)
+    check = of(db).readiness(request.id)
     if check is None:
         return CheckResult(False, "no readiness check yet")
     red = [area for area, rating in check.ratings().items() if rating == "red"]
@@ -91,15 +83,15 @@ def readiness_not_red(db: Session, request: ProjectRequest) -> CheckResult:
     return CheckResult(True, f"overall {check.overall}")
 
 
-def yellow_actions_owned(db: Session, request: ProjectRequest) -> CheckResult:
+def yellow_actions_owned(db: Source, request: ProjectRequest) -> CheckResult:
     if not request.uses_ai:
         return CheckResult(True, NOT_AI)
-    check = readiness_of(db, request.id)
+    snap = of(db)
+    check = snap.readiness(request.id)
     if check is None:
         return CheckResult(False, "no readiness check yet")
     yellow = [area for area, rating in check.ratings().items() if rating == "yellow"]
-    owners = {a.owner_id for area in yellow for a in check.area_actions(area)}
-    active = set(db.scalars(select(User.id).where(User.id.in_(owners), User.is_active.is_(True))))
+    active = snap.active_user_ids() if yellow else set()
     unowned = [
         area
         for area in yellow
@@ -124,28 +116,30 @@ REQUEST_CHECKS: dict[str, Check] = {
 # --- The go-ahead gate's checks (item 5.4): the subject is a project.
 
 
-def _plan_of(db: Session, project: Project) -> ProjectPlan | None:
-    return db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
+def _plan_of(snap: Snapshot, project: Project) -> ProjectPlan | None:
+    return snap.plan(project.id)
 
 
-def plan_complete(db: Session, project: Project) -> CheckResult:
-    plan = _plan_of(db, project)
+def plan_complete(db: Source, project: Project) -> CheckResult:
+    snap = of(db)
+    plan = _plan_of(snap, project)
     if plan is None:
         return CheckResult(False, NO_PLAN)
-    gaps = missing(db, plan)
+    gaps = missing(snap, plan)
     if gaps:
         return CheckResult(False, "missing: " + "; ".join(gaps))
     return CheckResult(True, "nothing is missing")
 
 
-def estimate_within_budget(db: Session, project: Project) -> CheckResult:
-    plan = _plan_of(db, project)
+def estimate_within_budget(db: Source, project: Project) -> CheckResult:
+    snap = of(db)
+    plan = _plan_of(snap, project)
     if plan is None:
         return CheckResult(False, NO_PLAN)
-    brief = db.scalar(select(ProjectBrief).where(ProjectBrief.project_id == project.id))
+    brief = snap.brief(project.id)
     if brief is None or brief.budget_high is None:
         return CheckResult(False, NO_TOP_BUDGET)
-    amounts = db.scalars(select(PlanEstimateLine.amount).where(PlanEstimateLine.plan_id == plan.id))
+    amounts = [line.amount for line in snap.estimate_lines(plan.id)]
     total = compute_total(amounts, plan.contingency_pct)
     top = brief.budget_high
     if total > top:
@@ -153,16 +147,12 @@ def estimate_within_budget(db: Session, project: Project) -> CheckResult:
     return CheckResult(True, f"the total {total:.2f} is within the top budget {top:.2f}")
 
 
-def proposal_accepted(db: Session, project: Project) -> CheckResult:
+def proposal_accepted(db: Source, project: Project) -> CheckResult:
     if project.client_id is None:
         return CheckResult(True, "not needed: this project has no client")
-    # Newest first, so the check reads the latest one if a project ever has more than one.
-    proposal = db.scalar(
-        select(ProjectProposal)
-        .where(ProjectProposal.project_id == project.id)
-        .order_by(ProjectProposal.id.desc())
-        .limit(1)
-    )
+    # The newest, so the check reads the latest one if a project ever has more than one.
+    proposals = of(db).proposals(project.id)
+    proposal = proposals[-1] if proposals else None
     if proposal is None:
         return CheckResult(False, "this project has no proposal yet")
     if proposal.status != "accepted":
@@ -174,47 +164,37 @@ def _risk_titles(risks: list[Risk]) -> str:
     return "; ".join(f"'{risk.title}'" for risk in risks)
 
 
-def no_unreviewed_risks(db: Session, project: Project) -> CheckResult:
-    stmt = (
-        select(Risk)
-        .where(Risk.project_id == project.id, Risk.status == "proposed")
-        .order_by(Risk.id)
-    )
-    proposed = list(db.scalars(stmt))
+def no_unreviewed_risks(db: Source, project: Project) -> CheckResult:
+    proposed = [r for r in of(db).risks(project.id) if r.status == "proposed"]
     if proposed:
         return CheckResult(False, "still proposed: " + _risk_titles(proposed))
     return CheckResult(True, "no risk is still proposed")
 
 
-def escalations_settled(db: Session, project: Project) -> CheckResult:
+def escalations_settled(db: Source, project: Project) -> CheckResult:
     """An open risk escalated beyond the project manager (`escalated_to` set to any other role:
     today the sponsor, for Medium and High) is waiting, and blocks the go-ahead and acceptance
     gates. It stops waiting
     only when it leaves `open`: the sponsor accepts it, or the team closes or rejects it. An open
     risk escalated to the project manager (Low) does not wait."""
-    stmt = (
-        select(Risk)
-        .where(
-            Risk.project_id == project.id,
-            Risk.status == "open",
-            Risk.escalated_to.is_not(None),
-            Risk.escalated_to != PROJECT_MANAGER,
-        )
-        .order_by(Risk.id)
-    )
-    waiting = list(db.scalars(stmt))
+    waiting = [
+        r
+        for r in of(db).risks(project.id)
+        if r.status == "open" and r.escalated_to is not None and r.escalated_to != PROJECT_MANAGER
+    ]
     if waiting:
         named = "; ".join(f"risk {r.id} '{r.title}' (with {r.escalated_to})" for r in waiting)
         return CheckResult(False, "waiting on an escalation owner: " + named)
     return CheckResult(True, "no open risk is waiting on an escalation owner")
 
 
-def project_readiness_not_red(db: Session, project: Project) -> CheckResult:
+def project_readiness_not_red(db: Source, project: Project) -> CheckResult:
     """The approval gate's rule, read through the request the project came from."""
-    request = db.scalar(select(ProjectRequest).where(ProjectRequest.project_id == project.id))
+    snap = of(db)
+    request = snap.request_of_project(project.id)
     if request is None:
         return CheckResult(True, "not needed: this project didn't come from a request")
-    return readiness_not_red(db, request)
+    return readiness_not_red(snap, request)
 
 
 # --- The acceptance gate's checks (item 7.6): the subject is a project in delivery.
@@ -224,23 +204,17 @@ def _names(items: list[str]) -> str:
     return "; ".join(items)
 
 
-def deliverables_accepted(db: Session, project: Project) -> CheckResult:
+def deliverables_accepted(db: Source, project: Project) -> CheckResult:
     """Every deliverable in the latest baseline, matched by id, is `accepted` in the plan."""
-    baseline = latest_baseline(db, project.id)
+    snap = of(db)
+    baseline = snap.latest_baseline(project.id)
     if baseline is None:
         return CheckResult(False, "this project has no baseline")
     agreed = baseline.plan.get("deliverables") or []
     if not agreed:
         return CheckResult(False, f"baseline {baseline.number} has no deliverables to accept")
-    plan = _plan_of(db, project)
-    rows = (
-        {
-            d.id: d
-            for d in db.scalars(select(PlanDeliverable).where(PlanDeliverable.plan_id == plan.id))
-        }
-        if plan is not None
-        else {}
-    )
+    plan = _plan_of(snap, project)
+    rows = {d.id: d for d in snap.deliverables(plan.id)} if plan is not None else {}
     waiting = []
     for item in agreed:
         row = rows.get(item["id"])
@@ -255,11 +229,12 @@ def deliverables_accepted(db: Session, project: Project) -> CheckResult:
     )
 
 
-def milestones_reached(db: Session, project: Project) -> CheckResult:
-    plan = _plan_of(db, project)
+def milestones_reached(db: Source, project: Project) -> CheckResult:
+    snap = of(db)
+    plan = _plan_of(snap, project)
     if plan is None:
         return CheckResult(False, NO_PLAN)
-    milestones = milestones_of(db, plan.id)
+    milestones = snap.milestones(plan.id)
     if not milestones:
         return CheckResult(False, "the plan has no milestones")
     open_ = [f"'{m.name}'" for m in milestones if m.reached_on is None]
@@ -268,9 +243,9 @@ def milestones_reached(db: Session, project: Project) -> CheckResult:
     return CheckResult(True, f"all {len(milestones)} milestone(s) are reached")
 
 
-def no_waiting_changes(db: Session, project: Project) -> CheckResult:
+def no_waiting_changes(db: Source, project: Project) -> CheckResult:
     """No change request is waiting: submitted and not yet decided (`app.changes`)."""
-    waiting = waiting_changes(db, project.id)
+    waiting = [c for c in of(db).changes(project.id) if c.status == WAITING]
     if waiting:
         named = _names([f"change request {c.id} '{c.title}'" for c in waiting])
         return CheckResult(False, "waiting for a decision: " + named)
@@ -285,8 +260,8 @@ def no_waiting_changes(db: Session, project: Project) -> CheckResult:
 OPEN_RISK_STATUSES = ("proposed", "open")
 
 
-def closure_report_reviewed(db: Session, project: Project) -> CheckResult:
-    report = closure.report_of(db, project.id)
+def closure_report_reviewed(db: Source, project: Project) -> CheckResult:
+    report = of(db).closure_report(project.id)
     if report is None:
         return CheckResult(False, "this project has no closure report yet")
     unreviewed = closure.unreviewed_sections(report)
@@ -296,11 +271,12 @@ def closure_report_reviewed(db: Session, project: Project) -> CheckResult:
     return CheckResult(True, "no section of the closure report is an unreviewed agent draft")
 
 
-def benefits_measured_or_owned(db: Session, project: Project) -> CheckResult:
-    benefits = closure.value_case_benefits(db, project.id)
+def benefits_measured_or_owned(db: Source, project: Project) -> CheckResult:
+    snap = of(db)
+    benefits = snap.value_case_benefits(project.id)
     if not benefits:
         return CheckResult(True, "not needed: the project has no value case benefits")
-    gaps = closure.benefit_gaps(db, project.id)
+    gaps = closure.benefit_gaps(snap, project.id)
     if gaps:
         return CheckResult(False, "no value now, nor an owner and date to measure: " + _names(gaps))
     return CheckResult(
@@ -308,8 +284,8 @@ def benefits_measured_or_owned(db: Session, project: Project) -> CheckResult:
     )
 
 
-def lesson_recorded(db: Session, project: Project) -> CheckResult:
-    lessons = closure.recorded_lessons(db, project.id)
+def lesson_recorded(db: Source, project: Project) -> CheckResult:
+    lessons = of(db).recorded_lessons(project.id)
     if not lessons:
         return CheckResult(
             False, "no lesson is recorded (an agent's suggestion counts once a person records it)"
@@ -317,13 +293,8 @@ def lesson_recorded(db: Session, project: Project) -> CheckResult:
     return CheckResult(True, f"{len(lessons)} lesson(s) recorded")
 
 
-def no_open_risks(db: Session, project: Project) -> CheckResult:
-    stmt = (
-        select(Risk)
-        .where(Risk.project_id == project.id, Risk.status.in_(OPEN_RISK_STATUSES))
-        .order_by(Risk.id)
-    )
-    still = list(db.scalars(stmt))
+def no_open_risks(db: Source, project: Project) -> CheckResult:
+    still = [r for r in of(db).risks(project.id) if r.status in OPEN_RISK_STATUSES]
     if still:
         named = _names([f"risk {r.id} '{r.title}' ({r.status})" for r in still])
         return CheckResult(False, "still open: " + named)
@@ -374,7 +345,7 @@ GATE_CHECKS: dict[str, tuple[str, ...]] = {
     "close_out": CLOSE_OUT_CHECKS,
 }
 
-CHECKS_BY_SUBJECT: dict[str, dict[str, Callable[[Session, object], CheckResult]]] = {
+CHECKS_BY_SUBJECT: dict[str, dict[str, Callable[[Source, object], CheckResult]]] = {
     "request": REQUEST_CHECKS,  # type: ignore[dict-item]
     "project": PROJECT_CHECKS,  # type: ignore[dict-item]
 }

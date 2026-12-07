@@ -31,7 +31,6 @@ from sqlalchemy.orm import Session
 from app import acceptance, delivery
 from app import proposals as rules
 from app.models import (
-    Client,
     DeliverableAcceptance,
     PlanDeliverable,
     Project,
@@ -41,6 +40,7 @@ from app.models import (
 )
 from app.models.portfolio import is_live
 from app.models.proposal import SIMULATED
+from app.snapshot import Source, of
 
 AGENT = "simulated_client"
 TRIGGER = "orchestrator"
@@ -57,24 +57,18 @@ class Skipped(Exception):
     """The simulated client found nothing to do; nothing changed."""
 
 
-def is_simulated(db: Session, proposal: ProjectProposal) -> bool:
-    project = db.get(Project, proposal.project_id)
-    client = db.get(Client, project.client_id) if project and project.client_id else None
-    return bool(client and client.simulated)
+def is_simulated(db: Source, proposal: ProjectProposal) -> bool:
+    """`db` is a session or a snapshot (`app.snapshot`), as for the functions below."""
+    snap = of(db)
+    return project_simulated(snap, snap.project(proposal.project_id))
 
 
-def sent_at(db: Session, proposal: ProjectProposal) -> datetime | None:
+def sent_at(db: Source, proposal: ProjectProposal) -> datetime | None:
     """When the proposal was marked sent: its newest `sent` event."""
-    stmt = (
-        select(ProposalEvent.created_at)
-        .where(ProposalEvent.proposal_id == proposal.id, ProposalEvent.kind == "sent")
-        .order_by(ProposalEvent.id.desc())
-        .limit(1)
-    )
-    return db.scalar(stmt)
+    return of(db).sent_at(proposal.id)
 
 
-def due_at(db: Session, proposal: ProjectProposal, delay_minutes: int) -> datetime | None:
+def due_at(db: Source, proposal: ProjectProposal, delay_minutes: int) -> datetime | None:
     """When the simulated client answers: the delay after the `sent` event; none without one."""
     sent = sent_at(db, proposal)
     return sent + timedelta(minutes=delay_minutes) if sent is not None else None
@@ -152,8 +146,8 @@ def deliverable_project(db: Session, deliverable: PlanDeliverable) -> Project | 
     return db.get(Project, plan.project_id) if plan is not None else None
 
 
-def project_simulated(db: Session, project: Project | None) -> bool:
-    client = db.get(Client, project.client_id) if project and project.client_id else None
+def project_simulated(db: Source, project: Project | None) -> bool:
+    client = of(db).client(project.client_id) if project is not None else None
     return bool(client and client.simulated)
 
 

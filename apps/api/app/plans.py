@@ -15,13 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    PlanDeliverable,
-    PlanEstimateLine,
     PlanMilestone,
     ProjectBrief,
     ProjectPlan,
-    User,
 )
+from app.snapshot import Source, of
 
 CENT = Decimal("0.01")
 
@@ -72,29 +70,20 @@ def milestones_of(db: Session, plan_id: int) -> list[PlanMilestone]:
     return list(db.scalars(stmt))
 
 
-def missing(db: Session, plan: ProjectPlan) -> list[str]:
-    """What the plan still lacks, in a fixed order; empty for a complete plan."""
+def missing(db: Source, plan: ProjectPlan) -> list[str]:
+    """What the plan still lacks, in a fixed order; empty for a complete plan. `db` is a session
+    or a snapshot (`app.snapshot`)."""
+    snap = of(db)
     gaps = []
     if not plan.scope_in:
         gaps.append(NO_SCOPE_IN)
-    deliverables = list(
-        db.scalars(
-            select(PlanDeliverable)
-            .where(PlanDeliverable.plan_id == plan.id)
-            .order_by(PlanDeliverable.id)
-        )
-    )
+    deliverables = snap.deliverables(plan.id)
     if not deliverables:
         gaps.append(NO_DELIVERABLES)
-    milestones = milestones_of(db, plan.id)
+    milestones = snap.milestones(plan.id)
     if not milestones:
         gaps.append(NO_MILESTONES)
-    owners = {m.owner_user_id for m in milestones if m.owner_user_id is not None}
-    active = (
-        set(db.scalars(select(User.id).where(User.id.in_(owners), User.is_active.is_(True))))
-        if owners
-        else set()
-    )
+    active = snap.active_user_ids()
     for milestone in milestones:
         if milestone.owner_user_id is None:
             gaps.append(f"Milestone '{milestone.name}' has no owner")
@@ -103,10 +92,7 @@ def missing(db: Session, plan: ProjectPlan) -> list[str]:
     for deliverable in deliverables:
         if deliverable.milestone_id is None:
             gaps.append(f"Deliverable '{deliverable.name}' has no milestone")
-    has_line = db.scalar(
-        select(PlanEstimateLine.id).where(PlanEstimateLine.plan_id == plan.id).limit(1)
-    )
-    if has_line is None:
+    if not snap.estimate_lines(plan.id):
         gaps.append(NO_ESTIMATE)
     if plan.report_period is None or plan.report_due_day is None:
         gaps.append(NO_REPORTING)

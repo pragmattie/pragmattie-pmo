@@ -42,17 +42,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import autonomy
-from app.api.intake import readiness_of, value_case_of
 from app.audit import next_attempt, record_decision
 from app.config import Settings
 from app.models import (
-    PlanDeliverable,
-    PlanMilestone,
     Project,
-    ProjectBrief,
-    ProjectPlan,
     ProjectRequest,
-    Risk,
     User,
 )
 from app.models.ethics import (
@@ -68,6 +62,7 @@ from app.models.ethics import (
 )
 from app.policy import EthicsReviewRule, get_policies
 from app.roles import Role
+from app.snapshot import Source, of
 
 STEP = "ethics_review"
 AGENT = "ethics_reviewer_agent"
@@ -188,18 +183,20 @@ def rule() -> EthicsReviewRule | None:
     return get_policies().gates.ethics_review
 
 
-def request_of(db: Session, subject_type: str, row: Any) -> ProjectRequest | None:
-    """The request behind the subject: itself, or the request a project came from."""
+def request_of(db: Source, subject_type: str, row: Any) -> ProjectRequest | None:
+    """The request behind the subject: itself, or the request a project came from. `db`, here
+    and below, is a session or a snapshot (`app.snapshot`)."""
     if subject_type == REQUEST:
         return row
-    return db.scalar(select(ProjectRequest).where(ProjectRequest.project_id == row.id))
+    return of(db).request_of_project(row.id)
 
 
-def triggers(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule) -> list[str]:
+def triggers(db: Source, subject_type: str, row: Any, rules: EthicsReviewRule) -> list[str]:
     """Why the subject is high-impact AI work, in words; empty when it isn't (including when it
     doesn't use AI: it has no readiness check)."""
-    request = request_of(db, subject_type, row)
-    check = readiness_of(db, request.id) if request is not None else None
+    snap = of(db)
+    request = request_of(snap, subject_type, row)
+    check = snap.readiness(request.id) if request is not None else None
     if check is None:
         return []
     found = []
@@ -208,12 +205,7 @@ def triggers(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule) 
         if rated:
             found.append(f"{TRIGGER_WORDS['readiness_not_green']} ({', '.join(rated)})")
     if "needs_judgement_risk" in rules.triggers and subject_type == PROJECT:
-        stmt = select(Risk.id).where(
-            Risk.project_id == row.id,
-            Risk.status.in_(LIVE_RISKS),
-            Risk.needs_judgement.is_(True),
-        )
-        if db.scalar(stmt.limit(1)) is not None:
+        if any(r.status in LIVE_RISKS and r.needs_judgement for r in snap.risks(row.id)):
             found.append(TRIGGER_WORDS["needs_judgement_risk"])
     if "high_impact_flag" in rules.triggers and row.high_impact:
         found.append(TRIGGER_WORDS["high_impact_flag"])
@@ -227,9 +219,10 @@ def _text(value: Any) -> Any:
     return value if value is None or isinstance(value, (str, int, bool)) else str(value)
 
 
-def inputs(db: Session, subject_type: str, row: Any) -> dict[str, Any]:
+def inputs(db: Source, subject_type: str, row: Any) -> dict[str, Any]:
     """What a review reads: the value case, readiness check, risks and plan. No names or emails."""
-    request = request_of(db, subject_type, row)
+    snap = of(db)
+    request = request_of(snap, subject_type, row)
     data: dict[str, Any] = {"subject": subject_type, "title": getattr(row, "title", None)}
     if subject_type == PROJECT:
         data["title"] = row.name
@@ -240,7 +233,7 @@ def inputs(db: Session, subject_type: str, row: Any) -> dict[str, Any]:
             "outcome": request.outcome,
             "known_risks": request.known_risks,
         }
-        case = value_case_of(db, request.id)
+        case = snap.value_case(request.id)
         if case is not None:
             data["value_case"] = {
                 "strategic_fit": case.strategic_fit,
@@ -252,18 +245,14 @@ def inputs(db: Session, subject_type: str, row: Any) -> dict[str, Any]:
                     for b in case.benefits
                 ],
             }
-        check = readiness_of(db, request.id)
+        check = snap.readiness(request.id)
         if check is not None:
             data["readiness"] = {
                 area: {"rating": rating, "note": getattr(check, f"{area}_note")}
                 for area, rating in check.ratings().items()
             }
     if subject_type == PROJECT:
-        risks = db.scalars(
-            select(Risk)
-            .where(Risk.project_id == row.id, Risk.status.in_(LIVE_RISKS))
-            .order_by(Risk.id)
-        )
+        risks = [r for r in snap.risks(row.id) if r.status in LIVE_RISKS]
         data["risks"] = [
             {
                 "title": r.title,
@@ -277,16 +266,12 @@ def inputs(db: Session, subject_type: str, row: Any) -> dict[str, Any]:
             }
             for r in risks
         ]
-        brief = db.scalar(select(ProjectBrief).where(ProjectBrief.project_id == row.id))
-        plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == row.id))
+        brief = snap.brief(row.id)
+        plan = snap.plan(row.id)
         data["plan"] = None
         if plan is not None:
-            milestones = db.scalars(
-                select(PlanMilestone.name).where(PlanMilestone.plan_id == plan.id)
-            )
-            deliverables = db.scalars(
-                select(PlanDeliverable.name).where(PlanDeliverable.plan_id == plan.id)
-            )
+            milestones = [m.name for m in snap.milestones(plan.id)]
+            deliverables = [d.name for d in snap.deliverables(plan.id)]
             data["plan"] = {
                 "scope_in": plan.scope_in,
                 "scope_out": plan.scope_out,
@@ -305,36 +290,24 @@ def inputs_hash(data: dict[str, Any]) -> str:
 # --- Where the seat stands
 
 
-def _rows(db: Session, gate_id: str, subject_type: str, subject_id: int) -> list[EthicsReview]:
-    stmt = (
-        select(EthicsReview)
-        .where(
-            EthicsReview.gate_id == gate_id,
-            EthicsReview.subject_type == subject_type,
-            EthicsReview.subject_id == subject_id,
-        )
-        .order_by(EthicsReview.id)
-    )
-    return list(db.scalars(stmt))
-
-
-def seat(db: Session, subject_type: str, row: Any, rules: EthicsReviewRule | None = None) -> Seat:
+def seat(db: Source, subject_type: str, row: Any, rules: EthicsReviewRule | None = None) -> Seat:
     """The seat at the subject's gate as it stands now. Raises `PolicyError` while the gates file
-    is refused (so a covered gate never passes unreviewed)."""
+    is refused (so a covered gate never passes unreviewed). `db` is a session or a snapshot."""
     rules = rules if rules is not None else rule()
+    snap = of(db)
     gate_id = GATE_OF[subject_type]
     found = Seat(gate_id=gate_id, subject_type=subject_type, subject_id=row.id, status=NOT_NEEDED)
-    rows = _rows(db, gate_id, subject_type, row.id)
+    rows = snap.ethics_rows(gate_id, subject_type, row.id)
     found.history = [r for r in rows if r.kind == REVIEW]
     found.answers = [r for r in rows if r.kind == ANSWER]
     found.overrules = [r for r in rows if r.kind == OVERRULE]
     if rules is None or gate_id not in rules.gates:
         return found
-    found.triggers = triggers(db, subject_type, row, rules)
+    found.triggers = triggers(snap, subject_type, row, rules)
     # No trigger, no seat, whatever reviews exist.
     if not found.triggers:
         return found
-    found.inputs_hash = inputs_hash(inputs(db, subject_type, row))
+    found.inputs_hash = inputs_hash(inputs(snap, subject_type, row))
     rounds = _rounds(found.history)
     if rounds:
         ended = _round_end(rounds[-1], found.overrules)

@@ -38,6 +38,7 @@ from app.models import DeliverableAcceptance, PlanDeliverable, Project, User
 from app.models.delivery import ACCEPTED_ANSWER, ANSWER, NOT_ACCEPTED, OFFER, PERSON, SIMULATED
 from app.models.plan import ACCEPTED
 from app.roles import Role
+from app.snapshot import Source, of
 
 READY = "ready_for_acceptance"
 IN_PROGRESS = "in_progress"
@@ -94,9 +95,10 @@ def latest(db: Session, deliverable_id: int) -> DeliverableAcceptance | None:
     return db.scalar(stmt)
 
 
-def waiting_offer(db: Session, deliverable_id: int) -> DeliverableAcceptance | None:
-    """The latest round's offer, when it has no answer yet; else None."""
-    row = latest(db, deliverable_id)
+def waiting_offer(db: Source, deliverable_id: int) -> DeliverableAcceptance | None:
+    """The latest round's offer, when it has no answer yet; else None. `db` is a session or a
+    snapshot (`app.snapshot`)."""
+    row = of(db).latest_acceptance(deliverable_id)
     return row if row is not None and row.kind == OFFER else None
 
 

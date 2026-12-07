@@ -94,7 +94,7 @@ from app.agents import (
     risk_agent,
     status_report_agent,
 )
-from app.audit import next_attempt, not_seeded_history, record_decision
+from app.audit import next_attempt, record_decision
 from app.autonomy import (
     AGENT,
     FLOOR_STEPS,
@@ -119,15 +119,13 @@ from app.models import (
     ProjectPlan,
     ProjectProposal,
     ProjectRequest,
-    ReadinessCheck,
     Risk,
     StatusReport,
-    ValueCase,
     utcnow,
 )
 from app.models.orchestrator import REASON_MAX, open_key
 from app.models.portfolio import CANCELLED, LIVE_STAGES, NATIVE, is_imported, is_live
-from app.models.report import DRAFT, PUBLISHED, StatusReportRead
+from app.models.report import DRAFT, PUBLISHED
 from app.plans import missing
 from app.policy import PolicyError, ReportFlags, ReportingPolicy, RiskPolicy, score_risk
 from app.proposals import empty_sections, plan_facts, submit_refusal, unreviewed_sections
@@ -139,6 +137,7 @@ from app.risks import (
     risk_policy,
     snapshot,
 )
+from app.snapshot import Snapshot, Source, of
 
 logger = logging.getLogger(__name__)
 
@@ -294,21 +293,10 @@ def person_who(policy: AutonomyPolicy, step: NextStep) -> str:
     return step.waits_on if step.mode == PERSON else policy.steps[step.step].who
 
 
-def _agent_ran(db: Session, agent: str, subject_type: str, subject_id: int) -> bool:
+def _agent_ran(db: Source, agent: str, subject_type: str, subject_id: int) -> bool:
     """Whether `agent` has a successful run recorded for the subject (the demo data's seeded
     history doesn't count: `app.audit.not_seeded_history`)."""
-    stmt = select(AuditDecision.id).where(
-        AuditDecision.agent == agent,
-        AuditDecision.subject_type == subject_type,
-        AuditDecision.subject_id == str(subject_id),
-        AuditDecision.status == "ok",
-        not_seeded_history(),
-    )
-    return db.scalar(stmt.limit(1)) is not None
-
-
-def _exists(db: Session, model: type, request_id: int) -> bool:
-    return db.scalar(select(model.id).where(model.request_id == request_id).limit(1)) is not None
+    return of(db).agent_ran(agent, subject_type, subject_id)
 
 
 ETHICS_STEP = ethics.STEP
@@ -318,14 +306,15 @@ TO_PM = "each objection goes to the project manager to answer"
 TO_SPONSOR = "objections still open after the re-review go to the sponsor, who may overrule them"
 
 
-def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> list[NextStep]:
+def ethics_steps(db: Source, subject_type: str, row: Any, make: Callable) -> list[NextStep]:
     """The ethics review seat's step at the subject's gate (item 8.4), while it isn't clear: a
     review or the one re-review (the ethics reviewer when one is on staff; otherwise the
     simulated reviewer, or the sponsor when it can't act), an answer to each objection (the
     project manager, one step per open objection), or an overrule (the sponsor). None while the
     gates file is refused: the gate routes answer 503 then, so nothing can pass."""
+    snap = of(db)
     try:
-        found = ethics.seat(db, subject_type, row)
+        found = ethics.seat(snap, subject_type, row)
     except PolicyError:
         return []
     if not found.applies or found.status == ethics.CLEAR:
@@ -336,7 +325,7 @@ def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> li
         what = "an ethics review" if found.next_pass == 1 else "its one ethics re-review"
         why = "; ".join(found.triggers)
         reason = f"the {where} needs {what} ({why}); inputs {found.inputs_hash[:8]}"
-        if ethics.reviewers_on_staff(db):
+        if snap.reviewers_on_staff():
             return [make(ETHICS_STEP, subject_type, row.id, reason, person=ON_STAFF, gate=gate)]
         step = make(ETHICS_STEP, subject_type, row.id, reason, gate=gate)
         if step.mode == PERSON:
@@ -364,10 +353,10 @@ def ethics_steps(db: Session, subject_type: str, row: Any, make: Callable) -> li
     return [replace(step, gate=gate, simulated=found.simulated)]
 
 
-def _request_steps(db: Session, request: ProjectRequest, make: Callable) -> list[NextStep]:
+def _request_steps(snap: Snapshot, request: ProjectRequest, make: Callable) -> list[NextStep]:
     if request.status == "submitted":
         return [
-            *ethics_steps(db, REQUEST, request, make),
+            *ethics_steps(snap, REQUEST, request, make),
             make(
                 "pass_gate",
                 REQUEST,
@@ -378,8 +367,8 @@ def _request_steps(db: Session, request: ProjectRequest, make: Callable) -> list
         ]
     if request.status != "draft":
         return []
-    has_value_case = _exists(db, ValueCase, request.id)
-    needs_readiness = request.uses_ai and not _exists(db, ReadinessCheck, request.id)
+    has_value_case = snap.value_case(request.id) is not None
+    needs_readiness = request.uses_ai and snap.readiness(request.id) is None
     if not has_value_case:
         reason = "the request has no value case"
         if needs_readiness:
@@ -392,42 +381,43 @@ def _request_steps(db: Session, request: ProjectRequest, make: Callable) -> list
     return []
 
 
-def _plan_complete(db: Session, project_id: int) -> bool:
-    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project_id))
-    return plan is not None and not missing(db, plan)
+def _plan_complete(db: Source, project_id: int) -> bool:
+    snap = of(db)
+    plan = snap.plan(project_id)
+    return plan is not None and not missing(snap, plan)
 
 
-def _has_proposal(db: Session, project_id: int) -> bool:
-    stmt = select(ProjectProposal.id).where(ProjectProposal.project_id == project_id)
-    return db.scalar(stmt.limit(1)) is not None
+def _has_proposal(db: Source, project_id: int) -> bool:
+    return bool(of(db).proposals(project_id))
 
 
 NEEDS_PROPOSAL = "the plan is complete and the client project has no proposal yet"
 
 
-def _needs_proposal(db: Session, project: Project) -> bool:
+def _needs_proposal(db: Source, project: Project) -> bool:
     """A client project whose plan is complete and which has no proposal (item 6.8)."""
+    snap = of(db)
     return (
         project.client_id is not None
-        and _plan_complete(db, project.id)
-        and not _has_proposal(db, project.id)
+        and _plan_complete(snap, project.id)
+        and not _has_proposal(snap, project.id)
     )
 
 
-def _planning_steps(db: Session, project: Project, make: Callable) -> list[NextStep]:
+def _planning_steps(snap: Snapshot, project: Project, make: Callable) -> list[NextStep]:
     steps = []
-    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
-    gaps = ["the project has no plan"] if plan is None else missing(db, plan)
-    if gaps and not _agent_ran(db, planner_agent.AGENT, planner_agent.AUDIT_SUBJECT, project.id):
+    plan = snap.plan(project.id)
+    gaps = ["the project has no plan"] if plan is None else missing(snap, plan)
+    if gaps and not _agent_ran(snap, planner_agent.AGENT, planner_agent.AUDIT_SUBJECT, project.id):
         reason = "the plan is incomplete: " + "; ".join(gaps)
         steps.append(make("draft_plan", PROJECT, project.id, reason[:REASON_MAX]))
-    if not gaps and _needs_proposal(db, project):
+    if not gaps and _needs_proposal(snap, project):
         steps.append(make("draft_proposal", PROJECT, project.id, NEEDS_PROPOSAL))
-    if not _agent_ran(db, risk_agent.AGENT, risk_agent.AUDIT_SUBJECT, project.id):
+    if not _agent_ran(snap, risk_agent.AGENT, risk_agent.AUDIT_SUBJECT, project.id):
         reason = "the risk agent hasn't looked at this project yet"
         steps.append(make("propose_risks", PROJECT, project.id, reason))
-    steps.extend(ethics_steps(db, PROJECT, project, make))
-    if all(PROJECT_CHECKS[name](db, project).met for name in GO_AHEAD_CHECKS):
+    steps.extend(ethics_steps(snap, PROJECT, project, make))
+    if all(PROJECT_CHECKS[name](snap, project).met for name in GO_AHEAD_CHECKS):
         reason = f"the {len(GO_AHEAD_CHECKS)} go-ahead checks are met"
         steps.append(make("pass_gate", PROJECT, project.id, reason, gate=GO_AHEAD_GATE))
     return steps
@@ -465,21 +455,10 @@ def low_risk_reason(risk: Risk, risk_rules: RiskPolicy) -> str | None:
     )
 
 
-def judgement_reason(db: Session, risk: Risk) -> str | None:
+def judgement_reason(db: Source, risk: Risk) -> str | None:
     """The reason the risk agent gave when it judged the risk ethical or reputational, from its
     newest scoring run on the risk; none when its newest run made no such judgement."""
-    stmt = (
-        select(AuditDecision.action_taken)
-        .where(
-            AuditDecision.agent == risk_agent.AGENT,
-            AuditDecision.subject_type == risk_agent.SCORE_SUBJECT,
-            AuditDecision.subject_id == str(risk.id),
-            AuditDecision.status == "ok",
-        )
-        .order_by(AuditDecision.id.desc())
-        .limit(1)
-    )
-    action = db.scalar(stmt)
+    action = of(db).newest_action(risk_agent.AGENT, risk_agent.SCORE_SUBJECT, risk.id)
     if not isinstance(action, dict) or action.get("mode") != "enforce":
         return None
     if not action.get("needs_judgement"):
@@ -487,13 +466,15 @@ def judgement_reason(db: Session, risk: Risk) -> str | None:
     return f"the risk agent judged it {action.get('judgement')}: {action.get('reason')}"
 
 
-def _risk_steps(db: Session, risk: Risk, risk_rules: RiskPolicy, make: Callable) -> list[NextStep]:
+def _risk_steps(
+    snap: Snapshot, risk: Risk, risk_rules: RiskPolicy, make: Callable
+) -> list[NextStep]:
     if risk.status == "proposed":
         if risk.probability is None or risk.impact is None:
             if risk.needs_judgement:
                 # Never the agent (R9): `score_risk` goes to a person for this risk.
                 reason = "the risk is proposed and not scored"
-                judged = judgement_reason(db, risk)
+                judged = judgement_reason(snap, risk)
                 if judged is not None:
                     reason = f"{reason}; {judged}"
                 return [make("score_risk", RISK, risk.id, reason[:REASON_MAX], risk=risk)]
@@ -539,20 +520,20 @@ TO_SIMULATED = (
 )
 
 
-def _draft_steps(db: Session, proposal: ProjectProposal, make: Callable) -> list[NextStep]:
+def _draft_steps(snap: Snapshot, proposal: ProjectProposal, make: Callable) -> list[NextStep]:
     """A draft's next step. The agent drafts only empty sections, and only once the plan is
     complete; a written section waits for a person's review; once every section is written and
     reviewed it is submitted, unless the checker has flags open."""
     empty = empty_sections(proposal)
     if empty:
-        if not _plan_complete(db, proposal.project_id):
+        if not _plan_complete(snap, proposal.project_id):
             return []
         reason = "the proposal has empty sections: " + ", ".join(empty)
         return [make("draft_proposal", PROPOSAL, proposal.id, reason)]
     if unreviewed_sections(proposal):
         return []
     reason = "every section is written and reviewed, so the proposal can be submitted"
-    refusal = submit_refusal(db, proposal, require_filled=True)
+    refusal = submit_refusal(snap, proposal, require_filled=True)
     if refusal is not None and refusal.refusal == "flags_open":
         flags = FLAGS_OPEN.format(n=len(refusal.extra["flags"]))
         return [
@@ -570,12 +551,12 @@ def _draft_steps(db: Session, proposal: ProjectProposal, make: Callable) -> list
 
 
 def _answer_steps(
-    db: Session, proposal: ProjectProposal, make: Callable, now: datetime
+    snap: Snapshot, proposal: ProjectProposal, make: Callable, now: datetime
 ) -> list[NextStep]:
     """A sent proposal waits for the client. A real client's answer is a person's to record; a
     simulated client's is the simulation's once its delay is over (nothing to do until then)."""
     reason = "the proposal was sent and is waiting for the client's answer"
-    if not simulated_client.is_simulated(db, proposal):
+    if not simulated_client.is_simulated(snap, proposal):
         return [
             make(
                 "client_answer",
@@ -587,7 +568,7 @@ def _answer_steps(
             )
         ]
     delay = get_settings().simulated_client_delay_minutes
-    due = simulated_client.due_at(db, proposal, delay)
+    due = simulated_client.due_at(snap, proposal, delay)
     if due is None or now < due:
         return []
     reason = TO_SIMULATED.format(minutes=delay)
@@ -595,13 +576,13 @@ def _answer_steps(
 
 
 def _proposal_steps(
-    db: Session, proposal: ProjectProposal, make: Callable, now: datetime
+    snap: Snapshot, proposal: ProjectProposal, make: Callable, now: datetime
 ) -> list[NextStep]:
     status = proposal.status
     if status == "draft":
-        return _draft_steps(db, proposal, make)
+        return _draft_steps(snap, proposal, make)
     if status == "sent":
-        return _answer_steps(db, proposal, make, now)
+        return _answer_steps(snap, proposal, make, now)
     reasons = {
         "submitted": ("approve_proposal", "the proposal is submitted and waiting for approval"),
         "approved": ("send_proposal", "the proposal is approved and waiting to be sent"),
@@ -619,15 +600,15 @@ REPORT_TO_PUBLISH = (
 )
 
 
-def _due_period(db: Session, project: Project) -> tuple[ProjectPlan, report_rules.Period] | None:
+def _due_period(snap: Snapshot, project: Project) -> tuple[ProjectPlan, report_rules.Period] | None:
     """The plan and the latest period whose report is due (today is on or after its due day),
     for a live project in delivery with a reporting period and baseline 1; else None."""
     if delivery.refusal(project) is not None:
         return None
-    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
+    plan = snap.plan(project.id)
     if plan is None or plan.report_period is None or plan.report_due_day is None:
         return None
-    first = report_rules.first_baseline(db, project.id)
+    first = snap.first_baseline(project.id)
     if first is None:
         return None
     today = delivery.today()
@@ -641,40 +622,25 @@ def _due_period(db: Session, project: Project) -> tuple[ProjectPlan, report_rule
     return (plan, due[-1]) if due else None
 
 
-def _agent_drafted(db: Session, report_ids: list[int]) -> bool:
+def _agent_drafted(snap: Snapshot, report_ids: list[int]) -> bool:
     """Whether the status report agent has saved a draft (an `enforce` run) on any of them; the
     seeded history doesn't count."""
-    if not report_ids:
-        return False
-    stmt = select(AuditDecision.action_taken).where(
-        AuditDecision.agent == status_report_agent.AGENT,
-        AuditDecision.subject_type == status_report_agent.AUDIT_SUBJECT,
-        AuditDecision.subject_id.in_([str(i) for i in report_ids]),
-        AuditDecision.status == "ok",
-        not_seeded_history(),
-    )
-    return any(
-        isinstance(action, dict) and action.get("mode") == "enforce" for action in db.scalars(stmt)
-    )
+    agent, subject = status_report_agent.AGENT, status_report_agent.AUDIT_SUBJECT
+    return any(snap.enforce_ran(agent, subject, i) for i in report_ids)
 
 
-def report_due(db: Session, project: Project) -> tuple[str, StatusReport | None] | None:
+def report_due(db: Source, project: Project) -> tuple[str, StatusReport | None] | None:
     """Why `draft_status_report` applies to the project now, and the period's draft if a person
     already made one; None when it doesn't apply: no report is due, the period has a published
     report, the agent already drafted one of its reports, its only reports were withdrawn, or
-    its draft has no empty section."""
-    found = _due_period(db, project)
+    its draft has no empty section. `db` is a session or a snapshot (`app.snapshot`)."""
+    snap = of(db)
+    found = _due_period(snap, project)
     if found is None:
         return None
     _, period = found
-    reports = list(
-        db.scalars(
-            select(StatusReport)
-            .where(StatusReport.project_id == project.id, StatusReport.period_end == period.end)
-            .order_by(StatusReport.id)
-        )
-    )
-    if any(r.status == PUBLISHED for r in reports) or _agent_drafted(db, [r.id for r in reports]):
+    reports = [r for r in snap.reports(project.id) if r.period_end == period.end]
+    if any(r.status == PUBLISHED for r in reports) or _agent_drafted(snap, [r.id for r in reports]):
         return None
     draft = next((r for r in reports if r.status == DRAFT), None)
     if draft is None and reports:
@@ -700,27 +666,22 @@ REPORT_UNREAD = (
 OVERDUE_STEPS = (("report_overdue_pm", "overdue_pm"), ("report_overdue_sponsor", "overdue_sponsor"))
 
 
-def overdue_periods(db: Session, project: Project, limit: int) -> list[report_rules.Period]:
+def overdue_periods(db: Source, project: Project, limit: int) -> list[report_rules.Period]:
     """The project's periods, oldest first, with no report published (a report published and
     then withdrawn counts as published) `limit` or more working days after their due day
     (`due_on`), so weekly, fortnightly and monthly plans count alike; none unless the project is
     live and in delivery, with a reporting period and baseline 1."""
     if delivery.refusal(project) is not None:
         return []
-    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
+    snap = of(db)
+    plan = snap.plan(project.id)
     if plan is None or plan.report_period is None or plan.report_due_day is None:
         return []
-    first = report_rules.first_baseline(db, project.id)
+    first = snap.first_baseline(project.id)
     if first is None:
         return []
     today = delivery.today()
-    published = set(
-        db.scalars(
-            select(StatusReport.period_end).where(
-                StatusReport.project_id == project.id, StatusReport.published_at.is_not(None)
-            )
-        )
-    )
+    published = {r.period_end for r in snap.reports(project.id) if r.published_at is not None}
     return [
         p
         for p in report_rules.periods(
@@ -731,12 +692,12 @@ def overdue_periods(db: Session, project: Project, limit: int) -> list[report_ru
 
 
 def _overdue_steps(
-    db: Session, project: Project, make: Callable, flags: ReportFlags
+    snap: Snapshot, project: Project, make: Callable, flags: ReportFlags
 ) -> list[NextStep]:
     steps = []
     for step, field_name in OVERDUE_STEPS:
         limit = getattr(flags, field_name)
-        late = overdue_periods(db, project, limit)
+        late = overdue_periods(snap, project, limit)
         if late:
             reason = REPORT_OVERDUE.format(
                 n=len(late),
@@ -748,25 +709,23 @@ def _overdue_steps(
     return steps
 
 
-def sponsor_opened(db: Session, report: StatusReport, sponsor_id: int) -> bool:
-    stmt = select(StatusReportRead.id).where(
-        StatusReportRead.report_id == report.id, StatusReportRead.user_id == sponsor_id
-    )
-    return db.scalar(stmt.limit(1)) is not None
+def sponsor_opened(db: Source, report: StatusReport, sponsor_id: int) -> bool:
+    return sponsor_id in of(db).readers(report.id)
 
 
-def is_unread(db: Session, report: StatusReport, flags: ReportFlags) -> bool:
+def is_unread(db: Source, report: StatusReport, flags: ReportFlags) -> bool:
     """Whether a published report's project sponsor hasn't opened it `unread` or more working
     days after it was published. A report whose project names no sponsor, or that was
     withdrawn, is never unread."""
     if report.status != PUBLISHED or report.published_at is None:
         return False
-    project = db.get(Project, report.project_id)
+    snap = of(db)
+    project = snap.project(report.project_id)
     if project is None or project.sponsor_user_id is None:
         return False
     if working_days(report.published_at.date(), delivery.today()) < flags.unread:
         return False
-    return not sponsor_opened(db, report, project.sponsor_user_id)
+    return not sponsor_opened(snap, report, project.sponsor_user_id)
 
 
 # --- Acceptance (item 7.6)
@@ -781,14 +740,14 @@ TO_SIMULATED_ACCEPTANCE = (
 
 
 def _acceptance_steps(
-    db: Session, deliverable: PlanDeliverable, project: Project, make: Callable, now: datetime
+    snap: Snapshot, deliverable: PlanDeliverable, project: Project, make: Callable, now: datetime
 ) -> list[NextStep]:
     """A deliverable whose offer waits for an answer, on a live project in delivery. A real
     client's answer is the project manager's to record, and the sponsor accepts for a project
     with no client; a simulated client's is the simulation's once its delay is over."""
     if delivery.refusal(project) is not None or deliverable.status != acceptance.READY:
         return []
-    offer = acceptance.waiting_offer(db, deliverable.id)
+    offer = acceptance.waiting_offer(snap, deliverable.id)
     if offer is None:
         return []
     reason = ACCEPTANCE_WAITING.format(name=deliverable.name)
@@ -803,7 +762,7 @@ def _acceptance_steps(
                 who=SPONSOR,
             )
         ]
-    if not simulated_client.project_simulated(db, project):
+    if not simulated_client.project_simulated(snap, project):
         return [
             make(
                 "client_acceptance",
@@ -822,20 +781,20 @@ def _acceptance_steps(
     return [make("client_acceptance", DELIVERABLE, deliverable.id, reason)]
 
 
-def acceptance_checks_met(db: Session, project: Project) -> bool:
+def acceptance_checks_met(db: Source, project: Project) -> bool:
     """Whether every code check of the acceptance gate is met for the project."""
     return all(PROJECT_CHECKS[name](db, project).met for name in ACCEPTANCE_CHECKS)
 
 
 def _delivery_steps(
-    db: Session, project: Project, make: Callable, flags: Callable[[], ReportFlags]
+    snap: Snapshot, project: Project, make: Callable, flags: Callable[[], ReportFlags]
 ) -> list[NextStep]:
     steps = []
-    due = report_due(db, project)
+    due = report_due(snap, project)
     if due is not None:
         steps.append(make("draft_status_report", PROJECT, project.id, due[0]))
-    steps.extend(_overdue_steps(db, project, make, flags()))
-    if delivery.refusal(project) is None and acceptance_checks_met(db, project):
+    steps.extend(_overdue_steps(snap, project, make, flags()))
+    if delivery.refusal(project) is None and acceptance_checks_met(snap, project):
         reason = f"the {len(ACCEPTANCE_CHECKS)} acceptance checks are met"
         steps.append(make("pass_gate", PROJECT, project.id, reason, gate=ACCEPTANCE_GATE))
     return steps
@@ -851,62 +810,50 @@ def in_closure(project: Project | None) -> bool:
     return project is not None and not is_imported(project) and closure.refusal(project) is None
 
 
-def _closure_drafted(db: Session, report_id: int) -> bool:
+def _closure_drafted(snap: Snapshot, report_id: int) -> bool:
     """Whether the closure agent has saved a draft (an `enforce` run) on the report; the seeded
     history doesn't count."""
-    stmt = select(AuditDecision.action_taken).where(
-        AuditDecision.agent == closure_agent.AGENT,
-        AuditDecision.subject_type == closure_agent.AUDIT_SUBJECT,
-        AuditDecision.subject_id == str(report_id),
-        AuditDecision.status == "ok",
-        not_seeded_history(),
-    )
-    return any(
-        isinstance(action, dict) and action.get("mode") == "enforce" for action in db.scalars(stmt)
-    )
+    agent, subject = closure_agent.AGENT, closure_agent.AUDIT_SUBJECT
+    return snap.enforce_ran(agent, subject, report_id, closure=True)
 
 
-def closure_due(db: Session, project: Project) -> str | None:
+def closure_due(db: Source, project: Project) -> str | None:
     """Why `draft_closure_report` applies to the project now; None when it doesn't: the project
     isn't in closure, the agent already drafted its report, or no section is empty."""
     if not in_closure(project):
         return None
-    report = closure.report_of(db, project.id)
+    snap = of(db)
+    report = snap.closure_report(project.id)
     if report is not None and (
-        _closure_drafted(db, report.id) or not closure.empty_sections(report)
+        _closure_drafted(snap, report.id) or not closure.empty_sections(report)
     ):
         return None
-    if report is None and report_rules.first_baseline(db, project.id) is None:
+    if report is None and snap.first_baseline(project.id) is None:
         return None
     return CLOSURE_DUE
 
 
-def close_out_checks_met(db: Session, project: Project) -> bool:
+def close_out_checks_met(db: Source, project: Project) -> bool:
     """Whether every code check of the close-out gate is met for the project."""
     return all(PROJECT_CHECKS[name](db, project).met for name in CLOSE_OUT_CHECKS)
 
 
-def _closure_steps(db: Session, project: Project, make: Callable) -> list[NextStep]:
+def _closure_steps(snap: Snapshot, project: Project, make: Callable) -> list[NextStep]:
     if not in_closure(project):
         return []
     steps = []
-    due = closure_due(db, project)
+    due = closure_due(snap, project)
     if due is not None:
         steps.append(make("draft_closure_report", PROJECT, project.id, due))
-    if close_out_checks_met(db, project):
+    if close_out_checks_met(snap, project):
         reason = f"the {len(CLOSE_OUT_CHECKS)} close-out checks are met"
         steps.append(make("pass_gate", PROJECT, project.id, reason, gate=CLOSE_OUT_GATE))
     return steps
 
 
-def _deliverables(db: Session, project: Project) -> list[PlanDeliverable]:
-    stmt = (
-        select(PlanDeliverable)
-        .join(ProjectPlan, ProjectPlan.id == PlanDeliverable.plan_id)
-        .where(ProjectPlan.project_id == project.id)
-        .order_by(PlanDeliverable.id)
-    )
-    return list(db.scalars(stmt))
+def _deliverables(snap: Snapshot, project: Project) -> list[PlanDeliverable]:
+    plan = snap.plan(project.id)
+    return snap.deliverables(plan.id) if plan is not None else []
 
 
 def deliverable_project(db: Session, deliverable_id: int) -> Project | None:
@@ -916,12 +863,12 @@ def deliverable_project(db: Session, deliverable_id: int) -> Project | None:
 
 
 def _report_steps(
-    db: Session, report: StatusReport, make: Callable, flags: Callable[[], ReportFlags]
+    snap: Snapshot, report: StatusReport, make: Callable, flags: Callable[[], ReportFlags]
 ) -> list[NextStep]:
     """A draft goes to the project manager to review and publish, unless the agent is about to
     draft it; a published report the sponsor hasn't opened in time goes to the sponsor."""
     if report.status == PUBLISHED:
-        if not is_unread(db, report, flags()):
+        if not is_unread(snap, report, flags()):
             return []
         reason = REPORT_UNREAD.format(
             start=report.period_start.isoformat(),
@@ -931,7 +878,7 @@ def _report_steps(
         return [make("report_unread", STATUS_REPORT, report.id, reason)]
     if report.status != DRAFT:
         return []
-    due = report_due(db, db.get(Project, report.project_id))
+    due = report_due(snap, snap.project(report.project_id))
     if due is not None and due[1] is not None and due[1].id == report.id:
         return []
     reason = REPORT_TO_PUBLISH.format(
@@ -955,12 +902,17 @@ def next_steps(
     risk_rules: RiskPolicy | None = None,
     reporting: ReportingPolicy | None = None,
     now: datetime | None = None,
+    snap: Snapshot | None = None,
 ) -> list[NextStep]:
     """Every open subject's next steps, in a stable order: requests, then each live project with
     its risks, proposal, change requests and status reports. `agent_mode` is `AGENT_MODE`:
     unless it is `enforce`, no agent may act, so agent and window steps go to a person. `now`
     (the pass's time) decides whether the simulated client's delay is over. The reporting
-    policy (for the report flags) is read only when a project in delivery needs it."""
+    policy (for the report flags) is read only when a project in delivery needs it.
+
+    Every subject is read through one snapshot (`app.snapshot`, item 9.7), so this runs the same
+    number of statements however many subjects there are. `snap` is the caller's (the board's),
+    which this widens to every subject read here."""
     rules = risk_rules or risk_policy()
     now = now or utcnow()
     flags = _flags_reader(reporting)
@@ -968,42 +920,42 @@ def next_steps(
     def make(*args: Any, **kwargs: Any) -> NextStep:
         return _make(policy, agent_mode, *args, **kwargs)
 
-    steps: list[NextStep] = []
-    requests = select(ProjectRequest).where(ProjectRequest.status.in_(("draft", "submitted")))
-    for request in db.scalars(requests.order_by(ProjectRequest.id)):
-        steps.extend(_request_steps(db, request, make))
+    requests_stmt = select(ProjectRequest).where(ProjectRequest.status.in_(("draft", "submitted")))
+    requests = list(db.scalars(requests_stmt.order_by(ProjectRequest.id)))
     # An imported project is never acted on (item 8.5).
-    projects = select(Project).where(
-        Project.origin == NATIVE, Project.status != CANCELLED, Project.stage.in_(LIVE_STAGES)
+    projects_stmt = select(Project).where(
+        Project.origin == NATIVE,
+        Project.status != CANCELLED,
+        Project.stage.in_((*LIVE_STAGES, closure.CLOSURE)),
     )
-    for project in db.scalars(projects.order_by(Project.id)):
+    found = list(db.scalars(projects_stmt.order_by(Project.id)))
+    live = [p for p in found if p.stage in LIVE_STAGES]
+    closing = [p for p in found if p.stage == closure.CLOSURE]
+    snap = snap if snap is not None else Snapshot(db)
+    snap.add(requests, found)
+
+    steps: list[NextStep] = []
+    for request in requests:
+        steps.extend(_request_steps(snap, request, make))
+    for project in live:
         if project.stage == "planning":
-            steps.extend(_planning_steps(db, project, make))
+            steps.extend(_planning_steps(snap, project, make))
         else:
-            steps.extend(_delivery_steps(db, project, make, flags))
-            for deliverable in _deliverables(db, project):
-                steps.extend(_acceptance_steps(db, deliverable, project, make, now))
-        risks = select(Risk).where(
-            Risk.project_id == project.id, Risk.status.in_(("proposed", "open"))
-        )
-        for risk in db.scalars(risks.order_by(Risk.id)):
-            steps.extend(_risk_steps(db, risk, rules, make))
-        proposals = select(ProjectProposal).where(ProjectProposal.project_id == project.id)
-        for proposal in db.scalars(proposals.order_by(ProjectProposal.id)):
-            steps.extend(_proposal_steps(db, proposal, make, now))
-        changes = select(ChangeRequest).where(ChangeRequest.project_id == project.id)
-        for change in db.scalars(changes.order_by(ChangeRequest.id)):
+            steps.extend(_delivery_steps(snap, project, make, flags))
+            for deliverable in _deliverables(snap, project):
+                steps.extend(_acceptance_steps(snap, deliverable, project, make, now))
+        for risk in snap.risks(project.id):
+            if risk.status in ("proposed", "open"):
+                steps.extend(_risk_steps(snap, risk, rules, make))
+        for proposal in snap.proposals(project.id):
+            steps.extend(_proposal_steps(snap, proposal, make, now))
+        for change in snap.changes(project.id):
             steps.extend(_change_steps(change, make))
-        reports = select(StatusReport).where(
-            StatusReport.project_id == project.id, StatusReport.status.in_((DRAFT, PUBLISHED))
-        )
-        for report in db.scalars(reports.order_by(StatusReport.id)):
-            steps.extend(_report_steps(db, report, make, flags))
-    closing = select(Project).where(
-        Project.origin == NATIVE, Project.status != CANCELLED, Project.stage == closure.CLOSURE
-    )
-    for project in db.scalars(closing.order_by(Project.id)):
-        steps.extend(_closure_steps(db, project, make))
+        for report in snap.reports(project.id):
+            if report.status in (DRAFT, PUBLISHED):
+                steps.extend(_report_steps(snap, report, make, flags))
+    for project in closing:
+        steps.extend(_closure_steps(snap, project, make))
     return steps
 
 
@@ -1039,24 +991,25 @@ def subject_steps(
     def make(*args: Any, **kwargs: Any) -> NextStep:
         return _make(policy, agent_mode, *args, **kwargs)
 
+    snap = Snapshot(db)
     if subject_type == REQUEST:
         request = db.get(ProjectRequest, subject_id)
-        return _request_steps(db, request, make) if request is not None else []
+        return _request_steps(snap, request, make) if request is not None else []
     if subject_type == PROJECT:
         project = db.get(Project, subject_id)
         if in_closure(project):
-            return _closure_steps(db, project, make)
+            return _closure_steps(snap, project, make)
         if not is_live(project):
             return []
         if project.stage == "planning":
-            return _planning_steps(db, project, make)
-        return _delivery_steps(db, project, make, flags)
+            return _planning_steps(snap, project, make)
+        return _delivery_steps(snap, project, make, flags)
     if subject_type == DELIVERABLE:
         deliverable = db.get(PlanDeliverable, subject_id)
         project = deliverable_project(db, subject_id)
         if deliverable is None or not is_live(project):
             return []
-        return _acceptance_steps(db, deliverable, project, make, now)
+        return _acceptance_steps(snap, deliverable, project, make, now)
     model = {
         RISK: Risk,
         PROPOSAL: ProjectProposal,
@@ -1067,11 +1020,11 @@ def subject_steps(
     if row is None or not is_live(db.get(Project, row.project_id)):
         return []
     if isinstance(row, Risk):
-        return _risk_steps(db, row, rules, make) if row.status in ("proposed", "open") else []
+        return _risk_steps(snap, row, rules, make) if row.status in ("proposed", "open") else []
     if isinstance(row, ProjectProposal):
-        return _proposal_steps(db, row, make, now)
+        return _proposal_steps(snap, row, make, now)
     if isinstance(row, StatusReport):
-        return _report_steps(db, row, make, flags)
+        return _report_steps(snap, row, make, flags)
     return _change_steps(row, make)
 
 
@@ -1285,7 +1238,7 @@ def _draft_status_report(ctx: Context, project_id: int) -> int:
         return _skipped(ctx, "draft_status_report", project_id, REPORT_CHANGED, subject=PROJECT)
     report = due[1]
     if report is None:
-        plan, period = _due_period(db, project)
+        plan, period = _due_period(of(db), project)
         report = report_rules.new_draft(
             db, project.id, plan, period, policies.get_reporting(), created_by=None
         )
