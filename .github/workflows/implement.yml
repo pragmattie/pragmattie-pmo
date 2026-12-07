@@ -351,6 +351,11 @@ jobs:
           # An auto-merge (by the builder app, a bot) starts the next item. Who may start a run is
           # already decided above: write access, or a merge that passed main's requirements.
           allowed_bots: "*"
+          # The action denies commands that run code (pytest, ruff, npm) on a pull request whose
+          # author it can't confirm has write access. Agent pull requests are authored by the
+          # builder app, so every /revise run was refused its tests. Who may start a run is
+          # checked above, and the branch is the agent's own, so the guard adds nothing here.
+          restrict_untrusted_prs: "false"
           # No attribution lines in commits or PR text (CLAUDE.md). `attribution` is the current
           # setting; `includeCoAuthoredBy` is its older name, kept for older Claude Code versions.
           settings: '{"attribution": {"commit": "", "pr": ""}, "includeCoAuthoredBy": false}'
