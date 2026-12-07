@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 import app as app_package
@@ -660,6 +660,71 @@ def test_the_page_and_total_match_the_full_read(web, db, sign_in):
     assert pages == everything
     lines = list(csv.reader(io.StringIO(web.get(CSV_URL).text)))[1:]
     assert [line[-1] for line in lines] == [d["source_ref"] for d in everything]
+
+
+def test_a_ref_opens_the_page_holding_that_decision(web, db, sign_in):
+    """Item 9.3: `ref` gives the page that holds the decision, within the current filters."""
+    sponsor = _user(db, "sponsor", "Dana Sponsor")
+    pm = _user(db, "project_manager", "Pat Manager")
+    project = _project(db, "Warehouse forecasting", sponsor, pm)
+    _walk_project(Rows(db), project, sponsor, pm)
+    db.add_all([_decided_change(project, sponsor, m) for m in range(5, 20)])
+    db.commit()
+    sign_in(web, db, "auditor")
+
+    everything = _items(web)
+    assert len(everything) > 14
+    wanted = everything[12]  # on the third page of 5
+    page = web.get(URL, params={"limit": 5, "ref": wanted["source_ref"]}).json()
+    assert (page["offset"], page["ref"], page["ref_found"]) == (10, wanted["source_ref"], True)
+    assert page["items"] == everything[10:15]
+    assert page["total"] == len(everything)
+    # `ref` picks the page, whatever offset was asked for.
+    again = web.get(URL, params={"limit": 5, "offset": 0, "ref": wanted["source_ref"]}).json()
+    assert again["offset"] == 10
+    # A table-row decision is found the same way.
+    table = next(d for d in everything if d["source_ref"].startswith("change_requests:"))
+    found = web.get(URL, params={"limit": 5, "ref": table["source_ref"]}).json()
+    assert found["ref_found"] and table in found["items"]
+    # Within the filters: a decision the filter leaves out isn't found.
+    other_kind = next(d for d in everything if d["kind"] != "change_decision")
+    filtered = web.get(
+        URL, params={"kind": "change_decision", "limit": 5, "ref": other_kind["source_ref"]}
+    ).json()
+    assert (filtered["ref"], filtered["ref_found"], filtered["offset"]) == (None, False, 0)
+
+
+@pytest.mark.parametrize("ref", ["audit:999999", "gate_decisions:1", "nowhere:3"])
+def test_an_unknown_ref_gives_the_first_page_not_found(web, db, sign_in, ref):
+    sponsor = _user(db, "sponsor", "Dana Sponsor")
+    project = _project(db, "Warehouse forecasting", sponsor)
+    db.add_all([_decided_change(project, sponsor, m) for m in (5, 30)])
+    db.commit()
+    sign_in(web, db, "auditor")
+    page = web.get(URL, params={"ref": ref, "limit": 1}).json()
+    assert (page["ref"], page["ref_found"], page["offset"], page["total"]) == (None, False, 0, 2)
+    assert page["items"] == _items(web)[:1]
+
+
+@pytest.mark.parametrize("ref", ["audit", "AUDIT:1", "audit:1;drop", "audit:-1"])
+def test_a_malformed_ref_is_422(web, db, sign_in, ref):
+    sign_in(web, db, "auditor")
+    assert web.get(URL, params={"ref": ref}).status_code == 422
+
+
+def test_a_ref_outside_a_sponsors_projects_is_not_found_and_not_refused(web, db, sign_in):
+    sponsor = sign_in(web, db, "sponsor")
+    mine = _project(db, "Mine", sponsor)
+    theirs = _project(db, "Theirs", _user(db, "sponsor", "Sam Other"))
+    db.add_all([_decided_change(mine, sponsor, 5), _decided_change(theirs, sponsor, 6)])
+    db.commit()
+    theirs_id = db.scalar(select(ChangeRequest.id).where(ChangeRequest.project_id == theirs.id))
+    theirs_ref = f"change_requests:{theirs_id}"
+    response = web.get(URL, params={"ref": theirs_ref})
+    assert response.status_code == 200
+    page = response.json()
+    assert (page["ref"], page["ref_found"]) == (None, False)
+    assert [d["project_id"] for d in page["items"]] == [mine.id]
 
 
 # --- Who may read it

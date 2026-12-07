@@ -267,3 +267,7 @@ features:
     title: Decision log filtered at the source
     rules: [R5]
     notes: Read-only; each source filters in SQL and only the page is built. Tested via the real writer of each kind; a decision in both audit and table is shown once.
+  - id: P9-agent-registry-sql
+    title: Agent registry in SQL
+    rules: [R2, R5]
+    notes: Holds counted in SQL from audit rows; each run links to its exact decision. A switch on a stale view, or racing another admin, gets 409 and records nothing.
