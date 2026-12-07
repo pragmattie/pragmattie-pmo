@@ -91,7 +91,8 @@ def yellow_actions_owned(db: Source, request: ProjectRequest) -> CheckResult:
     if check is None:
         return CheckResult(False, "no readiness check yet")
     yellow = [area for area, rating in check.ratings().items() if rating == "yellow"]
-    active = snap.active_user_ids() if yellow else set()
+    owners = [a.owner_id for area in yellow for a in check.area_actions(area)]
+    active = snap.active_user_ids(owners)
     unowned = [
         area
         for area in yellow

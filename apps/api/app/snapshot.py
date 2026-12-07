@@ -74,6 +74,7 @@ class Snapshot:
         self.db = db
         self.request_ids: set[int] = set()
         self.project_ids: set[int] = set()
+        self.client_ids: set[int] = set()
         self._found: dict[Any, dict[Any, Any]] = {}
         self._once: dict[str, Any] = {}
         self.add(requests, projects)
@@ -82,8 +83,10 @@ class Snapshot:
         self, requests: Iterable[ProjectRequest] = (), projects: Iterable[Project] = ()
     ) -> None:
         """Widen the scope. A kind already read reads the new subjects on its next use."""
+        requests, projects = list(requests), list(projects)
         self.request_ids.update(r.id for r in requests)
         self.project_ids.update(p.id for p in projects)
+        self.client_ids.update(s.client_id for s in [*requests, *projects] if s.client_id)
 
     # --- The reading engine
 
@@ -97,13 +100,27 @@ class Snapshot:
     ) -> Any:
         """`key`'s record of `kind`. On a miss, read it together with every key in `scope` not
         read yet, in one query."""
+        return self._lookup_many(kind, [key], scope, load, empty)[key]
+
+    def _lookup_many(
+        self,
+        kind: Any,
+        keys: Iterable[Any],
+        scope: Callable[[], Iterable[Any]],
+        load: Callable[[list[Any]], dict[Any, Any]],
+        empty: Callable[[], Any] = lambda: None,
+    ) -> dict[Any, Any]:
+        """Each of `keys`' records of `kind`. If any is missing, read the missing ones together
+        with every key in `scope` not read yet, in one query."""
         found = self._found.setdefault(kind, {})
-        if key not in found:
-            keys = {k for k in scope() if k not in found} | {key}
-            rows = load(sorted(keys))
-            for k in keys:
+        wanted = set(keys)
+        missing = {k for k in wanted if k not in found}
+        if missing:
+            missing |= {k for k in scope() if k not in found}
+            rows = load(sorted(missing))
+            for k in missing:
                 found[k] = rows[k] if k in rows else empty()
-        return found[key]
+        return {k: found[k] for k in wanted}
 
     def _one(self, name: str, load: Callable[[], Any]) -> Any:
         if name not in self._once:
@@ -140,6 +157,23 @@ class Snapshot:
 
     def _closure_reports(self) -> list[int]:
         return [r.id for i in self.project_ids if (r := self.closure_report(i)) is not None]
+
+    def _owners(self) -> set[int]:
+        """The users who own a milestone of a plan, or a readiness action, in the scope."""
+        found = {
+            m.owner_user_id
+            for plan_id in self._plans()
+            for m in self.milestones(plan_id)
+            if m.owner_user_id is not None
+        }
+        for request_id in self._requests():
+            check = self.readiness(request_id)
+            if check is not None:
+                found.update(a.owner_id for a in check.actions if a.owner_id is not None)
+        return found
+
+    def _clients(self) -> set[int]:
+        return self.client_ids
 
     # --- By project
 
@@ -372,11 +406,21 @@ class Snapshot:
 
         return self._lookup(("newest", agent, subject_type), subject_id, self._risks, load)
 
-    # --- Across the whole database
+    # --- Users and clients
 
-    def active_user_ids(self) -> set[int]:
-        stmt = select(User.id).where(User.is_active.is_(True))
-        return self._one("active", lambda: set(self.db.scalars(stmt)))
+    def active_user_ids(self, user_ids: Iterable[int | None]) -> set[int]:
+        """Those of `user_ids` that belong to an active user. Reads only the users asked about
+        and the owners in the scope (`_owners`), never the whole table."""
+
+        def load(ids: list[int]) -> dict[int, Any]:
+            stmt = select(User.id).where(User.id.in_(ids), User.is_active.is_(True))
+            return {found: True for found in self.db.scalars(stmt)}
+
+        wanted = [i for i in user_ids if i is not None]
+        if not wanted:
+            return set()
+        found = self._lookup_many("active", wanted, self._owners, load, lambda: False)
+        return {i for i, active in found.items() if active}
 
     def reviewers_on_staff(self) -> bool:
         """Whether an active user holds the ethics reviewer role."""
@@ -386,10 +430,14 @@ class Snapshot:
         return self._one("reviewers", lambda: (self.db.scalar(stmt) or 0) > 0)
 
     def client(self, client_id: int | None) -> Client | None:
+        """The client, read with every client the scope's subjects belong to."""
         if client_id is None:
             return None
-        clients = self._one("clients", lambda: {c.id: c for c in self.db.scalars(select(Client))})
-        return clients.get(client_id)
+
+        def load(ids: list[int]) -> dict[int, Any]:
+            return {c.id: c for c in self.db.scalars(select(Client).where(Client.id.in_(ids)))}
+
+        return self._lookup("client", client_id, self._clients, load)
 
     def project(self, project_id: int) -> Project | None:
         return self.db.get(Project, project_id)

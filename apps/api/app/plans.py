@@ -83,7 +83,7 @@ def missing(db: Source, plan: ProjectPlan) -> list[str]:
     milestones = snap.milestones(plan.id)
     if not milestones:
         gaps.append(NO_MILESTONES)
-    active = snap.active_user_ids()
+    active = snap.active_user_ids(m.owner_user_id for m in milestones)
     for milestone in milestones:
         if milestone.owner_user_id is None:
             gaps.append(f"Milestone '{milestone.name}' has no owner")
