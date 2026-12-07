@@ -373,6 +373,19 @@ def _walk_project(rows: Rows, project: Project, sponsor: User, pm: User):
         actor=sponsor,
         action_taken={"gate": "go_ahead", "reason": "Legal signed off the notice"},
     )
+    # Item 9.6: the sponsor clears the project's high-impact flag.
+    add(
+        "high_impact_flag",
+        "person",
+        "ethics_review",
+        "project",
+        pid,
+        "high_impact_set",
+        actor=sponsor,
+        signals={"high_impact": True},
+        output={"high_impact": False},
+        action_taken={"gate": "go_ahead"},
+    )
     return planned
 
 
@@ -438,6 +451,9 @@ def test_one_project_through_each_kind_of_decision(web, db, sign_in):
         "Simulated ethics review at the go-ahead gate: objections raised"
     )
     assert by_kind["ethics_objection"]["reason"] == "Legal signed off the notice"
+    flag = by_kind["high_impact_flag"]
+    assert flag["summary"] == "Cleared the high-impact flag before the go-ahead gate"
+    assert (flag["outcome"], flag["actor"]) == ("cleared", "Dana Sponsor")
     assert by_kind["client_answer"]["outcome"] == "accepted"
     assert by_kind["risk_acceptance"]["reason"] == "Within appetite"
     hold = by_kind["agent_hold"]

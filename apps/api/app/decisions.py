@@ -90,6 +90,7 @@ KINDS: dict[str, str] = {
     "agent_hold": "Agent step held",
     "ethics_review": "Ethics review",
     "ethics_objection": "Ethics objection answered or overruled",
+    "high_impact_flag": "High-impact flag set or cleared",
     "v1_decision": "Decision by v1 governance",
 }
 
@@ -212,6 +213,10 @@ AUDIT_RULES: dict[str, dict[str, Rule]] = {
         "objection_overruled": Rule(
             "ethics_objection", "Overruled an ethics review objection", "overruled"
         ),
+        # Item 9.6: one action sets or clears the flag; a cleared one reads `HIGH_IMPACT_CLEARED`.
+        "high_impact_set": Rule(
+            "high_impact_flag", "Flagged the work high-impact before the {gate}", "flagged"
+        ),
     },
     "ethics_reviewer_agent": {
         "review": Rule("ethics_review", "Simulated ethics review at the {gate}", "reviewed"),
@@ -242,6 +247,9 @@ NOT_DECISIONS: dict[str, str] = {
     "v1_import": "a person's run of the PragMattie Sync import (item 8.5); the decisions it brings "
     "are `v1_governance` rows",
 }
+
+# A high-impact flag cleared rather than set (item 9.6): its words and outcome.
+HIGH_IMPACT_CLEARED = ("Cleared the high-impact flag before the {gate}", "cleared")
 
 # Outcomes a gate gives a request, in the request's words.
 REQUEST_WORDS = {
@@ -344,6 +352,7 @@ def outcomes() -> list[str]:
     found = {r.outcome for rules in AUDIT_RULES.values() for r in rules.values()}
     found |= {outcome for _, outcome in REQUEST_WORDS.values()}
     found |= {"accepted", "declined", "not_accepted"}  # a client's answers
+    found.add(HIGH_IMPACT_CLEARED[1])
     found |= set(V1_OUTCOMES)
     return sorted(found)
 
@@ -448,6 +457,8 @@ def _from_audit_row(row: AuditDecision, rule: Rule) -> Decision:
     if row.agent == "gate" and subject_type == "request" and action in REQUEST_WORDS:
         kind = "request_decision"
         words, outcome = REQUEST_WORDS[action]
+    if kind == "high_impact_flag" and _mapping(row.output).get("high_impact") is False:
+        words, outcome = HIGH_IMPACT_CLEARED
     if kind == "client_answer":
         answered = _mapping(row.action_taken).get("to")
         outcome = answered if isinstance(answered, str) and answered else outcome
@@ -574,6 +585,8 @@ def _may_give(agent: str, action: str, rule: Rule, filters: Filters) -> bool:
         outcomes.add(REQUEST_WORDS[action][1])
     if agent == V1_AGENT:
         outcomes |= set(V1_OUTCOMES)
+    if rule.kind == "high_impact_flag":
+        outcomes.add(HIGH_IMPACT_CLEARED[1])
     any_outcome = rule.kind == "client_answer"  # the client's answer is its own outcome
     return (filters.kind is None or filters.kind in kinds) and (
         filters.outcome is None or any_outcome or filters.outcome in outcomes
