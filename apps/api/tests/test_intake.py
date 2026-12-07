@@ -593,3 +593,38 @@ def test_queue_shows_client_and_requester_names(web, db, pm, client_row):
     assert items["A"]["client_name"] == client_row.name
     assert items["B"]["client_name"] is None
     assert items["A"]["requested_by_name"] == pm.display_name
+
+
+def test_listing_requests_with_sponsors_does_not_query_once_per_row(web, db, pm, sign_in):
+    """Item 9.6: whether each request's sponsor is still active is loaded in one query."""
+    from sqlalchemy import event
+
+    def statements_for_a_list() -> int:
+        statements: list[str] = []
+
+        def capture(_conn, _cursor, statement, *_args):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert web.get(URL).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        return len(statements)
+
+    def add_sponsored_request(n: int) -> None:
+        sponsor = sign_in(TestClient(app), db, "sponsor", f"sponsor{n}@pmo.example")
+        assert _create(web, sponsor_user_id=sponsor.id).status_code == 201
+
+    add_sponsored_request(0)
+    one = statements_for_a_list()
+    gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+    for n in range(1, 5):
+        add_sponsored_request(n)
+    assert _create(web, sponsor_user_id=gone.id).status_code == 201
+    gone.is_active = False
+    db.commit()
+    assert statements_for_a_list() == one
+    items = web.get(URL).json()["items"]
+    assert len(items) == 6
+    assert sorted(i["sponsor_active"] for i in items) == [False] + [True] * 5

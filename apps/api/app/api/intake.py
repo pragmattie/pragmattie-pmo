@@ -236,6 +236,16 @@ def active_sponsor(db: Session, user_id: int | None) -> User | None:
     return user
 
 
+def _active_sponsor_ids(db: Session, ids: set[int]) -> set[int]:
+    """Which of these users are active sponsors, in one query (item 9.6)."""
+    if not ids:
+        return set()
+    stmt = select(User.id).where(
+        User.id.in_(ids), User.is_active.is_(True), User.role == Role.SPONSOR
+    )
+    return set(db.scalars(stmt))
+
+
 def _check_sponsor(db: Session, sponsor_user_id: int | None) -> None:
     if sponsor_user_id is not None and active_sponsor(db, sponsor_user_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_SPONSOR)
@@ -269,13 +279,14 @@ def _out(db: Session, rows: list[ProjectRequest]) -> list[RequestOut]:
     clients = _names(db, Client, {r.client_id for r in rows if r.client_id}, Client.name)
     ids = {r.requested_by for r in rows} | {r.sponsor_user_id for r in rows if r.sponsor_user_id}
     people = _names(db, User, ids, User.display_name)
+    active = _active_sponsor_ids(db, {r.sponsor_user_id for r in rows if r.sponsor_user_id})
     return [
         RequestOut.model_validate(row).model_copy(
             update={
                 "client_name": clients.get(row.client_id) if row.client_id else None,
                 "requested_by_name": people.get(row.requested_by),
                 "sponsor_name": people.get(row.sponsor_user_id) if row.sponsor_user_id else None,
-                "sponsor_active": active_sponsor(db, row.sponsor_user_id) is not None,
+                "sponsor_active": row.sponsor_user_id in active,
             }
         )
         for row in rows
