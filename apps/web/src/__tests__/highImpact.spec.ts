@@ -118,6 +118,15 @@ describe('who may change the high-impact flag', () => {
     )
   })
 
+  it('lets any sponsor clear the flag once the named sponsor is no longer an active sponsor', () => {
+    const flagged = requestRow({ high_impact: true, requested_by: 99, sponsor_user_id: 3 })
+    expect(mayFlag('request', { ...flagged, sponsor_active: true }, user('sponsor'))).toBe(false)
+    expect(mayFlag('request', { ...flagged, sponsor_active: false }, user('sponsor'))).toBe(true)
+    expect(
+      mayFlag('request', { ...flagged, sponsor_active: false }, user('project_manager')),
+    ).toBe(false)
+  })
+
   it("lets a project's own sponsor or project manager set it, and only its sponsor clear it", () => {
     expect(mayFlag('project', projectRow(), user('project_manager'))).toBe(true)
     expect(mayFlag('project', projectRow({ pm_user_id: 8 }), user('project_manager'))).toBe(false)

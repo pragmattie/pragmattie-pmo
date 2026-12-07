@@ -25,6 +25,8 @@ export interface ProjectRequest {
   // The request's sponsor (item 9.6): when named, only they clear the high-impact flag.
   sponsor_user_id?: number | null
   sponsor_name?: string | null
+  // Whether the named sponsor is still an active sponsor; when not, any sponsor clears the flag.
+  sponsor_active?: boolean
   requested_by: number
   requested_by_name: string | null
   status: RequestStatus

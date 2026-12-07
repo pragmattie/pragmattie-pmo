@@ -110,13 +110,16 @@ export const ethicsApi = {
 // editable only for a person the API would let change it now:
 // - setting it: on a request, the one who raised it; on a project, its own sponsor or project
 //   manager (anyone holding the permission, when the project names neither);
-// - clearing it: a sponsor only; the project's own, or the request's own when it names one.
+// - clearing it: a sponsor only; the project's own, or the request's own when it names one who
+//   is still an active sponsor (`sponsor_active`), else any sponsor, as the API does.
 // Everyone else sees the state read-only. The API checks every rule again, and also refuses to
 // clear the flag while a review round is open.
 export interface HighImpactRequest {
   status: string
   requested_by: number
   sponsor_user_id?: number | null
+  // False once the named sponsor has left or changed role: then any sponsor clears the flag.
+  sponsor_active?: boolean
   high_impact?: boolean
 }
 
@@ -154,7 +157,8 @@ export function mayFlag(
     if (user.role !== 'sponsor') return false
     const sponsor = row.sponsor_user_id ?? null
     if (subject === 'project') return sponsor === user.id
-    return sponsor === null || sponsor === user.id
+    const named = (row as HighImpactRequest).sponsor_active === false ? null : sponsor
+    return named === null || named === user.id
   }
   if (subject === 'request') return (row as HighImpactRequest).requested_by === user.id
   const project = row as HighImpactProject
