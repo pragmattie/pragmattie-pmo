@@ -232,6 +232,50 @@ def test_an_unknown_client_is_422(web, db, pm):
     assert _audit(db) == []
 
 
+def test_a_request_names_an_active_sponsor_or_none(web, db, pm, sign_in):
+    """Item 9.6: the optional sponsor is an active sponsor, shown by name and in the audit row."""
+    sponsor = sign_in(TestClient(app), db, "sponsor")
+    response = _create(web, sponsor_user_id=sponsor.id)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["sponsor_user_id"], body["sponsor_name"]) == (sponsor.id, sponsor.display_name)
+    assert body["high_impact"] is False
+    assert _audit(db)[0].output["sponsor_user_id"] == sponsor.id
+
+    rid = body["id"]
+    cleared = web.patch(f"{URL}/{rid}", json={"version": 1, "sponsor_user_id": None})
+    assert cleared.status_code == 200, cleared.text
+    assert (cleared.json()["sponsor_user_id"], cleared.json()["sponsor_name"]) == (None, None)
+    rows = _audit(db)
+    assert (rows[1].signals["sponsor_user_id"], rows[1].output["sponsor_user_id"]) == (
+        sponsor.id,
+        None,
+    )
+    named = web.patch(f"{URL}/{rid}", json={"version": 2, "sponsor_user_id": sponsor.id})
+    assert named.json()["sponsor_user_id"] == sponsor.id
+
+
+@pytest.mark.parametrize("who", ["project_manager", "inactive", "unknown"])
+def test_a_request_sponsor_must_be_an_active_sponsor(web, db, pm, sign_in, who):
+    if who == "project_manager":
+        user_id = pm.id
+    elif who == "inactive":
+        gone = sign_in(TestClient(app), db, "sponsor", "gone.sponsor@pmo.example")
+        gone.is_active = False
+        db.commit()
+        user_id = gone.id
+    else:
+        user_id = 9999
+    response = _create(web, sponsor_user_id=user_id)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "sponsor_user_id must be an active sponsor"
+    assert _audit(db) == []
+    rid = _create(web).json()["id"]
+    edit = web.patch(f"{URL}/{rid}", json={"version": 1, "sponsor_user_id": user_id})
+    assert edit.status_code == 422
+    assert len(_audit(db)) == 1
+
+
 def test_a_draft_is_edited_submitted_and_withdrawn_with_one_audit_row_each(web, db, pm):
     rid = _ready(web, pm)
 
