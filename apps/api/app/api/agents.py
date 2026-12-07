@@ -3,10 +3,12 @@
 
 Reading needs `audit:read` or `project:write`. Switching needs `agent:switch` (admin only) and a
 reason of at least 10 characters; it only turns an agent off: turning on an agent the autonomy
-policy disables is refused (409). Each switch is one audit row, and applies from the
-orchestrator's next pass. The agents are a short fixed list from the code, so the list is
-returned whole, in the code's order, rather than paged. Until a person applies the autonomy
-policy file, the routes answer 503.
+policy disables is refused (409). The request carries the mode the admin saw
+(`expected_mode`); if another admin has switched the agent since, the switch answers 409 with
+the current mode and who changed it, and records nothing. Each switch is one audit row, and
+applies from the orchestrator's next pass. The agents are a short fixed list from the code, so
+the list is returned whole, in the code's order, rather than paged. Until a person applies the
+autonomy policy file, the routes answer 503.
 """
 
 import logging
@@ -44,6 +46,20 @@ UNKNOWN = "no such agent"
 POLICY_OFF = (
     "the autonomy policy switches this agent off; a person changes the policy file to turn it on"
 )
+MODE_WORDS = {
+    registry.ON: "on",
+    registry.OFF_BY_POLICY: "off by policy",
+    registry.SWITCHED_OFF: "switched off",
+}
+
+
+def _changed(conflict: registry.SwitchConflict) -> str:
+    by = f" by {conflict.changed_by}" if conflict.changed_by else ""
+    return (
+        f"this agent was changed{by} while you were looking: it is now "
+        f"{MODE_WORDS[conflict.current_mode]}. Nothing was recorded; check it and try again"
+    )
+
 
 Reader = Annotated[User, Depends(require_any(frozenset({Action.AUDIT_READ, Action.PROJECT_WRITE})))]
 Switcher = Annotated[User, Depends(require(Action.AGENT_SWITCH))]
@@ -116,9 +132,20 @@ def switch_agent(name: str, body: SwitchIn, user: Switcher, db: Db) -> AgentDeta
     rules = _policy()
     name = _known(name)
     try:
-        registry.switch(db, rules, name, on=body.on, reason=body.reason, user=user)
+        registry.switch(
+            db,
+            rules,
+            name,
+            on=body.on,
+            reason=body.reason,
+            user=user,
+            expected_mode=body.expected_mode,
+        )
     except registry.SwitchRefused:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, POLICY_OFF) from None
+    except registry.SwitchConflict as conflict:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _changed(conflict)) from None
     db.commit()
     return AgentDetailOut(**_header(rules), agent=_agent(db, rules, name))

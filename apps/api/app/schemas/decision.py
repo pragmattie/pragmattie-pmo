@@ -61,3 +61,7 @@ class DecisionPageOut(Page[DecisionOut]):
     kinds: list[ChoiceOut]
     outcomes: list[ChoiceOut]
     projects: list[ProjectChoiceOut]
+    # The decision asked for with `ref`, when it is on this page; null when none was asked for
+    # or it isn't in the reader's view under the current filters (then this is the first page).
+    ref: str | None = None
+    ref_found: bool = False

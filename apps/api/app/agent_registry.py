@@ -15,7 +15,9 @@ owns it, what it has done, and how to stop it (R2, R4, R5).
   `hold` rows on a step the agent may take. Nothing is copied. Of the demo data's seeded history
   (item 8.6), only the latest seed run's rows count (`app.audit.current_history`).
 - **A switch** updates the agent's row in `agent_switches` and adds one audit row (agent
-  `agent_registry`) with the person, the reason, and before and after.
+  `agent_registry`) with the person, the reason, and before and after. It carries the mode the
+  admin saw; when another admin has changed it since (or both make the agent's first switch at
+  once, and the other's row lands first), it raises `SwitchConflict` and writes nothing.
 """
 
 from dataclasses import dataclass, replace
@@ -24,6 +26,7 @@ from decimal import Decimal
 from types import MappingProxyType
 
 from sqlalchemy import case, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import autonomy, decisions
@@ -42,6 +45,15 @@ RECENT_RUNS = 20
 
 class SwitchRefused(Exception):
     """The policy disables the agent, so the switch can't turn it on."""
+
+
+class SwitchConflict(Exception):
+    """The agent's mode isn't the one the admin saw: someone switched it in the meantime."""
+
+    def __init__(self, current_mode: str, changed_by: str | None):
+        super().__init__(current_mode)
+        self.current_mode = current_mode
+        self.changed_by = changed_by  # the person who switched it last, or None
 
 
 def switches(db: Session) -> dict[str, AgentSwitch]:
@@ -153,21 +165,20 @@ def totals(db: Session, name: str, days: int, now: datetime | None = None) -> To
 
 
 def holds(db: Session, name: str, since: datetime) -> int:
-    """A person's holds on the agent's steps since `since`: the orchestrator's `hold` rows."""
-    steps = set(agent_steps(name))
-    stmt = select(AuditDecision.signals, AuditDecision.action_taken).where(
+    """A person's holds on the agent's steps since `since`: the orchestrator's `hold` rows,
+    counted in the query."""
+    steps = agent_steps(name)
+    if not steps:
+        return 0
+    stmt = select(func.count(AuditDecision.id)).where(
         AuditDecision.agent == ORCHESTRATOR,
         AuditDecision.status == "ok",
         AuditDecision.created_at >= since,
+        AuditDecision.action_taken["action"].as_string() == "hold",
+        AuditDecision.signals["step"].as_string().in_(steps),
         current_history(db),
     )
-    count = 0
-    for signals, action in db.execute(stmt):
-        if not isinstance(action, dict) or action.get("action") != "hold":
-            continue
-        if isinstance(signals, dict) and signals.get("step") in steps:
-            count += 1
-    return count
+    return db.scalar(stmt) or 0
 
 
 @dataclass
@@ -226,18 +237,31 @@ def switch(
     on: bool,
     reason: str,
     user: User,
+    expected_mode: str,
 ) -> AgentSwitch:
     """Switch `name` off or on again, with the admin's reason, and record it. The caller has
     checked the permission and the reason's length, and commits. Raises `SwitchRefused` when
-    turning on an agent the policy disables."""
+    turning on an agent the policy disables, and `SwitchConflict` when the agent's mode isn't
+    `expected_mode` (the one the admin saw); either way nothing is written."""
     if on and not policy.enabled[name]:
         raise SwitchRefused(name)
-    row = db.scalar(select(AgentSwitch).where(AgentSwitch.name == name).with_for_update())
+    row = _locked(db, name)
     before = mode(policy, row, name)
+    if before != expected_mode:
+        raise _conflict(db, policy, name, row)
     now = utcnow()
     if row is None:
-        row = AgentSwitch(name=name, switched_on=on, reason=reason, changed_by=user.id)
-        db.add(row)
+        # The agent's first switch: there was no row to lock, so another admin's first switch
+        # may insert at the same time. The unique name lets one in; the other is a conflict.
+        try:
+            with db.begin_nested():
+                row = AgentSwitch(
+                    name=name, switched_on=on, reason=reason, changed_by=user.id, changed_at=now
+                )
+                db.add(row)
+                db.flush()
+        except IntegrityError:
+            raise _conflict(db, policy, name, _latest(db, name)) from None
     row.switched_on = on
     row.reason = reason
     row.changed_by = user.id
@@ -261,3 +285,29 @@ def switch(
         action_taken={"action": "switch_on" if on else "switch_off", "reason": reason},
     )
     return row
+
+
+def _locked(db: Session, name: str) -> AgentSwitch | None:
+    """The agent's switch row, locked and read fresh, or None when it has none. The row is
+    looked for first without a lock, so a missing row takes no gap lock (on MySQL two such locks
+    would deadlock two first switches rather than let the unique name pick one)."""
+    found = db.scalar(select(AgentSwitch.id).where(AgentSwitch.name == name))
+    return None if found is None else _latest(db, name)
+
+
+def _latest(db: Session, name: str) -> AgentSwitch | None:
+    """The agent's switch row as last committed, locked. A locking read, so on MySQL it sees a
+    row another transaction committed after this one's snapshot."""
+    return db.scalar(
+        select(AgentSwitch)
+        .where(AgentSwitch.name == name)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _conflict(
+    db: Session, policy: AutonomyPolicy, name: str, row: AgentSwitch | None
+) -> SwitchConflict:
+    by = db.get(User, row.changed_by) if row is not None else None
+    return SwitchConflict(mode(policy, row, name), by.display_name if by else None)
