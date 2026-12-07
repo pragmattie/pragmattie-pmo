@@ -887,3 +887,39 @@ def test_0037_lets_an_answer_from_v1s_record_name_no_person(tmp_path, monkeypatc
             conn.exec_driver_sql(insert, (1, 2, "person"))
     finally:
         get_settings.cache_clear()
+
+
+def test_0037_downgrade_refuses_while_an_answer_from_v1s_record_exists(tmp_path, monkeypatch):
+    """The table is append-only, so the downgrade stops with a clear error rather than restoring
+    checks that the rows from v1's record would break, and leaves those rows as they are."""
+    import pytest
+
+    from app.config import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'migrate.db'}")
+    get_settings.cache_clear()
+    try:
+        config = Config(str(API_DIR / "alembic.ini"))
+        command.upgrade(config, "0037")
+        engine = create_engine(get_settings().database_url)
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO projects (id, name, stage, sponsor, pm, status, version, origin, "
+                "created_at) VALUES (1, 'P', 'closed', 'S', 'P', 'complete', 1, 'imported', "
+                "'2026-01-01')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO deliverable_acceptances (project_id, deliverable_id, "
+                "deliverable_name, round, kind, answer, answered_on, source, created_at) VALUES "
+                "(1, 1, 'D', 1, 'answer', 'accepted', '2026-01-20', 'v1_record', "
+                "'2026-01-20 10:00:00')"
+            )
+            before = conn.exec_driver_sql("SELECT * FROM deliverable_acceptances").all()
+        with pytest.raises(RuntimeError, match="v1's record.*append-only"):
+            command.downgrade(config, "0036")
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT * FROM deliverable_acceptances").all() == before
+            version = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
+        assert version == "0037"
+    finally:
+        get_settings.cache_clear()

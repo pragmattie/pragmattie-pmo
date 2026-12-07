@@ -5,8 +5,8 @@ v1 recorded as done gets one `accepted` answer from v1's record, and, like the s
 answer, it names no person (`recorded_by` is empty).
 
 Only the two check constraints change. The downgrade drops nothing: it restores the old checks,
-so it stops on a database that already holds an answer from v1's record (the table is
-append-only, so those rows are never deleted here).
+so it refuses, with a clear error, on a database that already holds an answer from v1's record
+(the table is append-only, so those rows are never deleted or changed here).
 
 Revision ID: 0037
 Revises: 0036
@@ -15,6 +15,7 @@ Create Date: 2026-12-07
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 from app.migrations_filter import table_name
@@ -45,4 +46,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    left = op.get_bind().scalar(
+        sa.text(f"SELECT COUNT(*) FROM {ACCEPTANCES} WHERE source = 'v1_record'")
+    )
+    if left:
+        raise RuntimeError(
+            f"{left} deliverable acceptance row(s) come from v1's record; downgrading past 0037 "
+            "would need them removed, and the append-only rule forbids that"
+        )
     _checks("'person', 'simulated'", "'simulated'")

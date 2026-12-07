@@ -73,9 +73,12 @@ def test_seed_and_reset_on_mysql(mysql_engine):
 
 
 @pytest.mark.mysql
-def test_seeded_history_ids_and_the_seed_run_table_on_mysql(mysql_engine, monkeypatch):
+def test_seeded_history_ids_and_the_seed_run_table_on_mysql(mysql_engine, monkeypatch, tmp_path):
     """A reset's history names real ids and records its run; taking 0036 down and up again on
-    MySQL keeps that run current, found once from the audit trail."""
+    MySQL keeps that run current, found once from the audit trail.
+
+    This checks 0036's backfill, not the PragMattie Sync import, so it seeds with an empty import
+    folder: with no answers from v1's record, the downgrade through 0037 has nothing to refuse."""
     from pathlib import Path
 
     from alembic import command
@@ -86,7 +89,9 @@ def test_seeded_history_ids_and_the_seed_run_table_on_mysql(mysql_engine, monkey
 
     with Session(mysql_engine, expire_on_commit=False) as db:
         try:
-            seed(db, reset=True)
+            no_import = tmp_path / "no-import"
+            no_import.mkdir()
+            seed(db, reset=True, import_folder=no_import)
             db.commit()
             run = current_seed_run(db)
             assert run is not None
