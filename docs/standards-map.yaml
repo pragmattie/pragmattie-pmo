@@ -275,3 +275,7 @@ features:
     title: Board filters in the address and a link on every line
     rules: [R1]
     notes: Read-only; filters live in the query string, invalid ones ignored. Each line opens the page that shows its item, where a person decides.
+  - id: P9-imported-project-record
+    title: Imported project, read-only
+    rules: [R1, R5, R6]
+    notes: No page offers an action; 403 before 409. Done work is accepted from v1's record; a dropped spend day gets a zero entry, append-only; the import writes its closure report.
