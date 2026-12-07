@@ -7,11 +7,12 @@ figure, and a correction is a new entry whose `supersedes_id` names the one it c
 `DeliverableAcceptance` is append-only too: one row per offer of a deliverable to the client, and
 one per answer to an offer, so a deliverable's history shows every round. An offer records to whom,
 on what date and by what means it was offered (nothing is sent from here); an answer records
-`accepted` or `not_accepted`, the day it came, what is missing and a note. `source` is `person`, or
-`simulated` for the simulated client's answer, the only row with no person. `deliverable_id` is not
-a foreign key: an approved change request may remove a deliverable from the plan, and its history
-stays. Each round's offer and answer share `round`, and `UNIQUE(deliverable_id, round, kind)` keeps
-one of each.
+`accepted` or `not_accepted`, the day it came, what is missing and a note. `source` is `person`,
+`simulated` for the simulated client's answer, or `v1_record` for an imported project's
+deliverable that v1 recorded as done (item 9.5); only those two answers have no person.
+`deliverable_id` is not a foreign key: an approved change request may remove a deliverable from
+the plan, and its history stays. Each round's offer and answer share `round`, and
+`UNIQUE(deliverable_id, round, kind)` keeps one of each.
 
 Changing or deleting a loaded row of either table, and a bulk `update()` or `delete()` on one
 through any `Session`, raise `AppendOnlyError`. Raw SQL on a plain connection can still bypass
@@ -58,7 +59,9 @@ NOT_ACCEPTED = "not_accepted"
 ACCEPTANCE_ANSWERS = (ACCEPTED_ANSWER, NOT_ACCEPTED)
 PERSON = "person"
 SIMULATED = "simulated"
-ACCEPTANCE_SOURCES = (PERSON, SIMULATED)
+# An imported project's deliverable that v1 recorded as done (item 9.5): no person here.
+V1_RECORD = "v1_record"
+ACCEPTANCE_SOURCES = (PERSON, SIMULATED, V1_RECORD)
 NAME_MAX = 200
 OFFERED_TO_MAX = 200
 MEANS_MAX = 100
@@ -109,9 +112,9 @@ class DeliverableAcceptance(Base):
             "(kind = 'answer' AND answer IS NOT NULL AND answered_on IS NOT NULL)",
             name="ck_deliverable_acceptances_shape",
         ),
-        # Only the simulated client's answer has no person.
+        # Only the simulated client's answer, and one from v1's record, have no person.
         CheckConstraint(
-            "recorded_by IS NOT NULL OR (source = 'simulated' AND kind = 'answer')",
+            "recorded_by IS NOT NULL OR (source IN ('simulated', 'v1_record') AND kind = 'answer')",
             name="ck_deliverable_acceptances_person",
         ),
         CheckConstraint(sql_column("round") >= 1, name="ck_deliverable_acceptances_round"),

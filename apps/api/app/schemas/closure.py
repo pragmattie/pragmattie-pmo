@@ -147,6 +147,8 @@ class ClosureOut(BaseModel):
     report: ClosureReportOut | None
     benefits: list[BenefitOut]
     lessons: list[LessonOut]
+    # Set for an imported project (item 9.5): its lessons weren't recorded in v1.
+    lessons_note: str | None = None
     accepted_risks: list[AcceptedRiskOut]
 
 

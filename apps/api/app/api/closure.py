@@ -50,6 +50,7 @@ from app.config import get_settings
 from app.models import ClosureBenefit, ClosureReport, Lesson, Project, User
 from app.models.base import utcnow
 from app.models.closure import CLOSURE_SECTIONS, DISCARDED, RECORDED, SUGGESTED
+from app.models.portfolio import is_imported
 from app.schemas.closure import (
     AcceptedRiskOut,
     BenefitIn,
@@ -291,6 +292,7 @@ def _out(db: Session, project: Project) -> ClosureOut:
             for b in benefits
         ],
         lessons=[LessonOut.model_validate(lesson, from_attributes=True) for lesson in lessons],
+        lessons_note=rules.V1_LESSONS if is_imported(project) else None,
         accepted_risks=[
             AcceptedRiskOut(id=r.id, title=r.title, band=r.band)
             for r in rules.accepted_risks(db, project.id)
