@@ -1,15 +1,15 @@
 # Standards traceability map. Every feature lists the rules it follows from
-# policies/project-rules.md, so the standards lens (milestone P9) can show it. Served read-only at
+# policies/project-rules.md, so the standards lens (item 10.2) can show it. Served read-only at
 # GET /api/v1/standards and validated by apps/api/app/standards.py.
 #
 # Rules for editing:
-# - id is "P<milestone>-<slug>", so every plan milestone (P1 to P9) can be checked for an entry.
+# - id is "P<milestone>-<slug>", so every plan milestone (P1 to P10) can be checked for an entry.
 # - rules lists rule numbers from policies/project-rules.md, and may be empty when none applies.
 # - Keep entries short: title + notes is at most 200 characters.
 #
 # Milestones follow docs/roadmap.md: P1 Foundation; P2 Login and roles; P3 Risk register; P4 Intake
 # and the approval gate; P5 Planning, proposals and the go-ahead gate; P6 Agentic operation;
-# P7 Delivery and closure; P8 Portfolio and oversight; P9 Demo.
+# P7 Delivery and closure; P8 Portfolio and oversight; P9 Follow-ups; P10 Demo.
 version: 1
 features:
   # --- P1 Foundation
@@ -287,3 +287,7 @@ features:
     title: Board in a fixed number of statements
     rules: [R1]
     notes: Read-only; one snapshot reads each kind of record once for all cards. Checks and next steps have one implementation, so board, inbox and gates agree.
+  - id: P10-demo-reset-check
+    title: Demo reset and pre-demo check
+    rules: [R2, R5, R6]
+    notes: Reset refuses unless dev, local and without TLS; the seed writes its audit rows. The check never prints a secret. Agents start only with their Docker profile.

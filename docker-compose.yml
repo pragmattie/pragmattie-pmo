@@ -33,6 +33,9 @@ services:
       COOKIE_SECURE: "false"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AGENT_MODE: ${AGENT_MODE:-off}
+      # Read here by the pre-demo check (python -m app.demo check); the orchestrator service runs.
+      ORCHESTRATOR_MODE: ${ORCHESTRATOR_MODE:-off}
+      ORCHESTRATOR_DAILY_CAP_USD: ${ORCHESTRATOR_DAILY_CAP_USD:-5.00}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       # Governance policies, mounted read-only from the repository root.
       POLICIES_DIR: /policies
@@ -41,6 +44,8 @@ services:
     volumes:
       - ./policies:/policies:ro
       - ./docs/standards-map.yaml:/docs/standards-map.yaml:ro
+      # Demo passwords from `python -m app.demo reset --apply` (git-ignored; scripts/demo.ps1).
+      - ./.demo:/app/.demo
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "8000:8000"
@@ -52,10 +57,41 @@ services:
     build: ./apps/web
     environment:
       VITE_API_PROXY: http://api:8000
+      # The pre-demo check, run in the api container, reaches the web app as http://web:5173.
+      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: web
     ports:
       - "5173:5173"
     depends_on:
       - api
+
+  # The agents: started only with `docker compose --profile agents up`, never by a plain `up`.
+  orchestrator:
+    profiles: [agents]
+    build: ./apps/api
+    environment:
+      APP_ENV: dev
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_NAME: ${MYSQL_DATABASE:-pragmattie_pmo}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_MODE: ${AGENT_MODE:-off}
+      ORCHESTRATOR_MODE: ${ORCHESTRATOR_MODE:-off}
+      ORCHESTRATOR_DAILY_CAP_USD: ${ORCHESTRATOR_DAILY_CAP_USD:-5.00}
+      POLICIES_DIR: /policies
+      STANDARDS_MAP_PATH: /docs/standards-map.yaml
+    volumes:
+      - ./policies:/policies:ro
+      - ./docs/standards-map.yaml:/docs/standards-map.yaml:ro
+    command: python -m app.orchestrator run
+    depends_on:
+      db:
+        condition: service_healthy
+      # The api service migrates the database to head before it serves.
+      api:
+        condition: service_started
 
 volumes:
   db-data:

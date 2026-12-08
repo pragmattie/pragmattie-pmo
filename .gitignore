@@ -8,6 +8,8 @@
 *.pfx
 *password*.txt
 *.password
+# Demo passwords written by scripts/demo.ps1 (python -m app.demo reset --apply)
+.demo/
 
 # Python
 __pycache__/
