@@ -2963,6 +2963,24 @@ def _run_users(args: argparse.Namespace) -> int:
         )
         return 2
 
+    return write_demo_users(
+        fd,
+        created,
+        path,
+        failure="Seed failed: {error}. Has `alembic upgrade head` run?",
+        shown="Seeded {count} demo users. Shown once only; re-run to rotate.",
+        saved="Seeded {count} demo users; their passwords are in {path}.",
+    )
+
+
+def write_demo_users(
+    fd: int | None, created: bool, path: Path | None, *, failure: str, shown: str, saved: str
+) -> int:
+    """Seed the demo users and write their logins to an already checked and opened password
+    file `fd`, or print them once when `fd` is None. On a database error the file is closed, and
+    removed if this run created it. Always closes `fd`. The messages are format strings:
+    `failure` gets `{error}` (the error's type only), `shown` `{count}`, `saved` `{count}` and
+    `{path}`."""
     from app.db import SessionLocal
 
     try:
@@ -2971,8 +2989,7 @@ def _run_users(args: argparse.Namespace) -> int:
                 logins = seed_users(db)
                 db.commit()
         except SQLAlchemyError as exc:
-            name = type(exc).__name__
-            print(f"Seed failed: {name}. Has `alembic upgrade head` run?", file=sys.stderr)
+            print(failure.format(error=type(exc).__name__), file=sys.stderr)
             if fd is not None:
                 os.close(fd)
                 fd = None
@@ -2983,13 +3000,13 @@ def _run_users(args: argparse.Namespace) -> int:
         text = format_logins(logins)
         if fd is None:
             print(text, end="")
-            print(f"Seeded {len(logins)} demo users. Shown once only; re-run to rotate.")
+            print(shown.format(count=len(logins)))
             return 0
         os.ftruncate(fd, 0)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             fd = None  # the handle closes it now
             handle.write(text)
-        print(f"Seeded {len(logins)} demo users; their passwords are in {path}.")
+        print(saved.format(count=len(logins), path=path))
         return 0
     finally:
         if fd is not None:

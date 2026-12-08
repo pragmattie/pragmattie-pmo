@@ -80,8 +80,15 @@ agent registry: each agent's purpose, limits, owner, mode, run history and an of
 8.4 one decision log across intake, risks, gates and reports. 8.5 the simulated ethics reviewer seat
 on gates for high-impact AI work, always labelled simulated.
 
-**P9 Demo.** 9.1 the standards lens (each screen shows the rules it follows). 9.2 reset and
-pre-demo check. 9.3 the demo script, rehearsal and recorded backup. 9.4 the consulting-offer slide.
+**P9 Follow-ups.** Built: 9.1 seeded history names real subject ids, with a seed-run table.
+9.2 the decision log filtered in SQL. 9.3 the agent registry's holds in SQL, each run linked to its
+exact decision. 9.4 board filters in the address, and a link on every line. 9.5 the imported
+project read-only on every page. 9.6 the high-impact flag as its own permission. 9.7 the board in
+a fixed number of statements.
+
+**P10 Demo.** 10.1 the demo on local MySQL: reset, pre-demo check and the agents in Docker.
+10.2 the standards lens (each screen shows the rules it follows). 10.3 the consulting-offer page.
+10.4 the demo script, rehearsal and recorded backup.
 
 **Later, not planned:** an MCP server, billing and invoices, forecasting dates with simulations,
 and work-item intake into running projects.
