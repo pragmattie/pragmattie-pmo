@@ -105,11 +105,15 @@ onUnmounted(() => {
   color: rgb(var(--v-theme-secondary));
 }
 
-/* One landscape page: no app chrome, the slide fills the sheet. */
+/* One landscape page: no app chrome, the slide fills the sheet. `scoped` doesn't reach @page, so
+   the landscape sheet is a named page used only by .offer-page; other pages keep their own. */
 @media print {
-  @page {
+  @page offer {
     size: landscape;
     margin: 12mm;
+  }
+  .offer-page {
+    page: offer;
   }
   .offer-page,
   .offer-page.presenting {

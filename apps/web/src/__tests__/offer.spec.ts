@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -116,6 +120,30 @@ describe('the consulting-offer page', () => {
     expect(wrapper.find('[data-test="brand"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="nav"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="footer"]').exists()).toBe(true)
+  })
+
+  it('marks the app bar, menu and footer to be left out of the printout on /offer', async () => {
+    const { wrapper, router } = await mountAt('/offer')
+    const chrome = ['.v-app-bar', '[data-test="nav"]', '[data-test="footer"]']
+    for (const selector of chrome) {
+      expect(wrapper.get(selector).classes()).toContain('d-print-none')
+    }
+    await router.push('/')
+    await flushPromises()
+    for (const selector of chrome) {
+      expect(wrapper.get(selector).classes()).not.toContain('d-print-none')
+    }
+  })
+
+  it('names its landscape @page, so it never applies to other pages', () => {
+    const here = dirname(fileURLToPath(import.meta.url))
+    const source = readFileSync(resolve(here, '../views/OfferView.vue'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    )
+    const rules = [...source.matchAll(/@page\b\s*([^{]*)\{/g)].map((match) => match[1].trim())
+    expect(rules).toEqual(['offer'])
+    expect(source).toMatch(/\.offer-page\s*\{\s*page:\s*offer;/)
   })
 
   it('brings the app chrome back on leaving the page while presenting', async () => {
