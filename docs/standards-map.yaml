@@ -6,16 +6,38 @@
 # - id is "P<milestone>-<slug>", so every plan milestone (P1 to P10) can be checked for an entry.
 # - rules lists rule numbers from policies/project-rules.md, and may be empty when none applies.
 # - Keep entries short: title + notes is at most 200 characters.
+# - screens (optional) lists the web screens a feature shows up on, by route name; each must be
+#   one of the names under screens below, which a web test keeps equal to the router's pages.
 #
 # Milestones follow docs/roadmap.md: P1 Foundation; P2 Login and roles; P3 Risk register; P4 Intake
 # and the approval gate; P5 Planning, proposals and the go-ahead gate; P6 Agentic operation;
 # P7 Delivery and closure; P8 Portfolio and oversight; P9 Follow-ups; P10 Demo.
 version: 1
+# The web app's routed pages (route name: title), except the login page.
+screens:
+  home: Home
+  inbox: Inbox
+  board: Board
+  portfolio: Portfolio
+  projects: Projects
+  project: Project
+  status-reports: Status reports
+  status-report-executive: Executive status report
+  closure-report: Closure report
+  proposal-print: Proposal print view
+  intake: Intake
+  request: Project request
+  risks: Risk register
+  decisions: Decisions
+  agents: Agents
+  audit: Audit
+  standards: Standards
 features:
   # --- P1 Foundation
   - id: P1-audit-trail
     title: Append-only audit trail
     rules: [R5]
+    screens: [audit]
     notes: Every agent and human decision is one row; corrections add a row, never edit one.
   - id: P1-policy-loader
     title: Governance policies with strict validation
@@ -24,10 +46,12 @@ features:
   - id: P1-seed-portfolio
     title: Fictional demo clients and portfolio
     rules: []
+    screens: [portfolio, board]
     notes: Invented clients on the .example domain; no real people or companies.
   - id: P1-standards-map
     title: Standards traceability map
     rules: []
+    screens: [standards]
     notes: Lists the rules each feature follows.
   - id: P1-agent-build-workflow
     title: Audited agent build workflow
@@ -45,6 +69,7 @@ features:
   - id: P2-login-audit
     title: Login audit, lockout and rate limits
     rules: [R5, R6]
+    screens: [audit]
     notes: Sign-in events are audited without secrets; repeated failures lock an account; per-IP throttling.
   - id: P2-security-tests
     title: Security tests and threat notes
@@ -58,30 +83,35 @@ features:
   - id: P3-risk-register
     title: Risk register
     rules: [R5, R7, R8, R9, R10]
+    screens: [risks]
     notes: >-
       Threats and opportunities, AI and project, scored by the server from the risk policy;
       judgement risks wait for a person's score; each change is one audit row; a person accepts.
   - id: P3-risk-library
     title: Starter risk library
     rules: [R5, R10]
+    screens: [risks]
     notes: >-
       AI and project risk templates, strictly validated; added risks are proposed and unscored,
       one audit row each; seeded risks cover every band.
   - id: P3-risk-register-screen
     title: Risk register screen
     rules: [R5, R8, R9, R12]
+    screens: [risks]
     notes: >-
       Heat map on the shared scales for threats and opportunities; judgement risks show they need a
       person; history from the audit trail; only a project manager sees change buttons.
   - id: P3-risk-escalation
     title: Escalation and acceptance
     rules: [R1, R3, R7, R9]
+    screens: [risks, inbox]
     notes: >-
       Bands name their owner in policy; only a person at or above it accepts (reason, review
       date), closes or lowers an escalated risk; rejected risks are final; all audited.
   - id: P3-risk-agent
     title: Risk agent
     rules: [R1, R2, R4, R5, R9]
+    screens: [risks]
     notes: >-
       Proposes up to five unscored risks for a person to open or reject; AGENT_MODE can stop it;
       limits in docs/agents.md, enforced in code; each run audited; judgement risks stay unscored.
@@ -89,100 +119,124 @@ features:
   - id: P4-project-intake
     title: Project requests, value case and readiness check
     rules: [R1, R11]
+    screens: [intake, request]
     notes: An agent may draft the value case and readiness check; a person passes the approval gate.
   - id: P4-project-requests
     title: Project requests and the queue
     rules: [R1, R5, R12]
+    screens: [intake, request]
     notes: Project managers draft, submit and withdraw; only the approval gate approves or declines; each change audited.
   - id: P4-value-case
     title: The value case
     rules: [R1, R5, R12]
+    screens: [request]
     notes: Benefits, estimated cost and strategic fit; a person confirms an agent's draft before the request is submitted; each change audited.
   - id: P4-readiness-check
     title: The readiness check
     rules: [R1, R5, R11, R12]
+    screens: [request]
     notes: Problem, approach and data rated green, yellow or red; yellow needs an owned, dated action; a person confirms before an AI request is submitted; each change audited.
   - id: P4-gates
     title: Gates and the approval gate
     rules: [R1, R3, R5, R11, R12]
+    screens: [request, project, inbox]
     notes: Criteria and deciders come from policy; only a listed person, never the requester, decides; red readiness blocks a pass; each decision and refusal audited.
   - id: P4-intake-agent
     title: Intake agent
     rules: [R1, R2, R4, R5, R9, R11]
+    screens: [request]
     notes: Drafts an unconfirmed value case and readiness check; never rates green; concerns left to a person; AGENT_MODE can stop it; each run audited.
   - id: P4-project-from-approval
     title: From approval to project
     rules: [R1, R5, R10, R12]
+    screens: [request, project]
     notes: A sponsor's pass names the project manager; project, brief, stakeholders and unscored proposed AI and project risks made in one transaction; each edit audited.
   - id: P4-brief-links
     title: A way back to the project's brief
     rules: [R6, R12]
+    screens: [request, risks, project]
     notes: The request and Risks pages link back to the project's brief for anyone with project:read; the project page checks access itself.
   # --- P5 Planning, proposals and the go-ahead gate
   - id: P5-project-plan
     title: The project plan
     rules: [R1, R5, R12]
+    screens: [project]
     notes: People write scope, milestones, estimate and reporting; the total is computed, never typed; each change is one audit row.
   - id: P5-client-proposals
     title: Client proposal workflow
     rules: [R1, R5, R9, R12]
+    screens: [project, proposal-print]
     notes: Price, dates and deliverables come from the plan by code; a checker blocks submit and sent; the sponsor approves; a person records sending; no risk score shown; all audited.
   - id: P5-proposal-agent
     title: Proposal agent
     rules: [R1, R2, R4, R5, R9]
+    screens: [project]
     notes: Drafts proposal text only; code fills figures and dates from tokens and removes any it wrote; never replaces a person's section; unreviewed drafts block submit; each run audited.
   - id: P5-go-ahead-gate
     title: The go-ahead gate and the baseline
     rules: [R1, R3, R5, R7, R9, R11]
+    screens: [project, inbox]
     notes: A sponsor passes it with every check met, freezing the plan as baseline 1; open risks escalated to the sponsor and red AI readiness block it; all decisions audited.
   - id: P5-change-requests
     title: Change requests
     rules: [R1, R3, R5, R7]
+    screens: [project, inbox]
     notes: Code measures each change against the baseline; changes.yaml limits route it to the project manager or sponsor; a person decides; approving makes the next baseline; all audited.
   # --- P6 Agentic operation
   - id: P6-agentic-operation
     title: Agents move the work, people decide
     rules: [R1, R2, R3, R4, R5]
+    screens: [inbox, board]
     notes: autonomy.yaml says which steps an agent does, after a window or never; the orchestrator runs them; decisions in R1 stay a person's.
   - id: P6-autonomy-policy
     title: The autonomy policy
     rules: [R1, R2, R3, R4, R9]
+    screens: [inbox, board]
     notes: autonomy.yaml sets each step to agent, window or person; five steps are person-only in code; off switches send steps to a person; needs_judgement risks are never agent-scored.
   - id: P6-orchestrator
     title: The orchestrator
     rules: [R1, R2, R3, R4, R5]
+    screens: [inbox, board]
     notes: Runs agent steps the autonomy policy allows, waits out windows a person may hold, sends the rest to a person's inbox; caps and retries in code; every action audited.
   - id: P6-inbox
     title: The decision inbox
     rules: [R1, R2, R3]
+    screens: [inbox]
     notes: Lists each decision waiting on a person, with facts and a coded recommendation; decided through existing routes; window actions can be held.
   - id: P6-board
     title: The portfolio board
     rules: [R1, R5, R12]
+    screens: [board]
     notes: Read-only cards by stage, computed fresh; what each waits on is the orchestrator's next step, agent or person, simulated labelled; a person decides on the linked page.
   - id: P6-planner-agent
     title: The planner agent
     rules: [R1, R2, R4, R5]
+    screens: [project]
     notes: Drafts milestones, deliverables, estimate lines and reporting as agent items; code sets owners, dates, caps and the top budget; a person's items stay; every run audited.
   - id: P6-plan-editing
     title: Editing the plan in the web
     rules: [R1, R5]
+    screens: [project]
     notes: project:write edits the plan in planning through the plan routes; Confirm marks agent items a person's unchanged, one audit row naming who; read-only otherwise.
   - id: P6-risk-scoring
     title: Risk scoring by the agent
     rules: [R1, R4, R5, R8, R9]
+    screens: [risks, inbox]
     notes: The risk agent suggests a score on the policy scales, kept apart from the real one; a Low one opens after its window, others go to a person; never judgement risks; audited.
   - id: P6-proposal-automation
     title: Proposal automation and the simulated client
     rules: [R1, R3, R4, R5]
+    screens: [project]
     notes: Drafts once the plan is complete; submits after a window once each section is reviewed; a demo client answers, labelled simulated; people approve and send.
   - id: P6-demo-data
     title: Demo data for the agentic flow
     rules: [R5, R12]
+    screens: [board]
     notes: Invented .example portfolio with a card in every board column; two project managers; reset clears orchestrator work and adds an audit row, deleting none.
   - id: P6-proposal-contributors
     title: Nobody approves a proposal they helped make
     rules: [R1, R4]
+    screens: [project]
     notes: Each copy records who submitted or reviewed it; none of them may approve or return it (403, audited). With no free sponsor the admin is asked to name one.
   - id: P6-agent-drafts-live
     title: Agent drafts work against the real API
@@ -191,35 +245,43 @@ features:
   - id: P6-inbox-navigation
     title: Inbox, ways back and the audit log
     rules: [R1, R4, R5]
+    screens: [inbox, audit]
     notes: A person scores a judgement risk in the Inbox through the existing update route, which checks every rule again. The audit log is read-only.
   # --- P7 Delivery and closure
   - id: P7-audit-filters-scales
     title: Audit filter lists and labelled risk scales
     rules: [R5, R8, R12]
+    screens: [audit, risks]
     notes: Audit filters list only logged values in plain words; sign-ins are hidden by default. Risks are scored on the policy's labelled scales with definitions.
   - id: P7-delivery-progress
     title: Delivery progress
     rules: [R1, R5, R12]
+    screens: [project]
     notes: People mark milestones reached, move deliverables short of accepted and add append-only spend; lateness is in working days against the baseline; every write and refusal audited.
   - id: P7-status-reports
     title: Status reports
     rules: [R1, R3, R5, R12]
+    screens: [status-reports]
     notes: Figures come from records with sources; ratings follow limits in a policy file; a person writes and publishes, and the checker blocks stray numbers; every write and refusal audited.
   - id: P7-status-report-agent
     title: Status report agent
     rules: [R1, R2, R4, R5, R12]
+    screens: [status-reports]
     notes: Drafts a due report's text with numbers only as figure keys; a person confirms each section and publishes. Runs once per period, has an off switch, and audits every call.
   - id: P7-executive-view-and-report-flags
     title: Executive view and report flags
     rules: [R3, R5, R12]
+    screens: [status-report-executive, inbox]
     notes: One page from a published report's frozen figures. Overdue or unread reports reach set people at policy limits and leave once published or read; all audited.
   - id: P7-deliverable-acceptance
     title: Deliverable acceptance and gate
     rules: [R1, R3, R5, R12]
+    screens: [project]
     notes: Accepted only by a recorded answer, every round kept; the sponsor passes the gate to closure once its checks are met. Simulated answers say so; all audited.
   - id: P7-closure
     title: Closure report and lessons
     rules: [R1, R3, R4, R5, R12]
+    screens: [closure-report, project]
     notes: Figures from records with sources; a person enters each value now and records lessons; the agent drafts text only; the sponsor closes at the gate; all audited.
   - id: P7-demo-data
     title: Demo data for delivery and closure
@@ -228,37 +290,39 @@ features:
   - id: P7-board-clarity
     title: Board clarity and a way back
     rules: [R1, R4]
+    screens: [board]
     notes: Read-only; grouped lines keep one count per decision; a step that moves a card is marked from the column rules. Back stays in the app. A person still decides every step.
   # --- P8 Portfolio and oversight
   - id: P8-portfolio-dashboard
     title: Portfolio dashboard
     rules: [R1, R12]
+    screens: [portfolio]
     notes: Read-only; health, budget, schedule, risk, next gate and flags come from the functions the project pages, board and inbox use; nothing stored; simulated clients labelled.
   - id: P8-decision-log
     title: One decision log
     rules: [R1, R5, R12]
+    screens: [decisions]
     notes: Read-only; one reader maps audit and feature tables to one shape, each decision once, naming person, agent, simulated client or v1. Owners see theirs; unmapped kinds fail a test.
   - id: P8-agent-registry
     title: Agent registry
     rules: [R2, R4, R5]
+    screens: [agents]
     notes: Each agent's purpose, owner, limits and run history from policy and audit rows. Only admin switches one off, with a reason, audited; it never overrides a policy that disables one.
   - id: P8-ethics-review-seat
     title: Simulated ethics reviewer seat
     rules: [R1, R3, R9, R11]
+    screens: [request, project]
     notes: High-impact AI work needs an ethics review at approval and go-ahead, by a real reviewer or else a simulated one, always labelled. The sponsor may overrule.
   - id: P8-pragmattie-sync-import
     title: PragMattie Sync as the live project
     rules: [R1, R5, R12]
+    screens: [project, decisions]
     notes: A person runs the import. The project is read-only; no agent acts on it. v1's decisions keep their time, actor and tier, marked v1 governance. Each run is audited.
   - id: P8-demo-data
     title: Demo data for portfolio and oversight
     rules: [R5, R12]
     notes: Seeded runs, holds and decisions match their records and are labelled the seed's; resets append a fresh set; one request awaits the simulated ethics review.
   # --- P9 Demo
-  - id: P9-standards-lens
-    title: Standards lens
-    rules: []
-    notes: Shows each feature with the rules it follows, from this file.
   - id: P9-seeded-history-ids
     title: Seeded history names real records
     rules: [R5]
@@ -266,28 +330,39 @@ features:
   - id: P9-decision-log-sql
     title: Decision log filtered at the source
     rules: [R5]
+    screens: [decisions]
     notes: Read-only; each source filters in SQL and only the page is built. Tested via the real writer of each kind; a decision in both audit and table is shown once.
   - id: P9-agent-registry-sql
     title: Agent registry in SQL
     rules: [R2, R5]
+    screens: [agents]
     notes: Holds counted in SQL from audit rows; each run links to its exact decision. A switch on a stale view, or racing another admin, gets 409 and records nothing.
   - id: P9-board-links
     title: Board filters in the address and a link on every line
     rules: [R1]
+    screens: [board]
     notes: Read-only; filters live in the query string, invalid ones ignored. Each line opens the page that shows its item, where a person decides.
   - id: P9-imported-project-record
     title: Imported project, read-only
     rules: [R1, R5, R6]
+    screens: [project, closure-report]
     notes: No page offers an action; 403 before 409. Done work is accepted from v1's record; a dropped spend day gets a zero entry, append-only; the import writes its closure report.
   - id: P9-high-impact-flag
     title: High-impact flag permission and request sponsor
     rules: [R1, R3, R5, R6]
+    screens: [request]
     notes: Only sponsors and project managers hold the flag permission; a request's named sponsor alone clears its flag. Each change is audited.
   - id: P9-board-fixed-statements
     title: Board in a fixed number of statements
     rules: [R1]
+    screens: [board, inbox]
     notes: Read-only; one snapshot reads each kind of record once for all cards. Checks and next steps have one implementation, so board, inbox and gates agree.
   - id: P10-demo-reset-check
     title: Demo reset and pre-demo check
     rules: [R2, R5, R6]
     notes: Reset refuses unless dev, local and without TLS; the seed writes its audit rows. The check never prints a secret. Agents start only with their Docker profile.
+  - id: P10-standards-lens
+    title: Standards lens
+    rules: [R6, R12]
+    screens: [standards]
+    notes: Read-only; each screen's Rules panel and the Standards page show its features and our own rule ids and titles, read from the map and the rules file; every role may read it.

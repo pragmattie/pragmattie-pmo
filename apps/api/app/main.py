@@ -37,6 +37,7 @@ from app.config import get_settings
 from app.db import is_lock_conflict
 from app.headers import BodyLimitMiddleware, SecurityHeadersMiddleware
 from app.projects import read_only_if_imported
+from app.standards import get_rules
 
 LOCK_CONFLICT = "the data changed while you were saving; try again"
 
@@ -52,6 +53,8 @@ async def _lock_conflict(request: Request, exc: Exception) -> JSONResponse:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # The rules' titles for the standards lens are read once, at startup (read only).
+    get_rules()
     # The interactive docs and the OpenAPI schema are served only in dev and test.
     docs = settings.app_env in ("dev", "test")
     app = FastAPI(
