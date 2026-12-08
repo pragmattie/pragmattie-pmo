@@ -73,11 +73,11 @@ describe('menu', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it.each([
-    ['admin', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
-    ['sponsor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions']],
-    ['project_manager', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents']],
-    ['ethics_reviewer', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
-    ['auditor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit']],
+    ['admin', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit', 'standards']],
+    ['sponsor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'standards']],
+    ['project_manager', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'standards']],
+    ['ethics_reviewer', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit', 'standards']],
+    ['auditor', ['home', 'inbox', 'board', 'portfolio', 'projects', 'intake', 'risks', 'decisions', 'agents', 'audit', 'standards']],
   ])('shows %s the pages that role may use', async (role, expected) => {
     vi.stubGlobal('fetch', signedInAs(role))
     const { wrapper } = await mountAt('/')
@@ -103,12 +103,22 @@ describe('menu', () => {
     expect(wrapper.find('[data-test="nav"]').exists()).toBe(false)
   })
 
-  it('hides a page with no view for everyone, and its address leads home', async () => {
-    vi.stubGlobal('fetch', signedInAs('admin'))
+  it.each(Object.keys(ACTIONS))(
+    'opens the Standards page for %s (standards:read, item 10.2)',
+    async (role) => {
+      vi.stubGlobal('fetch', signedInAs(role))
+      const { wrapper, router } = await mountAt('/standards')
+      expect(router.currentRoute.value.name).toBe('standards')
+      expect(wrapper.get('[data-test="nav-standards"]').classes()).toContain('v-list-item--active')
+      expect(wrapper.get('[data-test="page-title"]').text()).toBe('Standards')
+    },
+  )
+
+  it('sends someone without standards:read home from the Standards page', async () => {
+    vi.stubGlobal('fetch', signedInAs('auditor', ['audit:read']))
     const { wrapper, router } = await mountAt('/standards')
     expect(router.currentRoute.value.name).toBe('home')
     expect(menu(wrapper)).not.toContain('standards')
-    expect(wrapper.find('[data-test="placeholder"]').exists()).toBe(false)
   })
 
   it('opens no placeholder page from any menu item', async () => {

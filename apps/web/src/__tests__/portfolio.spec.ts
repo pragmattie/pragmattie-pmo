@@ -263,6 +263,6 @@ describe('the portfolio page', () => {
     expect(first.get('[data-test="row-gate"]').text()).toContain('deliverable acceptance')
     // Read-only: no button on the page changes anything.
     const buttons = wrapper.findAll('main button').map((b) => b.text())
-    expect(buttons.every((text) => ['Refresh', 'Back', ''].includes(text.trim()))).toBe(true)
+    expect(buttons.every((text) => ['Refresh', 'Back', 'Rules', ''].includes(text.trim()))).toBe(true)
   })
 })
