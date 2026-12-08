@@ -62,18 +62,16 @@ from sqlalchemy.orm import Session
 from app.audit import next_attempt, record_decision
 from app.models import (
     Client,
-    PlanDeliverable,
-    PlanEstimateLine,
     Project,
     ProjectPlan,
     ProjectProposal,
     ProposalEvent,
     ProposalVersion,
-    Risk,
 )
 from app.models.base import utcnow
 from app.models.proposal import ANSWERS, SIMULATED, TEXT_SECTIONS
-from app.plans import CENT, compute_total, milestones_of
+from app.plans import CENT, compute_total
+from app.snapshot import Source, of
 
 SECTION_PRICE = "price"
 SECTION_DELIVERABLES = "deliverables"
@@ -147,26 +145,14 @@ def _money(value: Decimal) -> str:
     return str(Decimal(value).quantize(CENT))
 
 
-def plan_facts(db: Session, plan: ProjectPlan) -> PlanFacts:
-    lines = list(
-        db.scalars(
-            select(PlanEstimateLine)
-            .where(PlanEstimateLine.plan_id == plan.id)
-            .order_by(PlanEstimateLine.id)
-        )
-    )
-    milestones = milestones_of(db, plan.id)
+def plan_facts(db: Source, plan: ProjectPlan) -> PlanFacts:
+    """`db` is a session or a snapshot (`app.snapshot`)."""
+    snap = of(db)
+    lines = snap.estimate_lines(plan.id)
+    milestones = snap.milestones(plan.id)
     names = {m.id: m.name for m in milestones}
-    deliverables = list(
-        db.scalars(
-            select(PlanDeliverable)
-            .where(PlanDeliverable.plan_id == plan.id)
-            .order_by(PlanDeliverable.id)
-        )
-    )
-    risks = list(
-        db.scalars(select(Risk).where(Risk.project_id == plan.project_id).order_by(Risk.id))
-    )
+    deliverables = snap.deliverables(plan.id)
+    risks = snap.risks(plan.project_id)
     return PlanFacts(
         version=plan.version,
         total=compute_total([line.amount for line in lines], plan.contingency_pct),
@@ -516,16 +502,13 @@ def empty_sections(proposal: ProjectProposal) -> list[str]:
     return [name for name in TEXT_SECTIONS if not (getattr(proposal, name) or "").strip()]
 
 
-def _plan_of(db: Session, proposal: ProjectProposal) -> ProjectPlan | None:
-    return db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == proposal.project_id))
-
-
 def submit_refusal(
-    db: Session, proposal: ProjectProposal, *, require_filled: bool = False
+    db: Source, proposal: ProjectProposal, *, require_filled: bool = False
 ) -> Refusal | None:
     """Why the proposal can't be submitted now, or None: it must be a draft, with no agent
     section unreviewed and no checker flag open. `require_filled` (the orchestrator) also refuses
-    an empty section, which a person may still submit by hand."""
+    an empty section, which a person may still submit by hand. `db` is a session or a snapshot
+    (`app.snapshot`)."""
     if proposal.status != "draft":
         return Refusal("wrong_status", NOT_DRAFT, {"status": proposal.status})
     unreviewed = unreviewed_sections(proposal)
@@ -541,8 +524,9 @@ def submit_refusal(
             return Refusal(
                 "empty_sections", {"message": EMPTY, "sections": empty}, {"sections": empty}
             )
-    plan = _plan_of(db, proposal)
-    flags = check(values_of(proposal), plan_facts(db, plan)) if plan is not None else []
+    snap = of(db)
+    plan = snap.plan(proposal.project_id)
+    flags = check(values_of(proposal), plan_facts(snap, plan)) if plan is not None else []
     if flags:
         found = [flag.as_dict() for flag in flags]
         return Refusal("flags_open", {"message": HAS_FLAGS, "flags": found}, {"flags": found})

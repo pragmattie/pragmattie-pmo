@@ -1,12 +1,13 @@
 """The go-ahead gate (item 5.4): its checks, a sponsor's decision, the baseline it freezes, and
 every refusal audited."""
 
+import re
 from datetime import date
 
 import pytest
 from ethics_files import add_clear_review
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from test_intake import _create, add_readiness
 
@@ -24,7 +25,7 @@ from app.api.plan import NOT_PLANNING
 from app.api.proposals import CANCELLED_PROJECT as PROPOSAL_CANCELLED
 from app.authz import FORBIDDEN
 from app.db import engine
-from app.gates import NO_TOP_BUDGET
+from app.gates import GO_AHEAD_CHECKS, NO_TOP_BUDGET, PROJECT_CHECKS
 from app.main import app
 from app.models import (
     AuditDecision,
@@ -44,6 +45,7 @@ from app.models import (
     User,
 )
 from app.proposals import plan_facts, refresh_from_plan
+from app.simulated_client import project_simulated
 
 REASON = "The plan is complete and inside the budget"
 TICKS = [
@@ -860,3 +862,40 @@ def test_the_routes_answer_503_until_the_go_ahead_gate_is_applied(
         assert response.status_code == 503
         assert response.json()["detail"] == GO_AHEAD_UNAVAILABLE
     assert _state(db, pid) == ("planning", "on_track", 1)
+
+
+# --- A single subject's checks read only its own users and clients (item 9.7)
+
+
+def test_one_projects_checks_read_users_and_clients_by_id(web, db, pm):
+    pid = _project(db, pm, client=True)
+    db.add_all([Client(name=f"Other {n} Example") for n in range(3)])
+    db.add(
+        User(
+            email="other@pragmattie.example",
+            display_name="Other",
+            password_hash="unused",
+            role="sponsor",
+            is_active=False,
+        )
+    )
+    db.commit()
+    project = db.get(Project, pid)
+    found: list[str] = []
+
+    def record(_conn, _cursor, statement, *_args) -> None:
+        found.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        results = {name: PROJECT_CHECKS[name](db, project) for name in GO_AHEAD_CHECKS}
+        simulated = project_simulated(db, project)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert results["plan_complete"].met
+    assert not simulated
+    for table in (User.__tablename__, Client.__tablename__):
+        reads = [s for s in found if re.search(rf"\bFROM {table}\b", s)]
+        assert reads, table
+        for statement in reads:
+            assert re.search(rf"\b{table}\.id (IN|=)", statement), statement

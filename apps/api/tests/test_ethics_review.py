@@ -5,6 +5,7 @@ while the inputs change and a new one once it has ended, no seat once no trigger
 fallback when the agent is off, and the review cap."""
 
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -29,7 +30,10 @@ from app.models import (
     Base,
     EthicsReview,
     InboxItem,
+    PlanDeliverable,
+    PlanMilestone,
     Project,
+    ProjectPlan,
     ProjectRequest,
     Risk,
     User,
@@ -37,6 +41,7 @@ from app.models import (
 from app.models.ethics import SIMULATED
 from app.policy import EthicsReviewRule
 from app.roles import Role
+from app.snapshot import Snapshot
 
 URL = "/api/v1/requests"
 PROJECTS = "/api/v1/projects"
@@ -657,6 +662,62 @@ def test_a_change_of_inputs_after_a_clear_round_starts_a_new_round(web, db, pm, 
     answer = {"answer": "stands", "text": "The notice is in the contract already"}
     assert web.post(f"{seat_url}/objections/o1/answer", json=answer).status_code == 200
     assert reviewer.post(seat_url, json=body).json()["status"] == "with_sponsor"
+
+
+def _inputs_on_main(db, project: Project) -> dict:
+    """A review's inputs read the way they were before the snapshot (item 9.7): the plan's
+    milestone and deliverable names read with a query each, in id order."""
+    data = ethics.inputs(db, "project", project)
+    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
+    milestones = db.scalars(
+        select(PlanMilestone.name)
+        .where(PlanMilestone.plan_id == plan.id)
+        .order_by(PlanMilestone.id)
+    )
+    deliverables = db.scalars(
+        select(PlanDeliverable.name)
+        .where(PlanDeliverable.plan_id == plan.id)
+        .order_by(PlanDeliverable.id)
+    )
+    data["plan"]["milestones"] = sorted(milestones)
+    data["plan"]["deliverables"] = sorted(deliverables)
+    return data
+
+
+def test_a_clear_seat_stays_clear_when_milestone_dates_run_against_their_ids(web, db, pm, sign_in):
+    """Item 9.7: the snapshot reads milestones in date order; the review's inputs (and so its
+    hash) are what they were, on the single-subject path, the board's and the gate."""
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == pid))
+    # Added after "Pilot live" (1 March 2027), so the ids run against the dates.
+    for name, day in (("Kick-off", date(2026, 12, 15)), ("Data loaded", date(2027, 1, 20))):
+        db.add(PlanMilestone(plan_id=plan.id, name=name, target_date=day, owner_user_id=pm.id))
+    db.commit()
+    seat_url = f"{PROJECTS}/{pid}/ethics-review"
+    assert reviewer.post(seat_url, json={"outcome": "no_objection"}).json()["status"] == "clear"
+
+    project = db.get(Project, pid)
+    by_date = [m.id for m in Snapshot(db, projects=[project]).milestones(plan.id)]
+    assert by_date != sorted(by_date)
+    expected = ethics.inputs_hash(_inputs_on_main(db, project))
+    # The single-subject path.
+    found = _project_seat(db, pid)
+    assert (found.status, found.inputs_hash) == (ethics.CLEAR, expected)
+    # The board's path: one snapshot of every project.
+    db.expire_all()
+    projects = list(db.scalars(select(Project).order_by(Project.id)))
+    snap = Snapshot(db, projects=projects)
+    found = ethics.seat(snap, "project", db.get(Project, pid), ALL)
+    assert (found.status, found.inputs_hash) == (ethics.CLEAR, expected)
+    # The board itself: no ethics review waiting, and the card is at the go-ahead gate.
+    shown = sponsor.get("/api/v1/board").json()
+    cards = [c for column in shown["columns"] for c in column["cards"]]
+    [card] = [c for c in cards if c["key"] == f"project-{pid}"]
+    assert ethics.STEP not in [w["step"] for w in card["waiting"]]
+    assert card["column"] == "go_ahead_gate"
+    assert _go_ahead(sponsor, pid).status_code == 200
 
 
 def _change_inputs(db, rid: int, problem: str) -> None:

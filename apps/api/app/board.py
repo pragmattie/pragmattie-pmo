@@ -28,6 +28,10 @@ what it is waiting on, computed fresh on each read from the existing tables. Not
   overall rating and how many days ago it was published.
 - **Money** is computed here: a plan total is its estimate lines plus contingency
   (`plans.compute_total`); the summary adds them up. Nothing is taken from the client.
+- **A fixed number of statements** (item 9.7): every card's records, its next steps and its
+  checks are read through one snapshot (`app.snapshot`) of all the board's requests and
+  projects, one query per kind of record, so the board costs the same however large the
+  portfolio is.
 
 The board decides nothing and changes nothing (R1): each card links to the page where a person
 acts.
@@ -49,9 +53,7 @@ from app.models import (
     InboxItem,
     OrchestratorAction,
     PlanDeliverable,
-    PlanEstimateLine,
     Project,
-    ProjectBrief,
     ProjectPlan,
     ProjectProposal,
     ProjectRequest,
@@ -74,6 +76,7 @@ from app.orchestrator import (
 from app.plans import compute_total
 from app.policy import PolicyError, RiskPolicy, get_policies
 from app.roles import Role
+from app.snapshot import Snapshot
 
 REQUESTS = "requests"
 APPROVAL_GATE = "approval_gate"
@@ -425,12 +428,12 @@ def grouped(lines: list[Waiting]) -> list[Waiting]:
     return found
 
 
-def _moves(db: Session, card: Card, project: Project | None) -> None:
+def _moves(snap: Snapshot, card: Card, project: Project | None) -> None:
     """Mark each line whose step, once done, moves `card` to another column, by the column
     rules, and put those lines first; the others keep their order."""
     unmet: list[str] = []
     if project is not None and card.column == PLANNING:
-        unmet = [name for name in GO_AHEAD_CHECKS if not PROJECT_CHECKS[name](db, project).met]
+        unmet = [name for name in GO_AHEAD_CHECKS if not PROJECT_CHECKS[name](snap, project).met]
     marked = []
     for line in card.waiting:
         to = None
@@ -445,7 +448,7 @@ def _moves(db: Session, card: Card, project: Project | None) -> None:
 # --- The cards
 
 
-def _approval_checks_met(db: Session, request: ProjectRequest) -> bool:
+def _approval_checks_met(snap: Snapshot, request: ProjectRequest) -> bool:
     """Every automatic check the approval gate names, or every request check while the gates
     file isn't applied (as the inbox does)."""
     names = list(REQUEST_CHECKS)
@@ -455,15 +458,15 @@ def _approval_checks_met(db: Session, request: ProjectRequest) -> bool:
         gate = None
     if gate is not None:
         names = [c.check for c in gate.criteria if c.check in REQUEST_CHECKS]
-    return all(REQUEST_CHECKS[name](db, request).met for name in names)
+    return all(REQUEST_CHECKS[name](snap, request).met for name in names)
 
 
 def _band_ranks(risk_rules: RiskPolicy) -> dict[str, int]:
     return {band.name: rank for rank, band in enumerate(risk_rules.priority_bands)}
 
 
-def _risk_fields(db: Session, card: Card, ranks: dict[str, int]) -> None:
-    bands = db.scalars(select(Risk.band).where(Risk.project_id == card.id, Risk.status == "open"))
+def _risk_fields(snap: Snapshot, card: Card, ranks: dict[str, int]) -> None:
+    bands = [risk.band for risk in snap.risks(card.id) if risk.status == "open"]
     ranked = [(ranks.get(band, -1), band) for band in bands]
     card.open_risks = len(ranked)
     # Medium and High: every band above the lowest one the risk policy sets.
@@ -472,16 +475,16 @@ def _risk_fields(db: Session, card: Card, ranks: dict[str, int]) -> None:
     card.top_risk_band = max(scored)[1] if scored else None
 
 
-def _plan_total(db: Session, project_id: int) -> Decimal | None:
-    plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project_id))
+def _plan_total(snap: Snapshot, project_id: int) -> Decimal | None:
+    plan = snap.plan(project_id)
     if plan is None:
         return None
-    amounts = db.scalars(select(PlanEstimateLine.amount).where(PlanEstimateLine.plan_id == plan.id))
+    amounts = [line.amount for line in snap.estimate_lines(plan.id)]
     return compute_total(amounts, plan.contingency_pct)
 
 
 def _project_card(
-    db: Session, project: Project, clients: dict[int, str], ranks: dict[str, int], gate: bool
+    snap: Snapshot, project: Project, clients: dict[int, str], ranks: dict[str, int], gate: bool
 ) -> Card:
     column = STAGE_COLUMNS.get(project.stage, REQUESTS)
     if column == PLANNING and gate:
@@ -497,29 +500,21 @@ def _project_card(
         health=project.status,
         stopped=project.status == CANCELLED,
     )
-    card.proposal_status = db.scalar(
-        select(ProjectProposal.status)
-        .where(ProjectProposal.project_id == project.id, ProjectProposal.status.in_(PROPOSAL_SHOWN))
-        .order_by(ProjectProposal.id.desc())
-        .limit(1)
-    )
-    _risk_fields(db, card, ranks)
-    card.plan_total = _plan_total(db, project.id)
-    card.top_budget = db.scalar(
-        select(ProjectBrief.budget_high).where(ProjectBrief.project_id == project.id)
-    )
-    _report_fields(db, card)
+    # The newest proposal shown (a withdrawn one is passed over).
+    shown = [p.status for p in snap.proposals(project.id) if p.status in PROPOSAL_SHOWN]
+    card.proposal_status = shown[-1] if shown else None
+    _risk_fields(snap, card, ranks)
+    card.plan_total = _plan_total(snap, project.id)
+    brief = snap.brief(project.id)
+    card.top_budget = brief.budget_high if brief is not None else None
+    _report_fields(snap, card)
     return card
 
 
-def _report_fields(db: Session, card: Card) -> None:
+def _report_fields(snap: Snapshot, card: Card) -> None:
     """The latest published report: the newest period's, the newest of its reports."""
-    report = db.scalar(
-        select(StatusReport)
-        .where(StatusReport.project_id == card.id, StatusReport.status == PUBLISHED)
-        .order_by(StatusReport.period_end.desc(), StatusReport.id.desc())
-        .limit(1)
-    )
+    published = [r for r in snap.reports(card.id) if r.status == PUBLISHED]
+    report = max(published, key=lambda r: (r.period_end, r.id), default=None)
     if report is None or report.published_at is None:
         return
     card.report_rating = report.ratings["overall"]["rating"]
@@ -528,10 +523,10 @@ def _report_fields(db: Session, card: Card) -> None:
 
 
 def _request_card(
-    db: Session, request: ProjectRequest, clients: dict[int, str], raisers: dict[int, str]
+    snap: Snapshot, request: ProjectRequest, clients: dict[int, str], raisers: dict[int, str]
 ) -> Card:
     column = REQUESTS
-    if request.status == "submitted" and _approval_checks_met(db, request):
+    if request.status == "submitted" and _approval_checks_met(snap, request):
         column = APPROVAL_GATE
     return Card(
         kind=REQUEST,
@@ -594,7 +589,23 @@ def cards(
 ) -> list[Card]:
     """Every card, requests then projects, each by id. Raises `PolicyError` when the autonomy or
     risk policy can't be loaded."""
-    steps = orchestrator.next_steps(db, policy, agent_mode=agent_mode, risk_rules=risk_rules)
+    request_statuses = LIVE_REQUESTS + (STOPPED_REQUESTS if show_stopped else ())
+    requests = list(
+        db.scalars(
+            select(ProjectRequest)
+            .where(ProjectRequest.status.in_(request_statuses))
+            .order_by(ProjectRequest.id)
+        )
+    )
+    projects_stmt = select(Project).order_by(Project.id)
+    if not show_stopped:
+        projects_stmt = projects_stmt.where(Project.status != CANCELLED)
+    projects = list(db.scalars(projects_stmt))
+    # One snapshot for every card and every next step (item 9.7).
+    snap = Snapshot(db, requests, projects)
+    steps = orchestrator.next_steps(
+        db, policy, agent_mode=agent_mode, risk_rules=risk_rules, snap=snap
+    )
     items = {
         i.open_key: i
         for i in db.scalars(select(InboxItem).where(InboxItem.status == "open"))
@@ -617,14 +628,6 @@ def cards(
 
     clients = {row.id: row.name for row in db.execute(select(Client.id, Client.name))}
     ranks = _band_ranks(risk_rules)
-    request_statuses = LIVE_REQUESTS + (STOPPED_REQUESTS if show_stopped else ())
-    requests = list(
-        db.scalars(
-            select(ProjectRequest)
-            .where(ProjectRequest.status.in_(request_statuses))
-            .order_by(ProjectRequest.id)
-        )
-    )
     raiser_ids = {r.requested_by for r in requests}
     raisers = {
         row.id: row.display_name
@@ -634,12 +637,9 @@ def cards(
             )
         )
     }
-    projects = select(Project).order_by(Project.id)
-    if not show_stopped:
-        projects = projects.where(Project.status != CANCELLED)
-    found = [_request_card(db, r, clients, raisers) for r in requests]
+    found = [_request_card(snap, r, clients, raisers) for r in requests]
     by_card: dict[str, Project] = {}
-    for project in db.scalars(projects):
+    for project in projects:
         by_card[f"{PROJECT}-{project.id}"] = project
         # The go-ahead column is the orchestrator's own rule: a planning project whose next steps
         # include its gate has every go-ahead check met. (A project in delivery at the acceptance
@@ -648,11 +648,11 @@ def cards(
             w.step == "pass_gate" and w.subject_type == PROJECT
             for w in waiting.get(f"{PROJECT}-{project.id}", [])
         )
-        found.append(_project_card(db, project, clients, ranks, at_gate))
+        found.append(_project_card(snap, project, clients, ranks, at_gate))
     simulated = set(db.scalars(select(Client.id).where(Client.simulated.is_(True))))
     for card in found:
         card.waiting = waiting.get(card.key, [])
-        _moves(db, card, by_card.get(card.key))
+        _moves(snap, card, by_card.get(card.key))
         card.waiting = grouped(card.waiting)
         card.client_simulated = card.client_id in simulated
     return found

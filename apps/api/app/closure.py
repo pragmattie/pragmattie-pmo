@@ -62,6 +62,7 @@ from app.models.closure import (
 from app.models.plan import ACCEPTED
 from app.models.portfolio import CANCELLED
 from app.plans import CENT, milestones_of
+from app.snapshot import Source, of
 
 CLOSURE = "closure"
 # What an imported project's closure view says in place of lessons (item 9.5): v1 kept none.
@@ -490,11 +491,13 @@ def uses_ai(db: Session, project_id: int) -> bool:
     )
 
 
-def benefit_gaps(db: Session, project_id: int) -> list[str]:
-    """Each benefit with neither a value now nor an owner and date to measure it, by measure."""
-    measured = closure_benefits(db, project_id)
+def benefit_gaps(db: Source, project_id: int) -> list[str]:
+    """Each benefit with neither a value now nor an owner and date to measure it, by measure.
+    `db` is a session or a snapshot (`app.snapshot`)."""
+    snap = of(db)
+    measured = snap.closure_benefits(project_id)
     gaps = []
-    for benefit in value_case_benefits(db, project_id):
+    for benefit in snap.value_case_benefits(project_id):
         row = measured.get(benefit.id)
         has_value = row is not None and row.value_now is not None
         owned = row is not None and row.measure_owner_id is not None and row.measure_by is not None
