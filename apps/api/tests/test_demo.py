@@ -135,17 +135,43 @@ def test_reset_guard_accepts_the_db_parts_compose_gives():
 # --- reset: the dry run and the apply
 
 
-def test_dry_run_says_what_it_would_do_and_changes_nothing(seeded, monkeypatch, capsys):
+def test_dry_run_says_what_it_would_do_and_changes_nothing(seeded, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(seed, "main", _no_seed)
     monkeypatch.setattr(seed, "seed_users", _no_seed)
+    folder = tmp_path / ".demo"
+    folder.mkdir()
+    monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", folder)
+    path = folder / "passwords.txt"
     before = _counts(seeded)
     assert demo.main(["reset"]) == 2  # the test settings are not dev: refused
     capsys.readouterr()
-    assert demo.run_reset(_settings(), apply=False, password_file=Path("x/.demo/p.txt")) == 0
+    assert demo.run_reset(_settings(), apply=False, password_file=path) == 0
     out = capsys.readouterr().out
     assert out.startswith("Dry run: nothing was changed.")
     assert "python -m app.seed --reset" in out and "python -m app.seed users" in out
+    assert str(path) in out
+    assert not path.exists()  # checked, never created
     assert _counts(seeded) == before
+
+
+@pytest.mark.parametrize("where", ["not-ignored", "missing-demo", "host-demo"])
+def test_dry_run_refuses_the_password_files_the_apply_refuses(
+    db, monkeypatch, capsys, tmp_path, where
+):
+    monkeypatch.setattr(seed, "main", _no_seed)
+    if where == "not-ignored":
+        path = REPO_ROOT / "apps" / "api" / "not-ignored-demo.txt"
+    elif where == "missing-demo":
+        monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", tmp_path / ".demo")
+        path = tmp_path / ".demo" / "passwords.txt"
+    else:  # a host folder named .demo that git doesn't ignore
+        (tmp_path / ".demo").mkdir()
+        path = tmp_path / ".demo" / "passwords.txt"
+    for apply in (False, True):
+        assert demo.run_reset(_settings(), apply=apply, password_file=path) == 2
+        captured = capsys.readouterr()
+        assert captured.err.startswith("Refused: ") and "Dry run" not in captured.out
+    assert not path.exists()
 
 
 def test_apply_refuses_to_print_passwords_in_ci(db, monkeypatch, capsys):
@@ -415,13 +441,12 @@ def test_last_pass_reads_the_lease_when_a_pass_found_nothing_to_do(seeded):
     seeded.add(OrchestratorLease(name=LEASE_NAME, holder="pass-1", expires_at=released))
     seeded.flush()
     assert demo.check_last_pass(_ctx(seeded)) == (demo.PASS, "last ran 2026-12-01 09:30 UTC")
-    # A lease still held (expiring later) means a pass is running now: never a future time.
+    # A lease still held (expiring later) may be a pass that crashed: it counts only once it
+    # has been released or has expired, so it never reads as "last ran now".
     lease = seeded.get(OrchestratorLease, LEASE_NAME)
     lease.expires_at = utcnow() + timedelta(minutes=10)
     seeded.flush()
-    status, reason = demo.check_last_pass(_ctx(seeded))
-    assert status == demo.PASS
-    assert datetime.strptime(reason, "last ran %Y-%m-%d %H:%M UTC") <= utcnow()
+    assert demo.check_last_pass(_ctx(seeded)) == (demo.WARN, "never ran")
 
 
 def test_without_a_database_the_database_checks_fail_and_the_rest_run():
@@ -440,6 +465,25 @@ def test_without_a_database_the_database_checks_fail_and_the_rest_run():
     assert lines["database"].reason == "database error (OperationalError)"
     assert lines["demo users"].reason == "not checked: the database did not answer"
     assert lines["policies"].status == demo.PASS
+
+
+def test_a_check_that_raises_any_error_prints_one_fail_line_naming_its_type_only(
+    monkeypatch,
+):
+    def broken(ctx):
+        raise ValueError(f"could not read {LOCAL_URL}")
+
+    checks = tuple(
+        demo.Check(c.name, broken, c.needs_db) if c.name == "standards map" else c
+        for c in demo.CHECKS
+    )
+    monkeypatch.setattr(demo, "CHECKS", checks)
+    lines = demo.run_checks(demo.Context(_settings(), None, fetch=lambda url: 200))
+    assert len(lines) == len(demo.CHECKS)
+    line = next(line for line in lines if line.name == "standards map")
+    assert (line.status, line.reason) == (demo.FAIL, "the check stopped (ValueError)")
+    assert all(LOCAL_URL not in str(line) and FAKE_DB_SECRET not in str(line) for line in lines)
+    assert next(line for line in lines if line.name == "web app").status == demo.PASS
 
 
 # --- check: the command and its output

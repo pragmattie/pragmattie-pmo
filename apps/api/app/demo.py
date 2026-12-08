@@ -100,45 +100,18 @@ def check_password_file(path: Path) -> Path:
     return path
 
 
-def _rotate_users(fd: int | None, created: bool, path: Path | None) -> int:
-    """The seed's `users` step, writing to an already checked and opened password file."""
-    from app.db import SessionLocal
-
-    try:
-        try:
-            with SessionLocal() as db:
-                logins = seed.seed_users(db)
-                db.commit()
-        except SQLAlchemyError as exc:
-            print(f"Rotating the passwords failed: {type(exc).__name__}.", file=sys.stderr)
-            if fd is not None:
-                os.close(fd)
-                fd = None
-                if created:
-                    path.unlink(missing_ok=True)
-            return 1
-        logins_text = seed.format_logins(logins)
-        if fd is None:
-            print(logins_text, end="")
-            print(f"Rotated {len(logins)} demo users' passwords. Shown once only.")
-            return 0
-        os.ftruncate(fd, 0)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            fd = None  # the handle closes it now
-            handle.write(logins_text)
-        print(f"Rotated {len(logins)} demo users' passwords; they are in {path}.")
-        return 0
-    finally:
-        if fd is not None:
-            os.close(fd)
-
-
 def run_reset(settings: Settings, *, apply: bool, password_file: Path | None) -> int:
     refusal = reset_refusal(settings)
     if refusal:
         print(f"Refused: {refusal}. Nothing was changed.", file=sys.stderr)
         return 2
     if not apply:
+        if password_file is not None:
+            try:  # the same check the apply makes, without creating the file
+                password_file = check_password_file(password_file)
+            except seed.PasswordFileRefused as exc:
+                print(f"Refused: {exc}. Nothing was changed.", file=sys.stderr)
+                return 2
         print("Dry run: nothing was changed. With --apply, reset would:")
         for number, step in enumerate(RESET_STEPS, start=1):
             print(f"  {number}. {step}")
@@ -173,7 +146,14 @@ def run_reset(settings: Settings, *, apply: bool, password_file: Path | None) ->
             if created:
                 path.unlink(missing_ok=True)
         return code
-    return _rotate_users(fd, created, path)
+    return seed.write_demo_users(
+        fd,
+        created,
+        path,
+        failure="Rotating the passwords failed: {error}.",
+        shown="Rotated {count} demo users' passwords. Shown once only.",
+        saved="Rotated {count} demo users' passwords; they are in {path}.",
+    )
 
 
 # --- check
@@ -377,10 +357,13 @@ def check_daily_cap(ctx: Context) -> Outcome:
 
 def check_last_pass(ctx: Context) -> Outcome:
     """The newest of the lease's last release, the actions and the orchestrator's audit rows, so
-    a pass that found nothing to do still counts. A lease that hasn't expired is held now."""
-    lease = ctx.db.scalar(select(func.max(OrchestratorLease.expires_at)))
-    if isinstance(lease, datetime):
-        lease = min(lease, utcnow())
+    a pass that found nothing to do still counts. A lease counts only once released or expired:
+    one still held may belong to a pass that crashed, so it says nothing about when one ran."""
+    lease = ctx.db.scalar(
+        select(func.max(OrchestratorLease.expires_at)).where(
+            OrchestratorLease.expires_at <= utcnow()
+        )
+    )
     action = ctx.db.scalar(select(func.max(OrchestratorAction.updated_at)))
     audit = ctx.db.scalar(
         select(func.max(AuditDecision.created_at)).where(
@@ -430,6 +413,9 @@ def run_checks(ctx: Context) -> list[Line]:
             if ctx.db is not None:
                 ctx.db.rollback()
             status, reason = FAIL, f"database error ({type(exc).__name__})"
+        except Exception as exc:  # one line per check, whatever goes wrong
+            # The type only: a message might hold a URL or a secret.
+            status, reason = FAIL, f"the check stopped ({type(exc).__name__})"
         lines.append(Line(status, check.name, reason))
     return lines
 
