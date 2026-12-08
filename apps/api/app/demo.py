@@ -430,7 +430,7 @@ def run_check(settings: Settings, api_url: str, web_url: str) -> int:
     from app.db import SessionLocal
 
     with SessionLocal() as db:
-        ctx = Context(settings, db, api_url, web_url)
+        ctx = Context(settings, db, api_url, web_url, fetch=http_status)
         lines = run_checks(ctx)
     for line in lines:
         print(line)
