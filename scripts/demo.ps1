@@ -7,7 +7,8 @@
            --build), then wait for the database's healthcheck.
     reset  Say what a reset would do. With -Apply, reset the demo portfolio, re-import
            PragMattie Sync and rotate the demo users' passwords into .demo\passwords.txt
-           (git-ignored). Refused unless APP_ENV is dev, the database is local and TLS is off.
+           (git-ignored), stopping the orchestrator for the reset and starting it again after.
+           Refused unless APP_ENV is dev, the database is local and TLS is off.
     check  The pre-demo check: one line per check; exits 1 if any fails.
     down   Stop the stack (the database volume is kept).
 
@@ -61,12 +62,31 @@ switch ($Command) {
         New-Item -ItemType Directory -Force -Path '.demo' | Out-Null
         $arguments = @('compose', 'exec', 'api', 'python', '-m', 'app.demo', 'reset',
             '--password-file', '/app/.demo/passwords.txt')
-        if ($Apply) { $arguments += '--apply' }
-        docker @arguments
-        if ($LASTEXITCODE -eq 0 -and $Apply) {
-            Write-Host 'The demo users'' passwords are in .demo\passwords.txt (git-ignored).'
+        if (-not $Apply) {
+            # The dry run changes nothing, so the orchestrator is left as it is.
+            docker @arguments
+            exit $LASTEXITCODE
         }
-        exit $LASTEXITCODE
+        $arguments += '--apply'
+        # A pass running during the reset would race it: stop the orchestrator if it is
+        # running, and start it again afterwards, even if the reset fails.
+        $wasRunning = [bool](docker compose ps --status running -q orchestrator)
+        if ($wasRunning) {
+            docker compose stop orchestrator
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        $code = 1
+        try {
+            docker @arguments
+            $code = $LASTEXITCODE
+            if ($code -eq 0) {
+                Write-Host 'The demo users'' passwords are in .demo\passwords.txt (git-ignored).'
+            }
+        }
+        finally {
+            if ($wasRunning) { docker compose start orchestrator }
+        }
+        exit $code
     }
     'check' {
         docker compose exec api python -m app.demo check `

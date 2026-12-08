@@ -4,7 +4,8 @@
 --reset`, which re-imports PragMattie Sync) and then rotates the demo users' passwords, as
 `python -m app.seed users` does. Without `--apply` it only says what it would do. It refuses,
 before the database is touched, unless `APP_ENV` is dev, the database host is local (`db`,
-`localhost` or `127.0.0.1`) and TLS is off, so it can never wipe a hosted database. The seed does
+`localhost` or `127.0.0.1`) and TLS is off, so it can never wipe a hosted database, and `--apply`
+refuses while an orchestrator pass holds an unexpired lease, so it never races a pass. The seed does
 all the deleting and writes its own audit rows; this module deletes nothing itself.
 
 The passwords go to `--password-file`, or are printed once when no file is given (refused when
@@ -57,7 +58,8 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 PASS, WARN, FAIL = "pass", "warn", "fail"
 
 RESET_STEPS = (
-    "check that APP_ENV is dev, the database host is local and TLS is off",
+    "check that APP_ENV is dev, the database host is local, TLS is off and no orchestrator pass "
+    "holds its lease",
     "python -m app.seed --reset: clear the seeded portfolio and the orchestrator's work, seed it "
     "again and re-import PragMattie Sync (the seed writes its own audit rows)",
     "python -m app.seed users: give every demo user a new random password, set their roles and "
@@ -100,6 +102,29 @@ def check_password_file(path: Path) -> Path:
     return path
 
 
+def lease_refusal() -> str | None:
+    """Why `reset --apply` must wait, or None: an orchestrator pass holds an unexpired lease, and
+    a reset under it would race the pass. Reads only; never takes or changes the lease."""
+    from app.db import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            held = db.scalar(
+                select(func.max(OrchestratorLease.expires_at)).where(
+                    OrchestratorLease.expires_at > utcnow()
+                )
+            )
+    except SQLAlchemyError as exc:  # the type only: a message might hold the URL
+        return f"can't read the orchestrator's lease ({type(exc).__name__})"
+    if held is None:
+        return None
+    return (
+        f"an orchestrator pass holds its lease until {held:%Y-%m-%d %H:%M} UTC. Stop the "
+        "orchestrator (docker compose stop orchestrator) and try again, or wait for the lease "
+        "to be released or to expire"
+    )
+
+
 def run_reset(settings: Settings, *, apply: bool, password_file: Path | None) -> int:
     refusal = reset_refusal(settings)
     if refusal:
@@ -119,7 +144,11 @@ def run_reset(settings: Settings, *, apply: bool, password_file: Path | None) ->
         print(f"The new passwords would go to {where}.")
         return 0
 
-    # Every refusal comes before the database is touched, so a refused run changes nothing.
+    # Every refusal comes before the database is changed, so a refused run changes nothing.
+    held = lease_refusal()
+    if held:
+        print(f"Refused: {held}. Nothing was changed.", file=sys.stderr)
+        return 2
     fd, created, path = None, False, None
     if password_file is not None:
         try:

@@ -67,8 +67,10 @@ starts no agents.
 --reset`, with the PragMattie Sync re-import and the seed's own audit rows), then new passwords for
 the demo users, written to `.demo/passwords.txt` (git-ignored; the `api` service mounts `.demo`).
 It refuses, before touching the database, unless `APP_ENV` is `dev`, the database host is `db`,
-`localhost` or `127.0.0.1` and TLS is off, so it can't wipe a hosted database. Delete the password
-file after the demo.
+`localhost` or `127.0.0.1` and TLS is off, so it can't wipe a hosted database. It also refuses
+while an orchestrator pass holds its unexpired lease, so it never races a pass; the script stops
+the `orchestrator` service (if running) for the reset and starts it again afterwards, even when the
+reset fails. The dry run leaves the orchestrator alone. Delete the password file after the demo.
 
 `check` runs `python -m app.demo check` and prints one line per check (pass, warn or fail, with a
 short reason); it exits 1 when any check fails. It covers:

@@ -218,6 +218,40 @@ def test_apply_resets_and_writes_the_passwords_to_the_demo_folder(
     assert db.scalar(select(Project).where(Project.import_key == IMPORT_KEY)) is not None
 
 
+def test_apply_refuses_while_an_orchestrator_pass_holds_its_lease(
+    seeded, monkeypatch, capsys, tmp_path
+):
+    from app.models import OrchestratorLease
+
+    monkeypatch.setattr(seed, "main", _no_seed)
+    monkeypatch.setattr(seed, "seed_users", _no_seed)
+    folder = tmp_path / ".demo"
+    folder.mkdir()
+    monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", folder)
+    path = folder / "passwords.txt"
+    seeded.add(
+        OrchestratorLease(
+            name=LEASE_NAME, holder="pass-1", expires_at=utcnow() + timedelta(minutes=10)
+        )
+    )
+    seeded.commit()
+    before = _counts(seeded)
+    assert demo.run_reset(_settings(), apply=True, password_file=path) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("Refused: an orchestrator pass holds its lease until ")
+    assert "docker compose stop orchestrator" in err and "Nothing was changed" in err
+    assert not path.exists()
+    assert _counts(seeded) == before
+    # The dry run still says what it would do; it never touches the lease.
+    assert demo.run_reset(_settings(), apply=False, password_file=path) == 0
+    assert "lease" in capsys.readouterr().out
+    # Once the lease is released (expires_at in the past), the guard lets the reset through.
+    lease = seeded.get(OrchestratorLease, LEASE_NAME)
+    lease.expires_at = utcnow() - timedelta(seconds=1)
+    seeded.commit()
+    assert demo.lease_refusal() is None
+
+
 def test_apply_refuses_a_missing_demo_folder(db, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(seed, "main", _no_seed)
     monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", tmp_path / ".demo")
@@ -602,3 +636,15 @@ def test_demo_script_calls_the_commands_in_the_api_container():
     assert "'compose', 'exec', 'api', 'python', '-m', 'app.demo', 'reset'" in script
     assert "docker compose exec api python -m app.demo check" in script
     assert ".demo/passwords.txt" in script
+
+
+def test_demo_script_stops_the_orchestrator_around_an_applied_reset_only():
+    script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
+    reset = script[script.index("'reset' {") : script.index("'check' {")]
+    assert "docker compose stop orchestrator" in reset
+    assert "docker compose start orchestrator" in reset
+    # Started again in a finally block, so a failed reset doesn't leave the agents stopped.
+    assert reset.index("try {") < reset.index("finally {") < reset.index("start orchestrator")
+    # The dry run returns before the orchestrator is touched.
+    dry = reset[: reset.index("stop orchestrator")]
+    assert "if (-not $Apply)" in dry and dry.index("exit") < dry.index("--apply")
