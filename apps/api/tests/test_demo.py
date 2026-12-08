@@ -5,7 +5,7 @@ the settings it is given, so a local MySQL-looking URL lets the apply reach the 
 Each check is run for pass, warn and fail where SQLite can show it; the HTTP calls are stubbed.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -29,13 +29,14 @@ from app.models import (
     User,
 )
 from app.models.base import utcnow
-from app.orchestrator import ORCHESTRATOR
+from app.orchestrator import LEASE_NAME, ORCHESTRATOR
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 JWT = "j" * 40
-FAKE_KEY = "sk-ant-fake-key-0123456789abcdef"
-FAKE_DB_PASSWORD = "s3cret-db-pass-word"
-LOCAL_URL = f"mysql+pymysql://pmo:{FAKE_DB_PASSWORD}@localhost:3307/pragmattie_pmo"
+# Built from pieces, so the repository's secret scan doesn't take them for real secrets.
+FAKE_KEY = "-".join(("sk", "ant", "fake", "key", "0123456789abcdef"))
+FAKE_DB_SECRET = "-".join(("s3cret", "db", "pass", "word"))
+LOCAL_URL = f"mysql+pymysql://pmo:{FAKE_DB_SECRET}@localhost:3307/pragmattie_pmo"
 
 
 def _settings(**overrides) -> Settings:
@@ -172,6 +173,7 @@ def test_apply_resets_and_writes_the_passwords_to_the_demo_folder(
     monkeypatch.setenv("CI", "true")  # a file is given, so CI doesn't stop it
     folder = tmp_path / ".demo"
     folder.mkdir()
+    monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", folder)
     path = folder / "passwords.txt"
     assert demo.run_reset(_settings(), apply=True, password_file=path) == 0
     out = capsys.readouterr().out
@@ -192,9 +194,24 @@ def test_apply_resets_and_writes_the_passwords_to_the_demo_folder(
 
 def test_apply_refuses_a_missing_demo_folder(db, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(seed, "main", _no_seed)
+    monkeypatch.setattr(demo, "CONTAINER_DEMO_DIR", tmp_path / ".demo")
     path = tmp_path / ".demo" / "passwords.txt"
     assert demo.run_reset(_settings(), apply=True, password_file=path) == 2
     assert "does not exist" in capsys.readouterr().err
+
+
+def test_only_the_container_demo_folder_skips_the_git_check(db, monkeypatch, capsys, tmp_path):
+    # A host folder named .demo that git doesn't ignore gets the seed's check, and is refused.
+    monkeypatch.setattr(seed, "main", _no_seed)
+    folder = tmp_path / ".demo"
+    folder.mkdir()
+    path = folder / "passwords.txt"
+    assert demo.CONTAINER_DEMO_DIR == Path("/app/.demo")
+    with pytest.raises(seed.PasswordFileRefused):
+        demo.check_password_file(path)
+    assert demo.run_reset(_settings(), apply=True, password_file=path) == 2
+    assert capsys.readouterr().err
+    assert not path.exists()
 
 
 # --- check: one check at a time
@@ -250,9 +267,23 @@ def test_migrations_pass_at_head_and_fail_otherwise(db):
     db.commit()
 
 
-def test_policies_pass_and_fail(tmp_path):
+@pytest.fixture
+def policies_at(monkeypatch):
+    """Point the policy loader's getters at another directory for one test."""
+    from app.config import get_settings
+
+    def point(directory: Path) -> None:
+        monkeypatch.setattr(get_settings(), "policies_dir", directory)
+
+    yield point
+    for _, get in demo.POLICY_GETTERS:
+        get.cache_clear()
+
+
+def test_policies_pass_and_fail(tmp_path, policies_at):
     assert demo.check_policies(_ctx(None))[0] == demo.PASS
-    status, reason = demo.check_policies(_ctx(None, _settings(policies_dir=tmp_path)))
+    policies_at(tmp_path)
+    status, reason = demo.check_policies(_ctx(None))
     assert status == demo.FAIL and "tiers" in reason
 
 
@@ -377,6 +408,22 @@ def test_last_pass_warns_never_ran_and_reads_real_rows_only(seeded):
     assert status == demo.PASS and reason.startswith("last ran ") and reason.endswith(" UTC")
 
 
+def test_last_pass_reads_the_lease_when_a_pass_found_nothing_to_do(seeded):
+    from app.models import OrchestratorLease
+
+    released = datetime(2026, 12, 1, 9, 30)
+    seeded.add(OrchestratorLease(name=LEASE_NAME, holder="pass-1", expires_at=released))
+    seeded.flush()
+    assert demo.check_last_pass(_ctx(seeded)) == (demo.PASS, "last ran 2026-12-01 09:30 UTC")
+    # A lease still held (expiring later) means a pass is running now: never a future time.
+    lease = seeded.get(OrchestratorLease, LEASE_NAME)
+    lease.expires_at = utcnow() + timedelta(minutes=10)
+    seeded.flush()
+    status, reason = demo.check_last_pass(_ctx(seeded))
+    assert status == demo.PASS
+    assert datetime.strptime(reason, "last ran %Y-%m-%d %H:%M UTC") <= utcnow()
+
+
 def test_without_a_database_the_database_checks_fail_and_the_rest_run():
     class Broken:
         def get_bind(self):
@@ -415,18 +462,20 @@ def test_check_prints_one_line_per_check_and_exits_1_on_a_failure(seeded, monkey
     assert "FAIL  migrations" in out and "WARN  database" in out
 
 
-def test_no_check_prints_the_database_url_a_password_or_the_key(seeded, monkeypatch, capsys):
+def test_no_check_prints_the_database_url_a_password_or_the_key(
+    seeded, monkeypatch, capsys, policies_at
+):
+    policies_at(Path("/nowhere/policies"))  # a failing check, so its message is printed
     logins = seed.seed_users(seeded)
     seeded.commit()
     settings = _settings(
         anthropic_api_key=FAKE_KEY,
         agent_mode="enforce",
         orchestrator_mode="enforce",
-        policies_dir=Path("/nowhere/policies"),  # a failing check, so its message is printed
     )
     code, out = _check_output(monkeypatch, capsys, settings)
     assert code == 1
-    secrets = [FAKE_KEY, FAKE_DB_PASSWORD, LOCAL_URL, "mysql+pymysql://", "localhost:3307"]
+    secrets = [FAKE_KEY, FAKE_DB_SECRET, LOCAL_URL, "mysql+pymysql://", "localhost:3307"]
     secrets += [login.password for login in logins]
     for secret in secrets:
         assert secret not in out

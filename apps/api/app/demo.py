@@ -9,8 +9,8 @@ all the deleting and writes its own audit rows; this module deletes nothing itse
 
 The passwords go to `--password-file`, or are printed once when no file is given (refused when
 `CI` is set, as the seed refuses). The file must be one the seed accepts (git-ignored and
-untracked) or sit in a folder named `.demo`, which the repository git-ignores: in the API
-container, which has no git, `.demo` is the bind mount of the repository's own `.demo/`.
+untracked) or sit in `/app/.demo` in the API container, which has no git: that folder is the
+bind mount of the repository's own `.demo/`, which the repository git-ignores.
 
 `check` prints one line per check (pass, warn or fail, with a short reason) and exits 1 when any
 fails. It reads the database, the policies, the standards map, the API's health route and the web
@@ -39,14 +39,14 @@ from app.audit import not_seeded_history
 from app.config import Settings, get_settings
 from app.imports.pragmattie_sync.importer import IMPORT_KEY
 from app.migrations_filter import VERSION_TABLE
-from app.models import AuditDecision, OrchestratorAction, Project, User
+from app.models import AuditDecision, OrchestratorAction, OrchestratorLease, Project, User
 from app.models.base import utcnow
 from app.models.portfolio import is_imported
 from app.orchestrator import ORCHESTRATOR
 from app.standards import StandardsError, load_standards
 
 LOCAL_HOSTS = ("db", "localhost", "127.0.0.1")
-DEMO_DIR = ".demo"
+CONTAINER_DEMO_DIR = Path("/app/.demo")
 MYSQL_VERSION = "8.4"
 DEFAULT_API_URL = "http://localhost:8000"
 DEFAULT_WEB_URL = "http://localhost:5173"
@@ -87,10 +87,11 @@ def reset_refusal(settings: Settings) -> str | None:
 
 
 def check_password_file(path: Path) -> Path:
-    """The absolute path, if it sits in a `.demo` folder or the seed accepts it (git-ignored
-    and untracked). Raises `seed.PasswordFileRefused` otherwise."""
+    """The absolute path, if it sits in the container's `/app/.demo` or the seed accepts it
+    (git-ignored and untracked). Any other `.demo` folder, such as one on the host, gets the
+    seed's check. Raises `seed.PasswordFileRefused` otherwise."""
     path = Path(os.path.abspath(path))
-    if path.parent.name != DEMO_DIR:
+    if path.parent != CONTAINER_DEMO_DIR:
         return seed.check_password_file(path)
     if not path.parent.is_dir():
         raise seed.PasswordFileRefused(f"the folder {path.parent} does not exist")
@@ -244,18 +245,20 @@ def check_migrations(ctx: Context) -> Outcome:
     return FAIL, f"at {found}, not head ({', '.join(sorted(heads))}): run alembic upgrade head"
 
 
-POLICY_LOADERS: tuple[tuple[str, Callable[[Path], object]], ...] = (
-    ("tiers, risk, gates and approvers", policies.load_policies),
-    ("autonomy", policies.load_autonomy),
-    ("changes", policies.load_changes),
-    ("reporting", policies.load_reporting),
+# The loader's own getters, which the app uses: they read the configured policies directory.
+POLICY_GETTERS: tuple[tuple[str, Callable[[], object]], ...] = (
+    ("tiers, risk, gates and approvers", policies.get_policies),
+    ("autonomy", policies.get_autonomy),
+    ("changes", policies.get_changes),
+    ("reporting", policies.get_reporting),
 )
 
 
 def check_policies(ctx: Context) -> Outcome:
-    for name, load in POLICY_LOADERS:
+    for name, get in POLICY_GETTERS:
+        get.cache_clear()  # read the files as they are now, not as first loaded
         try:
-            load(ctx.settings.policies_dir)
+            get()
         except policies.PolicyError as exc:
             return FAIL, f"{name}: {exc}"
     return PASS, "gates, autonomy, changes, reporting, risk and tiers load"
@@ -373,13 +376,18 @@ def check_daily_cap(ctx: Context) -> Outcome:
 
 
 def check_last_pass(ctx: Context) -> Outcome:
+    """The newest of the lease's last release, the actions and the orchestrator's audit rows, so
+    a pass that found nothing to do still counts. A lease that hasn't expired is held now."""
+    lease = ctx.db.scalar(select(func.max(OrchestratorLease.expires_at)))
+    if isinstance(lease, datetime):
+        lease = min(lease, utcnow())
     action = ctx.db.scalar(select(func.max(OrchestratorAction.updated_at)))
     audit = ctx.db.scalar(
         select(func.max(AuditDecision.created_at)).where(
             AuditDecision.agent == ORCHESTRATOR, not_seeded_history()
         )
     )
-    found = [at for at in (action, audit) if isinstance(at, datetime)]
+    found = [at for at in (lease, action, audit) if isinstance(at, datetime)]
     if not found:
         return WARN, "never ran"
     return PASS, f"last ran {max(found):%Y-%m-%d %H:%M} UTC"
@@ -449,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         "--password-file",
         type=Path,
         metavar="PATH",
-        help="write the new passwords here (a git-ignored file, or one in a .demo folder)",
+        help="write the new passwords here (a git-ignored file, or one in /app/.demo)",
     )
     check = commands.add_parser("check", help="say whether the demo is ready to run")
     check.add_argument("--api-url", default=DEFAULT_API_URL, help="the API's base URL")
