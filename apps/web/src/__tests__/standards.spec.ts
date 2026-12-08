@@ -19,30 +19,74 @@ global.ResizeObserver = class {
 }
 vi.stubGlobal('visualViewport', new EventTarget())
 
-// --- The real map against the real router (item 10.2). The map is YAML and the web has no YAML
-// parser, so this reads the two simple shapes it needs: the `screens:` block (route name: title)
-// and each feature's `screens: [a, b]` line.
+// --- The real map against the real router (item 10.2). The web app has no YAML parser and this
+// run installs nothing, so `readMap` reads the map's structure line by line: the `screens:`
+// mapping (route name: title) and each feature's `screens`, written either as a flow list
+// (`screens: [a, b]`) or as a block list (one `- a` per line). Any other shape of `screens`
+// fails the test rather than being skipped.
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MAP_TEXT = readFileSync(resolve(HERE, '../../../../docs/standards-map.yaml'), 'utf8')
 
-function declaredScreens(text: string): string[] {
-  const block = text.split(/^screens:\n/m)[1]!.split(/^\S/m)[0]!
-  return [...block.matchAll(/^ {2}([a-z0-9-]+): .+$/gm)].map((match) => match[1]!)
+interface MapShape {
+  screens: string[]
+  // Feature id to the screens it lists (empty when it lists none).
+  features: Map<string, string[]>
 }
 
-// Feature id to the screens it lists.
-function featureScreens(text: string): Map<string, string[]> {
-  const found = new Map<string, string[]>()
-  let current = ''
-  for (const line of text.split('\n')) {
+function readMap(text: string): MapShape {
+  const screens: string[] = []
+  const features = new Map<string, string[]>()
+  let section = ''
+  let feature = ''
+  let inScreenList = false
+  text.split('\n').forEach((line, index) => {
+    const where = `standards-map.yaml line ${index + 1}: ${line}`
+    if (/^\s*(#.*)?$/.test(line)) return
+    const top = /^([a-z_]+):/.exec(line)
+    if (top) {
+      section = top[1]!
+      inScreenList = false
+      return
+    }
+    if (section === 'screens') {
+      const entry = /^ {2}([a-z0-9-]+): \S.*$/.exec(line)
+      if (!entry) throw new Error(`not a screen: ${where}`)
+      screens.push(entry[1]!)
+      return
+    }
+    if (section !== 'features') return
     const id = /^ {2}- id: (\S+)$/.exec(line)
-    if (id) current = id[1]!
-    const screens = /^ {4}screens: \[(.*)\]$/.exec(line)
-    if (screens) found.set(current, screens[1]!.split(',').map((s) => s.trim()).filter(Boolean))
-  }
-  return found
+    if (id) {
+      feature = id[1]!
+      features.set(feature, [])
+      inScreenList = false
+      return
+    }
+    if (inScreenList) {
+      const item = /^ {6}- ([a-z0-9-]+)$/.exec(line)
+      if (item) {
+        features.get(feature)!.push(item[1]!)
+        return
+      }
+      inScreenList = false
+    }
+    if (/^ {4}screens:/.test(line)) {
+      if (!feature) throw new Error(`screens outside a feature: ${where}`)
+      const flow = /^ {4}screens: \[([a-z0-9, -]*)\]$/.exec(line)
+      if (flow) {
+        features.set(feature, flow[1]!.split(',').map((s) => s.trim()).filter(Boolean))
+      } else if (/^ {4}screens:$/.test(line)) {
+        inScreenList = true
+      } else {
+        throw new Error(`screens is not a list of route names: ${where}`)
+      }
+    }
+  })
+  return { screens, features }
 }
+
+const MAP = readMap(MAP_TEXT)
 
 // Routed pages: every named route with a page of its own, except the public login page.
 function routedPages(): Map<string, Component> {
@@ -62,22 +106,55 @@ function sourceOf(component: Component): string {
 
 describe('the standards map and the router', () => {
   it('lists exactly the routed pages as screens', () => {
-    expect([...declaredScreens(MAP_TEXT)].sort()).toEqual([...routedPages().keys()].sort())
+    expect([...MAP.screens].sort()).toEqual([...routedPages().keys()].sort())
   })
 
   it('names only real route names in every feature', () => {
     const pages = routedPages()
-    const used = featureScreens(MAP_TEXT)
-    expect(used.size).toBeGreaterThan(40)
+    const used = MAP.features
+    expect(used.size).toBeGreaterThan(60)
     for (const [id, screens] of used) {
       for (const screen of screens) expect(pages.has(screen), `${id}: ${screen}`).toBe(true)
     }
   })
 
+  it('reads a block list of screens as well as a flow list', () => {
+    const shape = readMap(
+      [
+        'version: 1',
+        'screens:',
+        '  board: Board',
+        '  inbox: Inbox',
+        'features:',
+        '  - id: P6-board',
+        '    title: Board',
+        '    screens:',
+        '      - board',
+        '      - inbox',
+        '    notes: Cards.',
+        '  - id: P6-inbox',
+        '    screens: [inbox]',
+        '  - id: P1-none',
+        '    rules: []',
+      ].join('\n'),
+    )
+    expect(shape.screens).toEqual(['board', 'inbox'])
+    expect(Object.fromEntries(shape.features)).toEqual({
+      'P6-board': ['board', 'inbox'],
+      'P6-inbox': ['inbox'],
+      'P1-none': [],
+    })
+  })
+
+  it('fails on a screens value it cannot read', () => {
+    const text = 'features:\n  - id: P6-board\n    screens: board\n'
+    expect(() => readMap(text)).toThrow(/not a list of route names/)
+  })
+
   it('puts the Rules control on every routed page that has a feature', () => {
     const pages = routedPages()
-    const shown = new Set([...featureScreens(MAP_TEXT).values()].flat())
-    for (const screen of ['board', 'inbox', 'project', 'risks', 'request', 'standards']) {
+    const shown = new Set([...MAP.features.values()].flat())
+    for (const screen of ['board', 'inbox', 'projects', 'project', 'risks', 'request', 'standards']) {
       expect(shown.has(screen), screen).toBe(true)
     }
     for (const screen of shown) {

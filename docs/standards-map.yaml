@@ -46,7 +46,7 @@ features:
   - id: P1-seed-portfolio
     title: Fictional demo clients and portfolio
     rules: []
-    screens: [portfolio, board]
+    screens: [portfolio, board, projects]
     notes: Invented clients on the .example domain; no real people or companies.
   - id: P1-standards-map
     title: Standards traceability map
@@ -149,7 +149,7 @@ features:
   - id: P4-project-from-approval
     title: From approval to project
     rules: [R1, R5, R10, R12]
-    screens: [request, project]
+    screens: [request, projects, project]
     notes: A sponsor's pass names the project manager; project, brief, stakeholders and unscored proposed AI and project risks made in one transaction; each edit audited.
   - id: P4-brief-links
     title: A way back to the project's brief

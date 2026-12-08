@@ -149,7 +149,11 @@ watch(projectId, load, { immediate: true })
 
     <template v-if="projectId === null">
       <BackButton />
-      <h1 class="text-h4 text-primary mb-4" data-test="page-title">Projects</h1>
+      <div class="d-flex flex-wrap align-center ga-2 mb-4">
+        <h1 class="text-h4 text-primary" data-test="page-title">Projects</h1>
+        <v-spacer />
+        <StandardsLens screen="projects" />
+      </div>
       <p v-if="!projects.length && !loadError" class="text-body-1" data-test="no-projects">
         No projects yet. A request becomes a project when a sponsor passes it at the approval gate.
       </p>
