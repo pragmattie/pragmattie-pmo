@@ -11,6 +11,7 @@ from app.authz import Role
 from app.config import Settings
 from app.db import engine
 from app.models import Base
+from app.policy import read_rules_text
 from app.standards import (
     MAX_PROSE_CHARS,
     PLAN_MILESTONES,
@@ -239,7 +240,7 @@ def test_load_reports_missing_and_malformed_files(tmp_path):
 
 
 def test_rule_titles_come_from_the_rules_file():
-    rules = load_rules(RULES_PATH)
+    rules = load_rules(RULES_PATH.parent)
     assert [rule.id for rule in rules] == list(RULE_IDS)
     titles = {rule.id: rule.title for rule in rules}
     assert titles["R1"] == "Agent output is a proposal."
@@ -248,7 +249,7 @@ def test_rule_titles_come_from_the_rules_file():
 
 
 def test_a_rules_file_that_cannot_be_read_gives_ids_only(tmp_path):
-    rules = load_rules(tmp_path / "missing.md")
+    rules = load_rules(tmp_path)
     assert [rule.id for rule in rules] == list(RULE_IDS)
     assert all(rule.title is None for rule in rules)
 
@@ -256,7 +257,7 @@ def test_a_rules_file_that_cannot_be_read_gives_ids_only(tmp_path):
 def test_a_rule_missing_from_the_file_has_its_id_only(tmp_path):
     path = tmp_path / "project-rules.md"
     path.write_text("# Rules\n\n- **R2.** Two lines\n  of text. More.\n", encoding="utf-8")
-    titles = {rule.id: rule.title for rule in load_rules(path)}
+    titles = {rule.id: rule.title for rule in load_rules(tmp_path)}
     assert titles["R2"] == "Two lines of text."
     assert titles["R1"] is None
 
@@ -271,7 +272,7 @@ def test_reading_rules_never_writes_the_file(tmp_path):
     path = tmp_path / "project-rules.md"
     path.write_text(RULES_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     before = path.stat().st_mtime_ns
-    load_rules(path)
+    load_rules(tmp_path)
     assert path.stat().st_mtime_ns == before
 
 
@@ -329,11 +330,7 @@ def test_endpoint_is_cached_and_read_only(db, client, sign_in, monkeypatch):
 
 
 def _rules_from(monkeypatch, directory: Path) -> None:
-    monkeypatch.setattr(
-        standards_module,
-        "get_settings",
-        lambda: Settings(_env_file=None, app_env="test", policies_dir=directory),
-    )
+    monkeypatch.setattr(standards_module, "read_rules_text", lambda: read_rules_text(directory))
     get_rules.cache_clear()
 
 

@@ -19,6 +19,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.config import get_settings
+from app.policy import read_rules_text
 
 SCHEMA_VERSION = 1
 MAX_PROSE_CHARS = 200
@@ -30,7 +31,6 @@ RULE_IDS = tuple(f"R{number}" for number in range(1, 13))
 ID_PATTERN = re.compile(r"^(P[1-9][0-9]?)-[a-z0-9]+(?:-[a-z0-9]+)*$")
 SCREEN_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
-RULES_FILE = "project-rules.md"
 MAX_RULE_TITLE_CHARS = 90
 # A rule in the rules file: "- **R1.** Text", which may wrap onto indented lines.
 RULE_PATTERN = re.compile(r"^- \*\*(R\d+)\.\*\*\s+(.*?)(?=^\S|^\s*$|\Z)", re.M | re.S)
@@ -184,20 +184,22 @@ def short_title(text: str) -> str:
     return f"{cut}…"
 
 
-def load_rules(path: Path | str) -> tuple[Rule, ...]:
-    """Every rule in `RULE_IDS` with its short title from the rules file. Read only. If the file
-    can't be read, or a rule isn't in it, that rule has its id only."""
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        text = ""
-    titles = {match[1]: short_title(match[2]) for match in RULE_PATTERN.finditer(text)}
+def parse_rules(text: str | None) -> tuple[Rule, ...]:
+    """Every rule in `RULE_IDS` with its short title from the rules file's text. If there is no
+    text (the file couldn't be read), or a rule isn't in it, that rule has its id only."""
+    titles = {match[1]: short_title(match[2]) for match in RULE_PATTERN.finditer(text or "")}
     return tuple(Rule(id=rule, title=titles.get(rule)) for rule in RULE_IDS)
+
+
+def load_rules(directory: Path | str) -> tuple[Rule, ...]:
+    """The rules from `project-rules.md` in `directory`, read (only) by the policy loader."""
+    return parse_rules(read_rules_text(directory))
 
 
 @lru_cache
 def get_rules() -> tuple[Rule, ...]:
-    return load_rules(get_settings().policies_dir / RULES_FILE)
+    """The rules from the configured policies directory, read once."""
+    return parse_rules(read_rules_text())
 
 
 def standards_view() -> StandardsView:

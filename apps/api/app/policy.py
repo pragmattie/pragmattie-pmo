@@ -1067,3 +1067,18 @@ def get_reporting() -> ReportingPolicy:
     """The reporting policy in the configured directory, loaded on first use. A failure is not
     cached, so the next call tries again once the file is fixed."""
     return load_reporting(get_settings().policies_dir)
+
+
+# --- Our rules (item 10.2)
+
+RULES_FILE = "project-rules.md"
+
+
+def read_rules_text(directory: Path | str | None = None) -> str | None:
+    """The text of `project-rules.md` in `directory` (default: the configured policies directory),
+    or None if it can't be read. Read only: the file is never written."""
+    folder = Path(directory) if directory is not None else get_settings().policies_dir
+    try:
+        return (folder / RULES_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
