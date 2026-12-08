@@ -1077,10 +1077,10 @@ describe('closing the drawer', () => {
 
   it('also clears it when the drawer is dismissed from outside', async () => {
     const { wrapper, router } = await mountRisks('project_manager', {}, '/risks?project=3&risk=2')
-    // The register's drawer is the one at the end of the page.
+    // The register's drawer (the page's Rules panel is another end drawer, item 10.2).
     const drawer = wrapper
       .findAllComponents({ name: 'VNavigationDrawer' })
-      .find((c) => c.props('location') === 'end')!
+      .find((c) => c.vm.$attrs['data-test'] === 'drawer')!
     drawer.vm.$emit('update:modelValue', false)
     await settle()
     expect(router.currentRoute.value.query.risk).toBeUndefined()
