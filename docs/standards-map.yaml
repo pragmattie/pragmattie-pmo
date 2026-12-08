@@ -32,6 +32,7 @@ screens:
   agents: Agents
   audit: Audit
   standards: Standards
+  offer: Consulting offer
 features:
   # --- P1 Foundation
   - id: P1-audit-trail
@@ -367,3 +368,8 @@ features:
     rules: [R6, R12]
     screens: [standards]
     notes: Read-only; each screen's Rules panel and the Standards page show its features and our own rule ids and titles, read from the map and the rules file; every role may read it.
+  - id: P10-consulting-offer
+    title: Consulting-offer page
+    rules: [R6]
+    screens: [offer]
+    notes: Read-only slide for signed-in users; its words live in one content file. Present hides the header, menu and footer; Escape restores them.

@@ -16,6 +16,7 @@ import HomeView from '../views/HomeView.vue'
 import InboxView from '../views/InboxView.vue'
 import IntakeView from '../views/IntakeView.vue'
 import LoginView from '../views/LoginView.vue'
+import OfferView from '../views/OfferView.vue'
 import PortfolioView from '../views/PortfolioView.vue'
 import ProjectView from '../views/ProjectView.vue'
 import ProposalPrintView from '../views/ProposalPrintView.vue'
@@ -95,6 +96,8 @@ export function makeRouter(memory = false) {
         component: ExecutiveReportView,
         meta: { action: 'project:read' },
       },
+      // PragMattie Growth Partners' consulting offer, for every signed-in user (item 10.3).
+      { path: '/offer', name: 'offer', component: OfferView },
       // A print view of the approved version of a project's proposal.
       {
         path: '/projects/:id(\\d+)/proposal/print',
