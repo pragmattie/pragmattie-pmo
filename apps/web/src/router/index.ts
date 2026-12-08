@@ -21,6 +21,7 @@ import ProjectView from '../views/ProjectView.vue'
 import ProposalPrintView from '../views/ProposalPrintView.vue'
 import RequestView from '../views/RequestView.vue'
 import RisksView from '../views/RisksView.vue'
+import StandardsView from '../views/StandardsView.vue'
 import StatusReportsView from '../views/StatusReportsView.vue'
 
 // Menu pages that have a real view. The rest are hidden from the menu and their address leads
@@ -35,6 +36,8 @@ const VIEWS: Record<string, Component> = {
   decisions: DecisionsView,
   agents: AgentsView,
   audit: AuditView,
+  // Every feature and the rules it follows, for every role (item 10.2).
+  standards: StandardsView,
 }
 
 export function hasView(name: string): boolean {

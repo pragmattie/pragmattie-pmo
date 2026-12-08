@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive } from 'vue'
 
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   type Agent,
   decisionLink,
@@ -65,7 +66,11 @@ onMounted(() => store.load())
 
 <template>
   <v-container>
-    <h1 class="text-h5 mb-2">Agents</h1>
+    <div class="d-flex align-center mb-2">
+      <h1 class="text-h5">Agents</h1>
+      <v-spacer />
+      <StandardsLens screen="agents" />
+    </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       What each agent may do alone, who owns it and what it has done. Limits, models and prompts
       are changed in the policy files and settings by a person.

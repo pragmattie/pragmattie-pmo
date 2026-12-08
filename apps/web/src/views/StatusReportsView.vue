@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import PageTrail from '../components/PageTrail.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import { type ProjectDetail, projectApi } from '../lib/projects'
 import { ApiError } from '../lib/risks'
 import {
@@ -215,7 +216,11 @@ const flagsBySection = computed(() => {
         { title: 'Status reports' },
       ]"
     />
-    <h1 class="text-h4 text-primary mb-2" data-test="page-title">Status reports</h1>
+    <div class="d-flex align-center mb-2">
+      <h1 class="text-h4 text-primary" data-test="page-title">Status reports</h1>
+      <v-spacer />
+      <StandardsLens screen="status-reports" />
+    </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       Every figure comes from a record and every rating from the reporting policy. A project
       manager writes the text and publishes; the sponsor sees published reports.

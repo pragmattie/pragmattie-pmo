@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import PageTrail from '../components/PageTrail.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   type Benefit,
   benefitStanding,
@@ -235,7 +236,11 @@ const flagsBySection = computed(() => {
         { title: 'Closure report' },
       ]"
     />
-    <h1 class="text-h4 text-primary mb-2" data-test="page-title">Closure report</h1>
+    <div class="d-flex align-center mb-2">
+      <h1 class="text-h4 text-primary" data-test="page-title">Closure report</h1>
+      <v-spacer />
+      <StandardsLens screen="closure-report" />
+    </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       Every figure comes from a record. A person enters each benefit's value now, reviews every
       section and records the lessons; the sponsor closes the project at the close-out gate.

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import { label } from '../lib/projects'
 import {
   approvedCopy,
@@ -56,6 +57,7 @@ function print() {
     <BackButton :parent="parent" />
     <div class="d-flex align-center ga-2 mb-4 no-print">
       <v-spacer />
+      <StandardsLens screen="proposal-print" />
       <v-btn v-if="copy" color="primary" data-test="proposal-print-button" @click="print">
         Print
       </v-btn>
