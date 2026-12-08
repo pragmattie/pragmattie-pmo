@@ -322,7 +322,7 @@ features:
     title: Demo data for portfolio and oversight
     rules: [R5, R12]
     notes: Seeded runs, holds and decisions match their records and are labelled the seed's; resets append a fresh set; one request awaits the simulated ethics review.
-  # --- P9 Demo
+  # --- P9 Follow-ups
   - id: P9-seeded-history-ids
     title: Seeded history names real records
     rules: [R5]
@@ -357,6 +357,7 @@ features:
     rules: [R1]
     screens: [board, inbox]
     notes: Read-only; one snapshot reads each kind of record once for all cards. Checks and next steps have one implementation, so board, inbox and gates agree.
+  # --- P10 Demo
   - id: P10-demo-reset-check
     title: Demo reset and pre-demo check
     rules: [R2, R5, R6]
