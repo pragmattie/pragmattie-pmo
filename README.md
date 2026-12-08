@@ -299,7 +299,9 @@ mode is ignored: there the protection is the git-ignore rule and your own user p
 the file after the rehearsal.
 
 **Or print them once to the terminal** (the API container has no git and no copy of the
-repository, so `--password-file` is refused there):
+repository, so `app.seed`'s `--password-file` is refused there; the demo reset, `python -m
+app.demo reset --apply`, writes to `/app/.demo` in the container instead, which is the
+repository's git-ignored `.demo/`):
 
 ```sh
 docker compose exec api python -m app.seed users
