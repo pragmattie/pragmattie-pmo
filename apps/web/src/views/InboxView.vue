@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
 import InboxDecision from '../components/InboxDecision.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   decidesAnything,
   dueText,
@@ -116,6 +117,7 @@ onMounted(() => {
         {{ waitingText(total) }}
       </span>
       <v-spacer />
+      <StandardsLens screen="inbox" />
       <v-btn v-if="receives" variant="text" :loading="loading" data-test="inbox-refresh" @click="load()">
         Refresh
       </v-btn>

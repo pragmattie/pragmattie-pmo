@@ -34,6 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { name: 'agents', path: '/agents', title: 'Agents', action: ['audit:read', 'project:write'] },
   // The audit log, read-only.
   { name: 'audit', path: '/audit', title: 'Audit', action: 'audit:read' },
+  // Every feature and the rules it follows, grouped by milestone (item 10.2).
   { name: 'standards', path: '/standards', title: 'Standards', action: 'standards:read' },
 ]
 

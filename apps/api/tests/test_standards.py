@@ -11,14 +11,18 @@ from app.authz import Role
 from app.config import Settings
 from app.db import engine
 from app.models import Base
+from app.policy import read_rules_text
 from app.standards import (
     MAX_PROSE_CHARS,
     PLAN_MILESTONES,
     RULE_IDS,
     StandardsError,
+    get_rules,
     get_standards,
+    load_rules,
     load_standards,
     parse_standards,
+    short_title,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -81,6 +85,21 @@ def test_rule_ids_match_the_rules_file():
     assert tuple(written) == RULE_IDS
 
 
+def test_the_standards_lens_has_its_own_entry():
+    features = {feature.id: feature for feature in load_standards(MAP_PATH).features}
+    assert "P9-standards-lens" not in features
+    lens = features["P10-standards-lens"]
+    assert lens.rules
+    assert lens.screens == ("standards",)
+
+
+def test_repository_map_places_features_on_the_main_screens():
+    standards = load_standards(MAP_PATH)
+    shown = {name for feature in standards.features for name in feature.screens}
+    for name in ("board", "inbox", "project", "risks", "request", "standards"):
+        assert name in shown, name
+
+
 def test_standards_map_path_defaults_to_repository_docs():
     assert Settings(_env_file=None, app_env="test").standards_map_path == MAP_PATH
 
@@ -118,6 +137,40 @@ def test_rules_are_required_but_may_be_empty():
 
     with pytest.raises(StandardsError, match="rules"):
         parse_standards(_with(drop_rules))
+
+
+def test_a_feature_without_screens_is_allowed():
+    standards = parse_standards(_valid())
+    assert standards.features[0].screens == ()
+    assert standards.screens == {}
+
+
+def _with_screens(screens: list[str]) -> dict:
+    data = _with(_set("screens", screens))
+    data["screens"] = {"board": "Board", "risks": "Risk register"}
+    return data
+
+
+def test_screens_must_be_known_route_names():
+    feature = parse_standards(_with_screens(["board", "risks"])).features[0]
+    assert feature.screens == ("board", "risks")
+    with pytest.raises(StandardsError, match="unknown screens: boards"):
+        parse_standards(_with_screens(["board", "boards"]))
+    with pytest.raises(StandardsError, match="listed twice"):
+        parse_standards(_with_screens(["board", "board"]))
+
+
+def test_screens_without_a_list_of_route_names_fail():
+    with pytest.raises(StandardsError, match="unknown screens: board"):
+        parse_standards(_with(_set("screens", ["board"])))
+
+
+@pytest.mark.parametrize("name", ["Board", "board view", "", "board_view"])
+def test_rejects_screen_names_that_are_not_route_names(name):
+    data = _valid()
+    data["screens"] = {name: "Board"}
+    with pytest.raises(StandardsError, match="screen"):
+        parse_standards(data)
 
 
 def test_rejects_entries_over_the_prose_limit():
@@ -183,6 +236,46 @@ def test_load_reports_missing_and_malformed_files(tmp_path):
     assert load_standards(good).features[0].id == "P1-audit-trail"
 
 
+# --- Rule titles
+
+
+def test_rule_titles_come_from_the_rules_file():
+    rules = load_rules(RULES_PATH.parent)
+    assert [rule.id for rule in rules] == list(RULE_IDS)
+    titles = {rule.id: rule.title for rule in rules}
+    assert titles["R1"] == "Agent output is a proposal."
+    assert titles["R2"] == "A person can stop, change or overrule an agent at any time."
+    assert all(title and len(title) <= 90 for title in titles.values())
+
+
+def test_a_rules_file_that_cannot_be_read_gives_ids_only(tmp_path):
+    rules = load_rules(tmp_path)
+    assert [rule.id for rule in rules] == list(RULE_IDS)
+    assert all(rule.title is None for rule in rules)
+
+
+def test_a_rule_missing_from_the_file_has_its_id_only(tmp_path):
+    path = tmp_path / "project-rules.md"
+    path.write_text("# Rules\n\n- **R2.** Two lines\n  of text. More.\n", encoding="utf-8")
+    titles = {rule.id: rule.title for rule in load_rules(tmp_path)}
+    assert titles["R2"] == "Two lines of text."
+    assert titles["R1"] is None
+
+
+def test_short_title_cuts_a_long_sentence_at_a_word():
+    title = short_title("word " * 40)
+    assert len(title) <= 90
+    assert title.endswith("word…")
+
+
+def test_reading_rules_never_writes_the_file(tmp_path):
+    path = tmp_path / "project-rules.md"
+    path.write_text(RULES_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    before = path.stat().st_mtime_ns
+    load_rules(tmp_path)
+    assert path.stat().st_mtime_ns == before
+
+
 # --- Endpoint
 
 
@@ -206,7 +299,11 @@ def test_endpoint_serves_the_file_privately_to_every_role(db, client, sign_in, r
     response = client.get("/api/v1/standards")
     assert response.status_code == 200
     expected = yaml.safe_load(MAP_PATH.read_text(encoding="utf-8"))
-    assert response.json() == expected
+    body = response.json()
+    assert body["version"] == expected["version"]
+    assert body["screens"] == expected["screens"]
+    # Every feature as written, with an empty screens list where the map gives none.
+    assert body["features"] == [{"screens": [], **feature} for feature in expected["features"]]
     # Behind a login, so only the browser may keep it; never a shared cache.
     assert response.headers["cache-control"] == "private, max-age=3600"
 
@@ -230,3 +327,34 @@ def test_endpoint_is_cached_and_read_only(db, client, sign_in, monkeypatch):
         get_standards.cache_clear()
     for method in ("post", "put", "patch", "delete"):
         assert getattr(client, method)("/api/v1/standards").status_code == 405
+
+
+def _rules_from(monkeypatch, directory: Path) -> None:
+    monkeypatch.setattr(standards_module, "read_rules_text", lambda: read_rules_text(directory))
+    get_rules.cache_clear()
+
+
+def test_endpoint_includes_rule_titles(db, client, sign_in, monkeypatch):
+    sign_in(client, db, "sponsor")
+    # The test run's policies directory holds the YAML files only; read the repository's.
+    _rules_from(monkeypatch, RULES_PATH.parent)
+    try:
+        rules = client.get("/api/v1/standards").json()["rules"]
+    finally:
+        get_rules.cache_clear()
+    assert [rule["id"] for rule in rules] == list(RULE_IDS)
+    assert rules[0] == {"id": "R1", "title": "Agent output is a proposal."}
+
+
+def test_endpoint_gives_rule_ids_only_without_the_rules_file(
+    db, client, sign_in, monkeypatch, tmp_path
+):
+    sign_in(client, db, "auditor")
+    _rules_from(monkeypatch, tmp_path)
+    try:
+        response = client.get("/api/v1/standards")
+    finally:
+        get_rules.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["rules"] == [{"id": rule, "title": None} for rule in RULE_IDS]
+    assert len(response.json()["features"]) == len(load_standards(MAP_PATH).features)

@@ -7,6 +7,7 @@ import PageTrail from '../components/PageTrail.vue'
 import RiskDrawer from '../components/RiskDrawer.vue'
 import RiskForm from '../components/RiskForm.vue'
 import RiskHeatMap from '../components/RiskHeatMap.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   AGENT_PROPOSAL,
   ApiError,
@@ -537,6 +538,7 @@ async function addFromLibrary() {
     <PageTrail :crumbs="crumbs" />
     <div class="d-flex flex-wrap align-center ga-3 mb-4">
       <h1 class="text-h4 text-primary flex-grow-1" data-test="page-title">Risk register</h1>
+      <StandardsLens screen="risks" />
       <template v-if="canWrite && projectId !== null">
         <v-btn color="primary" variant="flat" data-test="add-risk" @click="startAdd">
           Add a risk

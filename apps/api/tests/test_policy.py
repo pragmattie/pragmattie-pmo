@@ -585,6 +585,14 @@ def test_only_the_loader_reads_policy_files():
     assert offenders == []
 
 
+def test_rules_text_is_read_from_the_directory_or_none(tmp_path):
+    from app.policy import read_rules_text
+
+    assert read_rules_text(tmp_path) is None
+    (tmp_path / "project-rules.md").write_text("- **R1.** A rule.\n", encoding="utf-8")
+    assert read_rules_text(tmp_path) == "- **R1.** A rule.\n"
+
+
 # --- The reporting policy (item 7.3)
 
 REPORTING_FIXTURE = Path(__file__).parent / "fixtures" / "policies" / "reporting"

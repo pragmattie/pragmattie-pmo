@@ -15,6 +15,7 @@ import {
   whoText,
 } from '../lib/audit'
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import { parseUtc } from '../lib/inbox'
 
 // The audit log, read-only, for roles with audit:read (the API refuses everyone else): every
@@ -127,7 +128,11 @@ onMounted(async () => {
 <template>
   <v-container fluid class="py-6">
     <BackButton />
-    <h1 class="text-h4 text-primary mb-4" data-test="page-title">Audit</h1>
+    <div class="d-flex align-center mb-4">
+      <h1 class="text-h4 text-primary" data-test="page-title">Audit</h1>
+      <v-spacer />
+      <StandardsLens screen="audit" />
+    </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       Every agent and human decision, newest first. The log is read-only: a correction is a new
       row that supersedes the old one.

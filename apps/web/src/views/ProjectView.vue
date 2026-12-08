@@ -10,6 +10,7 @@ import HighImpactSwitch from '../components/HighImpactSwitch.vue'
 import PageTrail from '../components/PageTrail.vue'
 import PlanSection from '../components/PlanSection.vue'
 import ProposalSection from '../components/ProposalSection.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import type { AnyGate, Baseline } from '../lib/gates'
 import { moneyText } from '../lib/intake'
 import {
@@ -148,7 +149,11 @@ watch(projectId, load, { immediate: true })
 
     <template v-if="projectId === null">
       <BackButton />
-      <h1 class="text-h4 text-primary mb-4" data-test="page-title">Projects</h1>
+      <div class="d-flex flex-wrap align-center ga-2 mb-4">
+        <h1 class="text-h4 text-primary" data-test="page-title">Projects</h1>
+        <v-spacer />
+        <StandardsLens screen="projects" />
+      </div>
       <p v-if="!projects.length && !loadError" class="text-body-1" data-test="no-projects">
         No projects yet. A request becomes a project when a sponsor passes it at the approval gate.
       </p>
@@ -169,6 +174,7 @@ watch(projectId, load, { immediate: true })
       <div class="d-flex flex-wrap align-center ga-2 mb-2">
         <h1 class="text-h4 text-primary" data-test="page-title">{{ project.name }}</h1>
         <v-spacer />
+        <StandardsLens screen="project" />
         <v-btn
           v-if="project.request_id"
           variant="text"

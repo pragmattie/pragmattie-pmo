@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
+import { VLayout } from 'vuetify/components'
 
 import ProposalSection from '../components/ProposalSection.vue'
 import {
@@ -719,7 +721,8 @@ describe('the print view', () => {
     const router = makeRouter(true)
     router.push('/projects/5/proposal/print')
     await router.isReady()
-    mount(ProposalPrintView, {
+    // In a layout, as in the app: the page's Rules panel is a side drawer (item 10.2).
+    mount({ render: () => h(VLayout, () => h(ProposalPrintView)) }, {
       global: { plugins: [pinia, router, makeVuetify()] },
       attachTo: document.body,
     })

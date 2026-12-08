@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   ACTOR_COLORS,
   ACTOR_KINDS,
@@ -173,6 +174,7 @@ const details = computed(() => (selected.value ? recordFields(selected.value) : 
     <div class="d-flex align-center mb-2">
       <h1 class="text-h4 text-primary" data-test="page-title">Decisions</h1>
       <v-spacer />
+      <StandardsLens screen="decisions" />
       <v-btn
         variant="outlined"
         :loading="exporting"

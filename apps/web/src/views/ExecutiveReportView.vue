@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   type ExecutiveReport,
   milestonesNotShown,
@@ -64,6 +65,7 @@ function print() {
     <div class="d-flex flex-wrap align-center ga-2 mb-4 no-print">
       <v-btn variant="text" :to="detailed" data-test="executive-detailed">Detailed report</v-btn>
       <v-spacer />
+      <StandardsLens screen="status-report-executive" />
       <v-btn v-if="view" color="primary" data-test="executive-print" @click="print">Print</v-btn>
     </div>
     <v-alert v-if="error" type="error" variant="tonal" data-test="load-error">{{ error }}</v-alert>

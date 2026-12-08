@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
 import RequestForm from '../components/RequestForm.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   type Client,
   clientText,
@@ -125,6 +126,7 @@ const day = (value: string | null) => (value ? new Date(value).toLocaleDateStrin
     <div class="d-flex flex-wrap align-center ga-2 mb-4">
       <h1 class="text-h4 text-primary" data-test="page-title">Intake</h1>
       <v-spacer />
+      <StandardsLens screen="intake" />
       <v-btn v-if="canWrite" color="primary" data-test="new-request" @click="newRequest">
         New request
       </v-btn>

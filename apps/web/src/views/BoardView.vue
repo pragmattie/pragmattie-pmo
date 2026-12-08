@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   type Board,
   type BoardFilters,
@@ -135,6 +136,7 @@ onUnmounted(() => {
     <div class="d-flex align-center mb-4">
       <h1 class="text-h4 text-primary">Board</h1>
       <v-spacer />
+      <StandardsLens screen="board" />
       <span v-if="updatedAt" class="text-body-2 text-medium-emphasis" data-test="board-updated">
         {{ updatedText(updatedAt) }}
       </span>

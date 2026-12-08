@@ -8,6 +8,7 @@ import PageTrail from '../components/PageTrail.vue'
 import ReadinessSection from '../components/ReadinessSection.vue'
 import RequestForm from '../components/RequestForm.vue'
 import ValueCaseSection from '../components/ValueCaseSection.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   budgetText,
   canDraftRequest,
@@ -254,6 +255,7 @@ function describe(entry: HistoryEntry): string {
       <div class="d-flex flex-wrap align-center ga-2 mb-4">
         <h1 class="text-h4 text-primary" data-test="page-title">{{ request.title }}</h1>
         <v-spacer />
+        <StandardsLens screen="request" />
         <v-btn
           v-if="showDraft"
           variant="outlined"

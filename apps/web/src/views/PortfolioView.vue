@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
+import StandardsLens from '../components/StandardsLens.vue'
 import {
   ATTENTION_WORDS,
   budgetText,
@@ -92,6 +93,7 @@ const shownStages = computed(() =>
     <div class="d-flex align-center mb-4">
       <h1 class="text-h4 text-primary">Portfolio</h1>
       <v-spacer />
+      <StandardsLens screen="portfolio" />
       <v-btn variant="text" :loading="loading" data-test="portfolio-refresh" @click="load()">
         Refresh
       </v-btn>
