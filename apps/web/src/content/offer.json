@@ -1,0 +1,24 @@
+{
+  "headline": "Let's govern your agentic delivery together",
+  "offers": [
+    {
+      "title": "PM and process consulting",
+      "text": "For your delivery and development teams."
+    },
+    {
+      "title": "A scoped pilot",
+      "text": "One team, five phases, a decision from evidence."
+    },
+    {
+      "title": "Keynote or workshop",
+      "text": "Earned Autonomy, for leaders, PMOs and chapters."
+    }
+  ],
+  "howWeWork": "My goal is always that your own people run the rules, with your project managers at the center of it, not that you depend on me.",
+  "contact": {
+    "name": "Geoff Mattie",
+    "role": "CEO",
+    "company": "PragMattie Growth Partners, LLC",
+    "email": "geoff@pragmattie.com"
+  }
+}

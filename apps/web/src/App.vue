@@ -9,9 +9,11 @@ import { hasView } from './router'
 
 import { useAuthStore } from './stores/auth'
 import { useInboxStore } from './stores/inbox'
+import { usePresentingStore } from './stores/presenting'
 
 const auth = useAuthStore()
 const inbox = useInboxStore()
+const presenting = usePresentingStore()
 const router = useRouter()
 const route = useRoute()
 // At phone width the menu folds away behind a button so pages get the full screen.
@@ -26,6 +28,8 @@ const navItems = computed(() =>
 const current = computed(() => menuItemFor(route.name as string | undefined))
 // The inbox dot shows while anything waits on the signed-in person; its label keeps the count.
 const waiting = computed(() => inbox.count ?? 0)
+// The offer page prints as one slide, without the header, menu or footer (item 10.3).
+const printBare = computed(() => route.name === 'offer')
 // The inbox count polls while someone is signed in (paused while the tab is hidden).
 watch(
   () => auth.user?.id,
@@ -49,7 +53,7 @@ async function logout() {
 
 <template>
   <v-app>
-    <v-app-bar color="primary" flat>
+    <v-app-bar v-if="!presenting.on" color="primary" flat :class="{ 'd-print-none': printBare }">
       <v-app-bar-nav-icon
         v-if="auth.user && smAndDown"
         aria-label="Menu"
@@ -63,8 +67,9 @@ async function logout() {
       </template>
     </v-app-bar>
     <v-navigation-drawer
-      v-if="auth.user"
+      v-if="auth.user && !presenting.on"
       v-model="menuOpen"
+      :class="{ 'd-print-none': printBare }"
       :permanent="!smAndDown"
       :temporary="smAndDown"
       data-test="nav"
@@ -90,11 +95,26 @@ async function logout() {
         </v-list-item>
       </v-list>
     </v-navigation-drawer>
-    <v-main>
+    <v-main :class="{ 'print-bare': printBare }">
       <router-view />
     </v-main>
-    <v-footer app color="primary" class="justify-center text-body-2" data-test="footer">
+    <v-footer
+      v-if="!presenting.on"
+      app
+      color="primary"
+      class="justify-center text-body-2"
+      :class="{ 'd-print-none': printBare }"
+      data-test="footer"
+    >
       &copy; PragMattie Growth Partners, LLC. All rights reserved.
+      <router-link
+        v-if="auth.user"
+        :to="{ name: 'offer' }"
+        class="footer-link ml-3"
+        data-test="footer-offer"
+      >
+        Work with us
+      </router-link>
     </v-footer>
   </v-app>
 </template>
@@ -106,5 +126,14 @@ async function logout() {
   height: 10px;
   border-radius: 50%;
   background: rgb(var(--v-theme-accent));
+}
+.footer-link {
+  color: inherit;
+  text-decoration: underline;
+}
+@media print {
+  .print-bare {
+    padding: 0 !important;
+  }
 }
 </style>
