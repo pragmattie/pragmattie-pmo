@@ -34,6 +34,57 @@ Each seeded project gets a few scored risks, AI and ordinary, covering every pri
 seed scores them from `policies/risk.yaml` and records one audit row for each risk it creates or
 sets back. `--reset` keeps a seeded project that holds a risk a person added.
 
+## Running the demo
+
+Walkthroughs run on MySQL 8.4 in Docker, as the app would in production, with the agents in a
+container of their own. This is the documented way to run a demo.
+
+**Prerequisites.** Docker Desktop (with Docker Compose), PowerShell, and a `.env` at the
+repository root copied from `.env.example`. The stack reads these keys from it; set your own
+values, and never commit them:
+
+- `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`
+- `JWT_SECRET`
+- `AGENT_MODE`, `ORCHESTRATOR_MODE`, `ORCHESTRATOR_DAILY_CAP_USD`
+- `ANTHROPIC_API_KEY` (needed only when the agents are on)
+
+**The four commands** (`scripts/demo.ps1`, from any folder; each Python step runs in the `api`
+container with `docker compose exec`):
+
+```powershell
+.\scripts\demo.ps1 up             # build and start db, api, web and the orchestrator; wait for the db
+.\scripts\demo.ps1 reset          # dry run: say what a reset would do
+.\scripts\demo.ps1 reset -Apply   # reset the demo, re-import PragMattie Sync, rotate passwords
+.\scripts\demo.ps1 check          # the pre-demo check
+.\scripts\demo.ps1 down           # stop the stack (the database volume is kept)
+```
+
+`up` runs `docker compose --profile agents up -d --build`. The orchestrator
+(`python -m app.orchestrator run`) is under the `agents` profile, so a plain `docker compose up`
+starts no agents.
+
+`reset -Apply` runs `python -m app.demo reset --apply`: the seed's reset (`python -m app.seed
+--reset`, with the PragMattie Sync re-import and the seed's own audit rows), then new passwords for
+the demo users, written to `.demo/passwords.txt` (git-ignored; the `api` service mounts `.demo`).
+It refuses, before touching the database, unless `APP_ENV` is `dev`, the database host is `db`,
+`localhost` or `127.0.0.1` and TLS is off, so it can't wipe a hosted database. Delete the password
+file after the demo.
+
+`check` runs `python -m app.demo check` and prints one line per check (pass, warn or fail, with a
+short reason); it exits 1 when any check fails. It covers:
+
+- the database answers, is MySQL 8.4 (SQLite warns, another version fails) and is at the Alembic
+  head;
+- the policies load (gates, autonomy, changes, reporting, risk, tiers), and so does the standards
+  map;
+- the seeded projects are there at their stages, and PragMattie Sync is imported and read-only;
+- every demo user who should be active is active and not locked out;
+- `GET /api/v1/health` answers on the API, and the web app answers;
+- the agents: `AGENT_MODE` and `ORCHESTRATOR_MODE` (`off` warns), whether an Anthropic key is set
+  (never its value), the daily cap, and when the orchestrator last ran (`never ran` warns).
+
+It never prints a secret, a password or a connection URL.
+
 ## The starter risk library
 
 `policies/risk-library.yaml` holds starter risks, AI and ordinary, so a new project's register
@@ -218,6 +269,9 @@ change one audit row (agent `project`). The project page shows the brief, stakeh
 assumptions and a link to the project's risks; the request page links to its project.
 
 ## Demo users for a rehearsal
+
+For a demo walkthrough, use [Running the demo](#running-the-demo): its reset rotates these
+passwords too. This section is for running the seed by hand.
 
 `python -m app.seed users` creates one demo user per role, each on a `.example` address, with a
 new random password. The passwords exist only in that run: the database keeps argon2id hashes,
