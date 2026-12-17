@@ -632,19 +632,60 @@ def test_readme_documents_the_demo_with_env_keys_and_no_values():
 
 def test_demo_script_calls_the_commands_in_the_api_container():
     script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
-    assert "docker compose --profile agents up -d --build" in script
+    assert "Invoke-DockerChecked compose --profile agents up -d --build" in script
     assert "'compose', 'exec', 'api', 'python', '-m', 'app.demo', 'reset'" in script
-    assert "docker compose exec api python -m app.demo check" in script
+    assert "Invoke-DockerChecked compose exec api python -m app.demo check" in script
+    assert "Invoke-DockerChecked compose --profile agents down" in script
     assert ".demo/passwords.txt" in script
+
+
+def test_demo_script_runs_docker_only_through_the_helper():
+    script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
+    # Windows PowerShell 5.1 turns a native command's stderr into error records, so the
+    # helper sets 'Continue' for the docker call and the exit code decides.
+    helper = script[script.index("function Invoke-Docker {") :]
+    helper = helper[: helper.index("\n}\n")]
+    assert "$ErrorActionPreference = 'Continue'" in helper
+    assert "& docker @args" in helper
+    # No other line calls docker directly (comments and messages aside).
+    code = [line.strip() for line in script.splitlines() if not line.strip().startswith("#")]
+    direct = [line for line in code if line.startswith(("docker ", "& docker"))]
+    assert direct == ["& docker @args"]
+
+
+def test_demo_script_checks_every_docker_exit_code():
+    script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
+    checked = script[script.index("function Invoke-DockerChecked {") :]
+    checked = checked[: checked.index("\n}\n")]
+    assert "Write-DockerFailure" in checked and "exit $code" in checked
+    # Unchecked calls are only the ones whose exit code is read straight after.
+    lines = script.splitlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith(("#", "function ")) or "Invoke-Docker @args" in stripped:
+            continue
+        if "Invoke-Docker " in stripped:
+            assert "$LASTEXITCODE" in "\n".join(lines[i + 1 : i + 3]), stripped
+
+
+def test_demo_script_wait_treats_a_failed_docker_call_as_not_healthy_yet():
+    script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
+    wait = script[script.index("function Wait-Database {") : script.index("switch ($Command)")]
+    assert "$LASTEXITCODE -eq 0 -and $id" in wait
+    assert "$LASTEXITCODE -eq 0 -and $health -eq 'healthy'" in wait
+    assert "throw" in wait and "Invoke-DockerChecked" not in wait
 
 
 def test_demo_script_stops_the_orchestrator_around_an_applied_reset_only():
     script = (REPO_ROOT / "scripts" / "demo.ps1").read_text(encoding="utf-8")
     reset = script[script.index("'reset' {") : script.index("'check' {")]
-    assert "docker compose stop orchestrator" in reset
-    assert "docker compose start orchestrator" in reset
+    assert "Invoke-DockerChecked compose stop orchestrator" in reset
+    assert "Invoke-Docker compose start orchestrator" in reset
     # Started again in a finally block, so a failed reset doesn't leave the agents stopped.
     assert reset.index("try {") < reset.index("finally {") < reset.index("start orchestrator")
+    # A failed restart is reported.
+    restart = reset[reset.index("finally {") :]
+    assert "Write-DockerFailure @('compose', 'start', 'orchestrator')" in restart
     # The dry run returns before the orchestrator is touched.
     dry = reset[: reset.index("stop orchestrator")]
     assert "if (-not $Apply)" in dry and dry.index("exit") < dry.index("--apply")
