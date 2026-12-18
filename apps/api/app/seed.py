@@ -175,11 +175,22 @@ from app.simulated_client import LABEL as SIMULATED_LABEL
 SEEDED_AT = datetime(2026, 10, 1, 9, 0, 0)
 
 # The demo users. Each role has one, keyed by the role's name; the second project manager raises
-# the seeded change request, which the project's own project manager then decides.
+# the seeded change request, which the project's own project manager then decides. The demo
+# follows the first project manager, who owns every project but the yard pilot (item 11.3).
 DEMO_DOMAIN = "pragmattie.example"
 PM = "project_manager"
 SECOND_PM = "project_manager_2"
 SPONSOR = "sponsor"
+
+# The demo users' invented personal names, by key (item 11.3); the role is shown after each.
+DEMO_NAMES: dict[str, str] = {
+    "admin": "Jordan Ellery",
+    "sponsor": "Priya Calloway",
+    PM: "Alex Morgan",
+    SECOND_PM: "Sam Reyes",
+    "ethics_reviewer": "Noor Halvorsen",
+    "auditor": "Casey Whitlock",
+}
 
 CLIENTS: tuple[dict[str, Any], ...] = (
     {
@@ -230,7 +241,7 @@ PROJECTS: tuple[dict[str, Any], ...] = (
         "stage": "planning",
         "sponsor": "Ignatius Fernhollow",
         "sponsor_email": "ignatius.fernhollow@brackenfold-health.example",
-        "pm": SECOND_PM,
+        "pm": PM,
         "status": "on_track",
     },
     {
@@ -241,7 +252,7 @@ PROJECTS: tuple[dict[str, Any], ...] = (
         "stage": "planning",
         "sponsor": "Perpetua Hollingmoor",
         "sponsor_email": "perpetua.hollingmoor@larchwick-mutual.example",
-        "pm": SECOND_PM,
+        "pm": PM,
         "status": "on_track",
     },
     {
@@ -403,9 +414,9 @@ PLANS: dict[str, dict[str, Any]] = {
         "report_period": "fortnightly",
         "report_due_day": 3,
         "milestones": (
-            ("Intake rules agreed", date(2027, 1, 15), SECOND_PM, "Nurses sign off the rules."),
-            ("Form pilot", date(2027, 3, 12), SECOND_PM, "One clinic uses the new form."),
-            ("Suggestions live", date(2027, 5, 14), SECOND_PM, "Nurses see suggestions."),
+            ("Intake rules agreed", date(2027, 1, 15), PM, "Nurses sign off the rules."),
+            ("Form pilot", date(2027, 3, 12), PM, "One clinic uses the new form."),
+            ("Suggestions live", date(2027, 5, 14), PM, "Nurses see suggestions."),
         ),
         "deliverables": (
             ("Intake rule book", 0),
@@ -423,14 +434,14 @@ PLANS: dict[str, dict[str, Any]] = {
         "report_period": "weekly",
         "report_due_day": 4,
         "milestones": (
-            ("Product sheets ready", date(2027, 1, 22), SECOND_PM, "Helper answers from these."),
+            ("Product sheets ready", date(2027, 1, 22), PM, "Helper answers from these."),
             (
                 "Identity check linked",
                 date(2027, 3, 5),
-                SECOND_PM,
+                PM,
                 "The branch check works online.",
             ),
-            ("Portal open", date(2027, 4, 23), SECOND_PM, "Members apply online."),
+            ("Portal open", date(2027, 4, 23), PM, "Members apply online."),
         ),
         "deliverables": (
             ("Checked product sheets", 0),
@@ -1139,13 +1150,20 @@ RISKS: tuple[dict[str, Any], ...] = (
 
 def demo_users() -> tuple[dict[str, str], ...]:
     """One demo user per role, keyed by the role's name, plus the second project manager.
-    Derived from the roles, so a new role gets a user too."""
+    Derived from the roles, so a new role gets a user too. Each has an invented personal name
+    with the role kept visible (item 11.3)."""
+
+    def name(key: str, role: str) -> str:
+        title = role.replace("_", " ").title()
+        person = DEMO_NAMES.get(key)
+        return f"{person} ({title})" if person else f"Demo {title}"
+
     users = [
         {
             "key": role.value,
             "role": role.value,
             "email": f"demo.{role.value.replace('_', '.')}@{DEMO_DOMAIN}",
-            "display_name": f"Demo {role.value.replace('_', ' ').title()}",
+            "display_name": name(role.value, role.value),
         }
         for role in Role
     ]
@@ -1154,7 +1172,7 @@ def demo_users() -> tuple[dict[str, str], ...]:
             "key": SECOND_PM,
             "role": Role.PROJECT_MANAGER.value,
             "email": f"demo.project.manager.2@{DEMO_DOMAIN}",
-            "display_name": "Demo Project Manager 2",
+            "display_name": name(SECOND_PM, Role.PROJECT_MANAGER.value),
         }
     )
     return tuple(users)
@@ -2475,7 +2493,7 @@ def history(start: date) -> list[Past]:
             INTAKE,
             INTAKE,
             day(13, 17),
-            SECOND_PM,
+            PM,
             "Wait for the nurses' sign-off on the intake rules.",
         ),
         _run(

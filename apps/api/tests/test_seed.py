@@ -732,6 +732,50 @@ def test_two_project_managers_exist_and_each_seeded_request_names_a_demo_user(db
     assert {r.requested_by for r in db.scalars(select(ProjectRequest))} <= ids
 
 
+def test_demo_users_have_distinct_personal_names_with_their_role():
+    """Item 11.3: the two project managers no longer read as the same person."""
+    from app.seed import demo_users
+
+    names = [u["display_name"] for u in demo_users()]
+    assert len(set(names)) == len(names)
+    assert not any("2" in name or name.startswith("Demo ") for name in names)
+    for user in demo_users():
+        assert user["display_name"].endswith(f"({user['role'].replace('_', ' ').title()})")
+    assert {u["email"] for u in demo_users() if u["role"] == "project_manager"} == {
+        "demo.project.manager@pragmattie.example",
+        "demo.project.manager.2@pragmattie.example",
+    }
+
+
+def test_the_demo_follows_one_project_manager(db):
+    """Item 11.3: every project but the yard pilot belongs to the first project manager, and
+    the seeded change request is raised by the other one."""
+    from app.models import ChangeRequest, PlanMilestone, ProjectPlan
+
+    seed(db, reset=True)
+    db.commit()
+    first, second = _demo_user(db, "project_manager"), _demo_user(db, "project_manager_2")
+    owners = {p.seed_key: p.pm_user_id for p in db.scalars(select(Project))}
+    expected = {
+        "project-quillmere-routing": first.id,
+        "project-brackenfold-intake": first.id,
+        "project-larchwick-onboarding": first.id,
+        "project-playbook-refresh": first.id,
+        "project-brackenfold-rota": first.id,
+        "project-larchwick-statements": first.id,
+        "project-quillmere-yard": second.id,
+    }
+    assert {key: owners[key] for key in expected} == expected
+    for key in ("project-brackenfold-intake", "project-larchwick-onboarding"):
+        project = db.scalar(select(Project).where(Project.seed_key == key))
+        assert project.pm == first.display_name and project.pm_email == first.email
+        plan = db.scalar(select(ProjectPlan).where(ProjectPlan.project_id == project.id))
+        milestones = db.scalars(select(PlanMilestone).where(PlanMilestone.plan_id == plan.id))
+        assert {m.owner_user_id for m in milestones} == {first.id}
+    change = db.scalar(select(ChangeRequest).where(ChangeRequest.status == "submitted"))
+    assert change.raised_by == second.id != first.id
+
+
 def test_the_seeded_change_is_decided_by_the_other_project_manager(db, client):
     from app.models import ChangeRequest
     from app.security import CSRF_COOKIE, SESSION_COOKIE, issue_token
@@ -1190,7 +1234,7 @@ def test_every_seed_run_removes_the_retired_pragmattie_sync_placeholder(db):
         name="PragMattie Sync",
         stage="planning",
         sponsor="Rosalind Ashcombe",
-        pm="Demo Project Manager",
+        pm="Alex Morgan (Project Manager)",
         status="on_track",
     )
     db.add(placeholder)
