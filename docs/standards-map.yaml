@@ -384,3 +384,7 @@ features:
     rules: [R1, R5, R12]
     screens: [portfolio, project]
     notes: Demo users have invented names with the role shown. The first PM owns every project but the yard pilot; the other PM raises the change the first decides.
+  - id: P11-session-change-notice
+    title: Web notices a session change
+    rules: [R6]
+    notes: On focus (at most every 10 s) and after a 403 the web asks who is signed in; if someone else, it says so and reopens the page as them. The API checks every request.
