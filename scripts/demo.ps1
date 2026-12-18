@@ -30,16 +30,42 @@ param(
     [int]$TimeoutSeconds = 180
 )
 
+# 'Stop' is for the PowerShell cmdlets. Docker calls go through Invoke-Docker instead: Windows
+# PowerShell 5.1 wraps a native command's stderr (Docker's normal progress lines) as error
+# records, which 'Stop' would make fatal. A docker call is judged by its exit code alone.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
+
+# Runs docker with its arguments; its output still reaches the console (or the caller, when
+# captured). Read $LASTEXITCODE afterwards.
+function Invoke-Docker {
+    $ErrorActionPreference = 'Continue'
+    & docker @args
+}
+
+# Says which docker command failed, and with which exit code.
+function Write-DockerFailure([string[]]$Arguments, [int]$Code) {
+    Write-Host "demo.ps1: 'docker $($Arguments -join ' ')' failed with exit code $Code."
+}
+
+# Runs a docker command; if it fails, says which and exits the script with its code.
+function Invoke-DockerChecked {
+    Invoke-Docker @args
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        Write-DockerFailure $args $code
+        exit $code
+    }
+}
 
 function Wait-Database {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        $id = docker compose ps -q db
-        if ($id) {
-            $health = docker inspect --format '{{.State.Health.Status}}' $id
-            if ($health -eq 'healthy') {
+        # A failed docker call here means "not healthy yet": try again until the deadline.
+        $id = Invoke-Docker compose ps -q db
+        if ($LASTEXITCODE -eq 0 -and $id) {
+            $health = Invoke-Docker inspect --format '{{.State.Health.Status}}' $id
+            if ($LASTEXITCODE -eq 0 -and $health -eq 'healthy') {
                 Write-Host 'The database is healthy.'
                 return
             }
@@ -53,8 +79,7 @@ switch ($Command) {
     'up' {
         # Made before the api container starts, so Docker mounts this folder, not a new one.
         New-Item -ItemType Directory -Force -Path '.demo' | Out-Null
-        docker compose --profile agents up -d --build
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Invoke-DockerChecked compose --profile agents up -d --build
         Wait-Database
     }
     'reset' {
@@ -64,37 +89,48 @@ switch ($Command) {
             '--password-file', '/app/.demo/passwords.txt')
         if (-not $Apply) {
             # The dry run changes nothing, so the orchestrator is left as it is.
-            docker @arguments
-            exit $LASTEXITCODE
+            Invoke-DockerChecked @arguments
+            exit 0
         }
         $arguments += '--apply'
         # A pass running during the reset would race it: stop the orchestrator if it is
         # running, and start it again afterwards, even if the reset fails.
-        $wasRunning = [bool](docker compose ps --status running -q orchestrator)
+        $running = Invoke-DockerChecked compose ps --status running -q orchestrator
+        $wasRunning = [bool]$running
         if ($wasRunning) {
-            docker compose stop orchestrator
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Invoke-DockerChecked compose stop orchestrator
         }
         $code = 1
         try {
-            docker @arguments
+            Invoke-Docker @arguments
             $code = $LASTEXITCODE
             if ($code -eq 0) {
                 Write-Host 'The demo users'' passwords are in .demo\passwords.txt (git-ignored).'
             }
+            else {
+                Write-DockerFailure $arguments $code
+            }
         }
         finally {
-            if ($wasRunning) { docker compose start orchestrator }
+            if ($wasRunning) {
+                Invoke-Docker compose start orchestrator
+                $startCode = $LASTEXITCODE
+                if ($startCode -ne 0) {
+                    Write-DockerFailure @('compose', 'start', 'orchestrator') $startCode
+                    Write-Host 'demo.ps1: the orchestrator was not restarted; start it by hand.'
+                    if ($code -eq 0) { $code = $startCode }
+                }
+            }
         }
         exit $code
     }
     'check' {
-        docker compose exec api python -m app.demo check `
+        Invoke-DockerChecked compose exec api python -m app.demo check `
             --api-url http://localhost:8000 --web-url http://web:5173
-        exit $LASTEXITCODE
+        exit 0
     }
     'down' {
-        docker compose --profile agents down
-        exit $LASTEXITCODE
+        Invoke-DockerChecked compose --profile agents down
+        exit 0
     }
 }

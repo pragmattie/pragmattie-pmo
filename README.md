@@ -49,7 +49,9 @@ values, and never commit them:
 - `ANTHROPIC_API_KEY` (needed only when the agents are on)
 
 **The four commands** (`scripts/demo.ps1`, from any folder; each Python step runs in the `api`
-container with `docker compose exec`):
+container with `docker compose exec`). The script runs in Windows PowerShell 5.1, the PowerShell
+that ships with Windows, and in PowerShell 7. Docker's progress lines don't stop it; a Docker
+command that fails is named, and the script exits with its exit code:
 
 ```powershell
 .\scripts\demo.ps1 up             # build and start db, api, web and the orchestrator; wait for the db
