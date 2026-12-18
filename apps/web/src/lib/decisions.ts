@@ -37,6 +37,8 @@ export interface Decision {
   request_id: number | null
   actor: string
   actor_kind: ActorKind
+  // The person's role (item 11.5); null for anyone else.
+  actor_role: string | null
   outcome: string
   reason: string | null
   // Where the decision is recorded: `audit:<row id>`.
@@ -139,9 +141,12 @@ export function sameQuery(a: LocationQueryRaw, b: LocationQueryRaw): boolean {
 }
 
 // Who decided, labelled so a simulated answer or an imported v1 decision is never taken for a
-// person's: "Dana Sponsor", "Risk agent (agent)", "Simulated client (simulated)", "v1 governance".
-export function actorText(row: Pick<Decision, 'actor' | 'actor_kind'>): string {
-  if (row.actor_kind === 'person') return row.actor
+// person's: "Dana Sponsor (sponsor)", "Risk agent (agent)", "Simulated client (simulated)",
+// "v1 governance". A person is named with their role (item 11.5).
+export function actorText(row: Pick<Decision, 'actor' | 'actor_kind' | 'actor_role'>): string {
+  if (row.actor_kind === 'person') {
+    return row.actor_role ? `${row.actor} (${row.actor_role.replace(/_/g, ' ')})` : row.actor
+  }
   if (row.actor_kind === 'v1') return 'v1 governance'
   return `${row.actor} (${row.actor_kind})`
 }

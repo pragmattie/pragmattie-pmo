@@ -57,6 +57,7 @@ function row(id: number, changes: Partial<AuditRow> = {}): AuditRow {
     supersedes_id: null,
     actor_user_id: null,
     actor_name: null,
+    actor_role: null,
     created_at: '2026-11-07T09:00:00',
     ...changes,
   }
@@ -68,6 +69,7 @@ const ROWS = [
     trigger: 'human',
     actor_user_id: 11,
     actor_name: 'Pat Manager',
+    actor_role: 'project_manager',
     model: null,
     human_override: { reason: 'scored it myself' },
   }),

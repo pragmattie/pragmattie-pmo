@@ -391,5 +391,5 @@ features:
   - id: P11-risk-decision-names
     title: Risk decisions name the person
     rules: [R1, R5, R12]
-    screens: [risks, inbox]
-    notes: A proposed risk says opening is final. Risk history, inbox escalations and ethics overrules show the person's name with their role. No permission changes.
+    screens: [risks, inbox, decisions]
+    notes: A proposed risk says opening is final. Risk history, inbox escalations, the decision log and ethics overrules name the person and their role. No permission changes.
