@@ -404,6 +404,36 @@ describe('the Gate section', () => {
     expect(text).not.toContain('User')
   })
 
+  it("shows v1's decision and a line, not criteria, on an imported project (item 11.2)", async () => {
+    const latest = {
+      id: 1,
+      gate_id: 'approval',
+      outcome: 'pass' as const,
+      decided_by: null,
+      decided_by_name: 'v1 governance',
+      decided_by_v1: true,
+      reason: "Recorded as passed from v1's record.",
+      criteria: [],
+      policy_version: 'v1-record',
+      created_at: '2026-01-10T09:00:00',
+    }
+    await mountAt('auditor', {
+      gate: gate({ criteria: [], criteria_checked: false, latest_decision: latest }),
+    })
+    expect(find('gate-not-checked')?.textContent?.trim()).toBe(
+      "Criteria aren't checked on an imported project: this is v1's record.",
+    )
+    expect(find('gate-criteria')).toBeNull()
+    expect(document.body.textContent).not.toContain('Not met')
+    expect(find('gate-decision')?.textContent).toContain('Decided by v1 governance')
+  })
+
+  it('shows the criteria, not the line, when they are checked', async () => {
+    await mountAt('auditor', { gate: gate({ criteria_checked: true }) })
+    expect(find('gate-criteria')).not.toBeNull()
+    expect(find('gate-not-checked')).toBeNull()
+  })
+
   it("shows the API's message while the gates policy isn't applied", async () => {
     await mountAt('sponsor', { gateStatus: 503 })
     expect(find('gate-error')?.textContent).toContain("the approval gate isn't available yet")

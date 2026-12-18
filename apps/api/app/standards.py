@@ -23,7 +23,7 @@ from app.policy import read_rules_text
 
 SCHEMA_VERSION = 1
 MAX_PROSE_CHARS = 200
-PLAN_MILESTONES = ("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10")
+PLAN_MILESTONES = ("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11")
 
 # The rules in `policies/project-rules.md`; a test keeps this in step with that file.
 RULE_IDS = tuple(f"R{number}" for number in range(1, 13))

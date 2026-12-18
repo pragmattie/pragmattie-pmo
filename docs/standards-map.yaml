@@ -373,3 +373,9 @@ features:
     rules: [R6]
     screens: [offer]
     notes: Read-only slide for signed-in users; its words live in one content file. Present hides the header, menu and footer; Escape restores them.
+  # --- P11
+  - id: P11-imported-no-live-checks
+    title: Imported project shows v1's record
+    rules: [R1, R5]
+    screens: [project]
+    notes: Its plan names what v1 never recorded, not gaps; its gates show v1's decision, no criteria run. Native projects are unchanged.

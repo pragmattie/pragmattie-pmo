@@ -171,7 +171,14 @@ async function send() {
         From {{ gate.gate.from_stage }} to {{ gate.gate.to_stage }}. Decided by:
         {{ gate.gate.deciders.join(', ') }}.
       </p>
-      <v-list density="compact" class="py-0" data-test="gate-criteria">
+      <p
+        v-if="gate.criteria_checked === false"
+        class="text-body-2 text-medium-emphasis"
+        data-test="gate-not-checked"
+      >
+        Criteria aren't checked on an imported project: this is v1's record.
+      </p>
+      <v-list v-else density="compact" class="py-0" data-test="gate-criteria">
         <v-list-item
           v-for="criterion in gate.criteria"
           :key="criterion.id"

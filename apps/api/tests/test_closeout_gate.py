@@ -131,6 +131,7 @@ def test_the_gate_shows_its_criteria(db, pm):
     }
     assert [c["id"] for c in body["criteria"] if c["kind"] == "check"] == CHECK_IDS
     assert body["checks_met"] is True
+    assert body["criteria_checked"] is True
 
 
 def test_each_check_refuses_by_name_until_met(db, pm, sponsor):

@@ -119,6 +119,9 @@ class GateOutBase(BaseModel):
     gate: GateInfo
     criteria: list[CriterionOut]
     checks_met: bool  # every automatic check is met now
+    # False on an imported project (item 11.2): its criteria aren't run, `criteria` is empty and
+    # the latest decision is v1's record.
+    criteria_checked: bool = True
     policy_version: str
     latest_decision: GateDecisionOut | None
     # The ethics review seat (item 8.4), on a gate the gates file covers; None elsewhere.
