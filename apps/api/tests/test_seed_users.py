@@ -139,7 +139,7 @@ def test_each_run_restores_the_whole_demo_user(db):
     db.commit()
     db.refresh(admin)
     assert admin.role == Role.ADMIN
-    assert admin.display_name == "Demo Admin"
+    assert admin.display_name == "Jordan Ellery (Admin)"
     assert admin.is_active is True
     assert (admin.failed_logins, admin.failed_window_started_at, admin.locked_until) == (
         0,

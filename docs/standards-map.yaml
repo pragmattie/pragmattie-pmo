@@ -379,3 +379,8 @@ features:
     rules: [R1, R5]
     screens: [project]
     notes: Its plan names what v1 never recorded, not gaps; its gates show v1's decision, no criteria run. Native projects are unchanged.
+  - id: P11-seed-one-demo-pm
+    title: Seed follows one demo project manager
+    rules: [R1, R5, R12]
+    screens: [portfolio, project]
+    notes: Demo users have invented names with the role shown. The first PM owns every project but the yard pilot; the other PM raises the change the first decides.
