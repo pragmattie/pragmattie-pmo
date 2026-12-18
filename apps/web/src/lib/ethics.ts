@@ -19,6 +19,8 @@ export interface EthicsObjection {
   answer: 'changed' | 'stands' | null
   answer_text: string | null
   overrule_reason: string | null
+  // The sponsor who overruled it (item 11.5).
+  overrule_actor_name?: string | null
 }
 
 export interface EthicsReview {

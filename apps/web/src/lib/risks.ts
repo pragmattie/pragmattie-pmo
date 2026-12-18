@@ -83,6 +83,8 @@ export interface HistoryEntry {
   action: string
   actor_user_id: number | null
   actor_name: string | null
+  // The person's role, so a decision reads "by {name} ({role})" (item 11.5).
+  actor_role?: string | null
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   created_at: string
@@ -330,6 +332,19 @@ export function canEditRisk(risk: Pick<Risk, 'status'>): boolean {
 export function canCloseRisk(risk: Pick<Risk, 'status'>): boolean {
   return risk.status === 'open' || risk.status === 'accepted'
 }
+
+// Who made a past decision: "{name} ({role})", or "the system" when no person did (item 11.5).
+export function actorText(entry: Pick<HistoryEntry, 'actor_name' | 'actor_role'>): string {
+  if (!entry.actor_name) return 'the system'
+  return entry.actor_role
+    ? `${entry.actor_name} (${label(entry.actor_role).toLowerCase()})`
+    : entry.actor_name
+}
+
+// The hint over Open and Reject on a proposed risk (item 11.5).
+export const OPEN_OR_REJECT_HINT =
+  'Open it to track it, or reject it with a reason. Opening is final: an open risk can be ' +
+  'closed, not rejected.'
 
 export function label(value: string): string {
   return LABELS[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ')

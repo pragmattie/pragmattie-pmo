@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import {
+  actorText,
   AGENT_PROPOSAL,
   agentSuggestion,
   bandColor,
@@ -12,6 +13,7 @@ import {
   type HistoryEntry,
   isAgentProposal,
   label,
+  OPEN_OR_REJECT_HINT,
   type Risk,
   scoreText,
   SUGGESTED_BY_AGENT,
@@ -178,6 +180,9 @@ function describe(entry: HistoryEntry) {
         </v-btn>
       </v-card-actions>
     </v-card>
+    <p v-if="proposed" class="text-body-2 mb-2" data-test="open-or-reject-hint">
+      {{ OPEN_OR_REJECT_HINT }}
+    </p>
     <div v-if="canWrite || canAccept" class="d-flex flex-wrap ga-2 mb-4">
       <v-btn
         v-if="canAccept"
@@ -243,8 +248,7 @@ function describe(entry: HistoryEntry) {
     <v-list density="compact" data-test="history">
       <v-list-item v-for="entry in history" :key="entry.id" class="px-0">
         <v-list-item-title class="text-body-2">
-          {{ label(entry.action) }} (version {{ entry.version }}) by
-          {{ entry.actor_name ?? 'the system' }}
+          {{ label(entry.action) }} (version {{ entry.version }}) by {{ actorText(entry) }}
         </v-list-item-title>
         <v-list-item-subtitle>
           {{ new Date(entry.created_at).toLocaleString() }}

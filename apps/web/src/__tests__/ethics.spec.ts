@@ -171,6 +171,25 @@ describe('the ethics review section on a gate', () => {
     expect(wrapper.get('[data-test="ethics-review-1"]').text()).toContain('Sam Reviewer')
   })
 
+  it('names the sponsor who overruled an objection (item 11.5)', async () => {
+    const overruled = review({
+      id: 2,
+      pass_number: 2,
+      objections: [
+        {
+          ...review().objections[0],
+          state: 'overruled',
+          overrule_reason: 'The age bands were tested in the pilot already',
+          overrule_actor_name: 'Jordan Sponsor',
+        },
+      ],
+    })
+    const wrapper = await mountSeat('auditor', seat({ status: 'clear', reviews: [overruled] }))
+    expect(wrapper.get('[data-test="overrule-line"]').text()).toBe(
+      'Overruled by Jordan Sponsor (sponsor): The age bands were tested in the pilot already',
+    )
+  })
+
   it('gives the project manager the answer form', async () => {
     const wrapper = await mountSeat('project_manager')
     expect(wrapper.find('[data-test="ethics-answer-form"]').exists()).toBe(true)
