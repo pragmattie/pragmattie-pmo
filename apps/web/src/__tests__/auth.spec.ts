@@ -272,7 +272,8 @@ describe('session recheck (item 11.4)', () => {
     expect(await auth.recheck({ force: true })).toBe('switched')
     expect(auth.user).toEqual(ADMIN)
     expect(auth.switchedTo).toEqual(ADMIN)
-    expect(auth.switches).toBe(1)
+    // The router rebuilds the page only after it has navigated as the new person.
+    expect(auth.switches).toBe(0)
   })
 
   it('checks at most once every 10 seconds unless forced', async () => {

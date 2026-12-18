@@ -30,7 +30,8 @@ export const useAuthStore = defineStore('auth', {
     sessionExpired: false,
     // Set when a recheck found another person signed in to this browser (item 11.4).
     switchedTo: null as User | null,
-    // Bumped on each switch, so the page in view is rebuilt as the new person.
+    // Bumped by the router once it has reopened the page in view after a switch, so that page is
+    // rebuilt and loads as the new person (never before the guard has checked their role).
     switches: 0,
     lastCheckedAt: 0,
   }),
@@ -67,7 +68,6 @@ export const useAuthStore = defineStore('auth', {
           if (!this.user || me.id === this.user.id) return 'same'
           this.user = me
           this.switchedTo = me
-          this.switches += 1
           return 'switched'
         } catch {
           return 'error'
