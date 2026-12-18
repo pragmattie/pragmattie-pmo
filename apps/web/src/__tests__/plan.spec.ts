@@ -260,7 +260,12 @@ describe('the plan section', () => {
   })
 
   it("shows what v1 never recorded as an info note, not a warning, on an imported project (item 11.2)", async () => {
-    await mountPlan(plan({ missing: [], not_recorded: ['estimate lines', 'reporting plan'] }))
+    await mountPlan(
+      plan({
+        missing: ['No estimate lines', 'No reporting plan'],
+        not_recorded: ['estimate lines', 'reporting plan'],
+      }),
+    )
     expect(find('plan-not-recorded')?.textContent?.trim()).toBe(
       'Not recorded in the v1 import: estimate lines, reporting plan',
     )
