@@ -1,7 +1,8 @@
 import type { Component } from 'vue'
+import type { Router } from 'vue-router'
 import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 
-import { setUnauthorizedHandler } from '../lib/api'
+import { setForbiddenHandler, setUnauthorizedHandler } from '../lib/api'
 import { trackBack } from '../lib/back'
 import { mayOpen, NAV_ITEMS } from '../lib/nav'
 import { safeRedirect } from '../lib/redirect'
@@ -43,6 +44,13 @@ const VIEWS: Record<string, Component> = {
 
 export function hasView(name: string): boolean {
   return name in VIEWS
+}
+
+// Asks the API who is signed in. If another person signed in to this browser since, the current
+// page opens again as them: the guard sends them home if their role cannot open it (item 11.4).
+export async function checkSession(router: Router, force = false) {
+  if ((await useAuthStore().recheck({ force })) !== 'switched') return
+  await router.replace({ path: router.currentRoute.value.fullPath, force: true })
 }
 
 export function makeRouter(memory = false) {
@@ -132,6 +140,10 @@ export function makeRouter(memory = false) {
     if (current.name === 'login') return
     router.push({ name: 'login', query: { redirect: current.fullPath, expired: '1' } })
   })
+
+  // A 403 may mean another person signed in to this browser: check every time, before the page
+  // shows its own error.
+  setForbiddenHandler(() => checkSession(router, true))
 
   return router
 }
