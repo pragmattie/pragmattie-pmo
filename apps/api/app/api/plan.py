@@ -75,8 +75,8 @@ from app.models import (
 )
 from app.models.base import utcnow
 from app.models.plan import AGENT_SOURCE, DUE_DAY_MAX, PERSON_SOURCE
-from app.models.portfolio import CANCELLED
-from app.plans import budget_fit, compute_total, missing, subtotal
+from app.models.portfolio import CANCELLED, is_imported
+from app.plans import V1_NOT_RECORDED, budget_fit, compute_total, missing, subtotal
 from app.projects import STAGE
 from app.schemas.common import DEFAULT_LIMIT, Limit, Offset, Page, paginate
 from app.schemas.plan import (
@@ -237,6 +237,9 @@ def _plan_out(db: Session, plan: ProjectPlan) -> PlanOut:
     total = compute_total(amounts, plan.contingency_pct)
     low = brief.budget_low if brief else None
     high = brief.budget_high if brief else None
+    # An imported project's plan is v1's record and can't be edited (item 11.2): what v1 never
+    # recorded is named as such, not shown as missing.
+    imported = is_imported(project)
     return PlanOut(
         **{name: getattr(plan, name) for name in (*PLAN_FIELDS, "id", "project_id", "version")},
         updated_at=plan.updated_at,
@@ -246,7 +249,8 @@ def _plan_out(db: Session, plan: ProjectPlan) -> PlanOut:
         budget_low=low,
         budget_high=high,
         budget_fit=budget_fit(total, low, high),
-        missing=missing(db, plan),
+        missing=[] if imported else missing(db, plan),
+        not_recorded=list(V1_NOT_RECORDED) if imported else [],
         editable=project.stage == STAGE and project.status != CANCELLED,
     )
 

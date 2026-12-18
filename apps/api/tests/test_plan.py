@@ -315,6 +315,8 @@ def test_a_new_plan_lists_every_gap(web, db, pm):
         "No estimate lines",
         "No reporting plan",
     ]
+    # A native project's plan names nothing as not recorded by v1 (item 11.2).
+    assert _plan(web, project)["not_recorded"] == []
 
 
 def test_a_complete_plan_misses_nothing(web, db, pm, project):

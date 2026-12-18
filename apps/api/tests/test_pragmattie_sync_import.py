@@ -581,3 +581,47 @@ def test_a_native_projects_closure_has_no_lessons_note(db, client, sign_in):
     sign_in(client, db, "auditor")
     body = client.get(f"/api/v1/projects/{project.id}/closure").json()
     assert body["lessons_note"] is None
+
+
+# --- Item 11.2: no live checks shown as failures on the imported project
+
+GATE_PATHS = ("gate", "acceptance-gate", "close-out-gate")
+
+
+def _nothing_shown_as_failing(client: TestClient, project_id: int) -> None:
+    plan = client.get(f"/api/v1/projects/{project_id}/plan").json()
+    assert plan["missing"] == []
+    assert plan["not_recorded"] == ["estimate lines", "reporting plan"]
+    for path in GATE_PATHS:
+        gate = client.get(f"/api/v1/projects/{project_id}/{path}").json()
+        assert gate["criteria"] == [], path
+        assert gate["criteria_checked"] is False, path
+        assert gate["checks_met"] is True, path
+
+
+def test_the_imported_plan_names_what_v1_never_recorded(db, inputs, client, sign_in):
+    result = _import(db, inputs)
+    sign_in(client, db, "auditor")
+    plan = client.get(f"/api/v1/projects/{result.project_id}/plan").json()
+    assert plan["missing"] == []
+    assert plan["not_recorded"] == ["estimate lines", "reporting plan"]
+
+
+def test_the_imported_close_out_gate_runs_no_criteria(db, inputs, client, sign_in):
+    result = _import(db, inputs)
+    sign_in(client, db, "auditor")
+    gate = client.get(f"/api/v1/projects/{result.project_id}/close-out-gate").json()
+    assert gate["criteria"] == []
+    assert not [c for c in gate["criteria"] if c["met"] is False]
+    assert gate["criteria_checked"] is False
+    # A gate v1 decided still shows its decision, without criteria run against it.
+    go_ahead = client.get(f"/api/v1/projects/{result.project_id}/gate").json()
+    assert go_ahead["criteria"] == []
+    assert go_ahead["latest_decision"]["decided_by_v1"] is True
+
+
+def test_after_a_reset_the_imported_project_shows_nothing_missing(db, inputs, client, sign_in):
+    _import(db, inputs)
+    result = _import(db, inputs, reset=True)
+    sign_in(client, db, "auditor")
+    _nothing_shown_as_failing(client, result.project_id)

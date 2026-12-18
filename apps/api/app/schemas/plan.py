@@ -90,6 +90,8 @@ class PlanOut(BaseModel):
     budget_high: MoneyStr | None
     budget_fit: BudgetFit
     missing: list[str]
+    # What v1 never recorded, on an imported project (item 11.2); empty on a native one.
+    not_recorded: list[str] = []
     editable: bool
     version: int
     updated_at: datetime

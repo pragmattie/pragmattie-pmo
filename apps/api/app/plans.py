@@ -28,6 +28,9 @@ NO_DELIVERABLES = "No deliverables"
 NO_MILESTONES = "No milestones"
 NO_ESTIMATE = "No estimate lines"
 NO_REPORTING = "No reporting plan"
+# What v1 never recorded (item 11.2): an imported project's plan names these rather than
+# showing them as missing, since it can't be edited.
+V1_NOT_RECORDED = ("estimate lines", "reporting plan")
 
 
 def new_plan(project_id: int, brief: ProjectBrief | None) -> ProjectPlan:

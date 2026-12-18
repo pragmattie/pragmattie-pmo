@@ -81,7 +81,7 @@ from app.delivery import DELIVERY
 from app.gates import CHECKS_BY_SUBJECT
 from app.models import GateDecision, Project, ProjectPlan, ProjectRequest, User
 from app.models.intake import FINAL_STATUSES
-from app.models.portfolio import CANCELLED
+from app.models.portfolio import CANCELLED, is_imported
 from app.policy import Gate, PolicyError, get_policies
 from app.projects import STAGE as PLANNING
 from app.projects import create_from_request
@@ -784,6 +784,14 @@ def decide_gate(
 # --- The go-ahead gate: a project
 
 
+def _project_criteria(db: Session, gate: Gate, subject: ProjectSubject) -> list[CriterionOut]:
+    """The gate's criteria now, or none on an imported project (item 11.2): its gates are v1's
+    record, so this app's checks aren't run against it."""
+    if is_imported(subject.row):
+        return []
+    return _evaluate(db, gate, subject, {})
+
+
 def _project_out(
     db: Session, gate: Gate, digest: str, subject: ProjectSubject, criteria: list[CriterionOut]
 ) -> ProjectGateOut:
@@ -791,6 +799,7 @@ def _project_out(
     baseline = latest_baseline(db, project.id)
     return ProjectGateOut(
         **_common_out(db, gate, digest, subject, criteria),
+        criteria_checked=not is_imported(project),
         project_id=project.id,
         project_version=project.version,
         project_stage=project.stage,
@@ -808,7 +817,7 @@ def get_project_gate(
 ) -> ProjectGateOut:
     gate, digest = _gate(ProjectSubject)
     subject = ProjectSubject.load(db, project_id)
-    return _project_out(db, gate, digest, subject, _evaluate(db, gate, subject, {}))
+    return _project_out(db, gate, digest, subject, _project_criteria(db, gate, subject))
 
 
 @project_router.post("/{project_id}/gate", response_model=ProjectGateOut)
@@ -840,7 +849,7 @@ def get_acceptance_gate(
 ) -> ProjectGateOut:
     gate, digest = _gate(AcceptanceSubject)
     subject = AcceptanceSubject.load(db, project_id)
-    return _project_out(db, gate, digest, subject, _evaluate(db, gate, subject, {}))
+    return _project_out(db, gate, digest, subject, _project_criteria(db, gate, subject))
 
 
 @project_router.post("/{project_id}/acceptance-gate", response_model=ProjectGateOut)
@@ -872,7 +881,7 @@ def get_close_out_gate(
 ) -> ProjectGateOut:
     gate, digest = _gate(CloseOutSubject)
     subject = CloseOutSubject.load(db, project_id)
-    return _project_out(db, gate, digest, subject, _evaluate(db, gate, subject, {}))
+    return _project_out(db, gate, digest, subject, _project_criteria(db, gate, subject))
 
 
 @project_router.post("/{project_id}/close-out-gate", response_model=ProjectGateOut)
