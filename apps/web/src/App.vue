@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import { waitingText } from './lib/inbox'
 import { mayOpen, menuItemFor, NAV_ITEMS } from './lib/nav'
-import { hasView } from './router'
+import { checkSession, hasView } from './router'
 
 import { useAuthStore } from './stores/auth'
 import { useInboxStore } from './stores/inbox'
@@ -44,6 +44,28 @@ watch(
   { immediate: true },
 )
 onUnmounted(() => inbox.stopPolling())
+
+// Another sign-in in this browser replaces the shared session, so check again when the tab is
+// back in view (throttled in the store).
+function onVisible() {
+  if (!document.hidden) checkSession(router)
+}
+function onFocus() {
+  checkSession(router)
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onFocus)
+})
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('focus', onFocus)
+})
+// "project_manager" reads "Project manager".
+function roleLabel(role: string) {
+  const words = role.replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 
 async function logout() {
   await auth.logout()
@@ -96,7 +118,21 @@ async function logout() {
       </v-list>
     </v-navigation-drawer>
     <v-main :class="{ 'print-bare': printBare }">
-      <router-view />
+      <v-alert
+        v-if="auth.switchedTo"
+        type="warning"
+        variant="tonal"
+        rounded="0"
+        closable
+        class="d-print-none"
+        data-test="session-switched"
+        @click:close="auth.switchedTo = null"
+      >
+        This browser is now signed in as {{ auth.switchedTo.display_name }}
+        ({{ roleLabel(auth.switchedTo.role) }}). Each person needs their own browser profile.
+      </v-alert>
+      <!-- Rebuilt when another person takes over the session, so the page loads as them. -->
+      <router-view :key="auth.switches" />
     </v-main>
     <v-footer
       v-if="!presenting.on"

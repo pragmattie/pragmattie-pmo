@@ -225,3 +225,91 @@ describe('apiFetch', () => {
     expect(headers[1].get('X-CSRF-Token')).toBe('abc123')
   })
 })
+
+describe('session recheck (item 11.4)', () => {
+  const ADMIN = {
+    id: 2,
+    email: 'admin@pmo.example',
+    display_name: 'Max Admin',
+    role: 'admin',
+    actions: ['project:read', 'standards:read'],
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    setUnauthorizedHandler(null)
+    vi.unstubAllGlobals()
+  })
+
+  function signedInStore() {
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
+    auth.user = USER
+    auth.checked = true
+    return auth
+  }
+
+  function meFetch(answer: () => Response) {
+    const mock = vi.fn(async () => answer())
+    vi.stubGlobal('fetch', mock)
+    return mock
+  }
+
+  it('changes nothing when the same person is still signed in', async () => {
+    const auth = signedInStore()
+    const before = auth.user
+    const mock = meFetch(() => json(USER))
+    expect(await auth.recheck({ force: true })).toBe('same')
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(auth.user).toBe(before)
+    expect(auth.switchedTo).toBeNull()
+    expect(auth.switches).toBe(0)
+  })
+
+  it('replaces the user when another person signed in to this browser', async () => {
+    const auth = signedInStore()
+    meFetch(() => json(ADMIN))
+    expect(await auth.recheck({ force: true })).toBe('switched')
+    expect(auth.user).toEqual(ADMIN)
+    expect(auth.switchedTo).toEqual(ADMIN)
+    // The router rebuilds the page only after it has navigated as the new person.
+    expect(auth.switches).toBe(0)
+  })
+
+  it('checks at most once every 10 seconds unless forced', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-18T09:00:00Z'))
+    const auth = signedInStore()
+    const mock = meFetch(() => json(USER))
+    expect(await auth.recheck()).toBe('same')
+    vi.advanceTimersByTime(9_000)
+    expect(await auth.recheck()).toBe('skipped')
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(await auth.recheck({ force: true })).toBe('same')
+    expect(mock).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(10_001)
+    expect(await auth.recheck()).toBe('same')
+    expect(mock).toHaveBeenCalledTimes(3)
+  })
+
+  it('shares one request between overlapping checks', async () => {
+    const auth = signedInStore()
+    const mock = meFetch(() => json(USER))
+    const results = await Promise.all([
+      auth.recheck({ force: true }),
+      auth.recheck({ force: true }),
+    ])
+    expect(results).toEqual(['same', 'same'])
+    expect(mock).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks the session expired on a 401', async () => {
+    const auth = signedInStore()
+    setUnauthorizedHandler(() => auth.markExpired())
+    meFetch(() => json({ detail: 'not signed in' }, 401))
+    expect(await auth.recheck({ force: true })).toBe('signed-out')
+    expect(auth.user).toBeNull()
+    expect(auth.sessionExpired).toBe(true)
+    expect(auth.switchedTo).toBeNull()
+  })
+})
