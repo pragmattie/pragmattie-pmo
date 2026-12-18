@@ -31,6 +31,8 @@ export interface Plan {
   budget_high: string | null
   budget_fit: BudgetFit
   missing: string[]
+  // What v1 never recorded, on an imported project (item 11.2); empty on a native one.
+  not_recorded?: string[]
   editable: boolean
   version: number
   updated_at: string

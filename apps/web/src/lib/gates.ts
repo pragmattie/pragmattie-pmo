@@ -51,6 +51,8 @@ interface GateBase {
   gate: GateInfo
   criteria: GateCriterion[]
   checks_met: boolean
+  // False on an imported project (item 11.2): no criteria are run; the decision is v1's record.
+  criteria_checked?: boolean
   policy_version: string
   latest_decision: GateDecision | null
   // The ethics review seat (item 8.4) on a covered gate of high-impact AI work; null elsewhere.

@@ -378,7 +378,16 @@ watch(editable, async (allowed) => {
         {{ conflict }}
       </v-alert>
       <v-alert
-        v-if="plan.missing.length"
+        v-if="plan.not_recorded?.length"
+        type="info"
+        variant="tonal"
+        class="mb-4"
+        data-test="plan-not-recorded"
+      >
+        Not recorded in the v1 import: {{ plan.not_recorded.join(', ') }}
+      </v-alert>
+      <v-alert
+        v-else-if="plan.missing.length"
         type="warning"
         variant="tonal"
         class="mb-4"

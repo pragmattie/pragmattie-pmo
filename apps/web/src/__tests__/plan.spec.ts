@@ -259,6 +259,15 @@ describe('the plan section', () => {
     expect(find('plan-baselined')).toBeNull()
   })
 
+  it("shows what v1 never recorded as an info note, not a warning, on an imported project (item 11.2)", async () => {
+    await mountPlan(plan({ missing: [], not_recorded: ['estimate lines', 'reporting plan'] }))
+    expect(find('plan-not-recorded')?.textContent?.trim()).toBe(
+      'Not recorded in the v1 import: estimate lines, reporting plan',
+    )
+    expect(find('plan-missing')).toBeNull()
+    expect(findAll('plan-gap')).toHaveLength(0)
+  })
+
   it('says a plan outside planning is changed through change requests', async () => {
     await mountPlan(plan({ editable: false }))
     expect(find('plan-baselined')).not.toBeNull()
