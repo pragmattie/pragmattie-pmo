@@ -468,24 +468,31 @@ def risk_history(
     stmt = decisions_query(agent=AUDIT_AGENT, subject_type=AUDIT_SUBJECT, subject_id=str(risk.id))
     rows, total = paginate(db, stmt, order_by=ORDER_BY, limit=limit, offset=offset)
     actor_ids = {row.actor_user_id for row in rows if row.actor_user_id is not None}
-    names = (
-        dict(db.execute(select(User.id, User.display_name).where(User.id.in_(actor_ids))).all())
+    people = (
+        {
+            p.id: (p.display_name, p.role)
+            for p in db.execute(
+                select(User.id, User.display_name, User.role).where(User.id.in_(actor_ids))
+            )
+        }
         if actor_ids
         else {}
     )
     return Page[RiskHistoryEntry](
-        items=[_history_entry(row, names) for row in rows], total=total, limit=limit, offset=offset
+        items=[_history_entry(row, people) for row in rows], total=total, limit=limit, offset=offset
     )
 
 
-def _history_entry(row: AuditDecision, names: dict[int, str]) -> RiskHistoryEntry:
+def _history_entry(row: AuditDecision, people: dict[int, tuple[str, str]]) -> RiskHistoryEntry:
     action = row.action_taken.get("action") if isinstance(row.action_taken, dict) else None
+    name, role = people.get(row.actor_user_id, (None, None)) if row.actor_user_id else (None, None)
     return RiskHistoryEntry(
         id=row.id,
         version=row.version,
         action=str(action or "change"),
         actor_user_id=row.actor_user_id,
-        actor_name=names.get(row.actor_user_id) if row.actor_user_id is not None else None,
+        actor_name=name,
+        actor_role=role,
         before=row.signals if isinstance(row.signals, dict) else None,
         after=row.output if isinstance(row.output, dict) else None,
         created_at=row.created_at,

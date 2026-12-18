@@ -38,10 +38,13 @@ from sqlalchemy.orm import Session
 from app import acceptance, ethics, orchestrator
 from app import policy as policies
 from app import reports as report_rules
+from app import risks as risk_register
+from app.audit import ORDER_BY
 from app.authz import Action, allowed_actions
 from app.autonomy import AutonomyPolicy
 from app.gates import CHECKS_BY_SUBJECT, GATE_CHECKS
 from app.models import (
+    AuditDecision,
     ChangeRequest,
     Client,
     InboxItem,
@@ -281,7 +284,29 @@ def _gate_facts(db: Session, subject_type: str, subject: Any) -> list[Fact]:
     return facts
 
 
-def _risk_facts(risk: Risk) -> list[Fact]:
+def _escalated_by(db: Session, risk: Risk) -> str | None:
+    """Who escalated the risk to its owner now, as "name (role)", from the latest escalation audit
+    row; None when nobody did (the system re-scored it) or no row is found."""
+    row = db.scalar(
+        select(AuditDecision)
+        .where(
+            AuditDecision.agent == risk_register.AUDIT_AGENT,
+            AuditDecision.subject_type == risk_register.AUDIT_SUBJECT,
+            AuditDecision.subject_id == str(risk.id),
+            AuditDecision.action_taken["action"].as_string() == "escalate",
+        )
+        .order_by(*ORDER_BY)
+        .limit(1)
+    )
+    if row is None or row.actor_user_id is None:
+        return None
+    person = db.get(User, row.actor_user_id)
+    if person is None:
+        return None
+    return f"{person.display_name} ({person.role.replace('_', ' ')})"
+
+
+def _risk_facts(db: Session, risk: Risk) -> list[Fact]:
     facts = [
         Fact("title", "Risk", risk.title),
         Fact("score", "Score", "not scored" if risk.score is None else str(risk.score)),
@@ -293,6 +318,10 @@ def _risk_facts(risk: Risk) -> list[Fact]:
     ]
     if risk.escalated_to:
         facts.append(Fact("escalated_to", "Escalated to", risk.escalated_to.replace("_", " ")))
+        # The decision that sent it there names the person who made it (item 11.5).
+        escalated_by = _escalated_by(db, risk)
+        if escalated_by is not None:
+            facts.append(Fact("escalated_by", "Escalated by", escalated_by))
     suggestion = None
     # Never on a judgement risk: a person scores it, so no agent score is shown beside it (R9).
     if risk.status == "proposed" and risk.score is None and not risk.needs_judgement:
@@ -529,7 +558,7 @@ def facts_for(
         return [Fact("risks", "Risks in the register", str(len(open_risks)))]
     if subject_type == RISK:
         risk = db.get(Risk, subject_id)
-        return [] if risk is None else _risk_facts(risk)
+        return [] if risk is None else _risk_facts(db, risk)
     if subject_type == PROPOSAL:
         proposal = db.get(ProjectProposal, subject_id)
         return [] if proposal is None else _proposal_facts(db, proposal)

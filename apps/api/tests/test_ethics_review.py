@@ -255,6 +255,9 @@ def test_a_sponsors_overrule_with_a_reason_clears_the_seat_and_is_audited(
     ).json()
     assert seat["status"] == "clear"
     assert seat["reviews"][1]["objections"][0]["overrule_reason"] == OVERRULE
+    # The overrule names the sponsor who made it (item 11.5).
+    sponsor_name = db.scalar(select(User.display_name).where(User.role == "sponsor"))
+    assert seat["reviews"][1]["objections"][0]["overrule_actor_name"] == sponsor_name
     db.expire_all()
     row = db.scalar(
         select(AuditDecision)

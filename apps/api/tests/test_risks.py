@@ -550,6 +550,7 @@ def test_history_lists_the_risks_audit_rows_newest_first_with_names(web, db, pm,
     assert [e["action"] for e in page["items"]] == ["close", "update", "escalate", "create"]
     assert [e["version"] for e in page["items"]] == [3, 2, 1, 1]
     assert {e["actor_name"] for e in page["items"]} == {pm.display_name}
+    assert {e["actor_role"] for e in page["items"]} == {"project_manager"}
     create, update = page["items"][3], page["items"][1]
     assert create["before"] is None and create["after"]["title"] == BODY["title"]
     assert (update["before"]["title"], update["after"]["title"]) == (BODY["title"], "Renamed")

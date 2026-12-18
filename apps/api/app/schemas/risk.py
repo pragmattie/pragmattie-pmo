@@ -237,6 +237,8 @@ class RiskHistoryEntry(BaseModel):
     action: str
     actor_user_id: int | None
     actor_name: str | None
+    # The person's role now, so each decision reads "by {name} ({role})" (item 11.5).
+    actor_role: str | None = None
     before: dict[str, Any] | None
     after: dict[str, Any] | None
     created_at: datetime

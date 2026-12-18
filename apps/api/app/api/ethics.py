@@ -124,9 +124,8 @@ def next_reviewer(db: Session, seat: Seat) -> str | None:
 
 
 def seat_out(db: Session, seat: Seat) -> EthicsSeatOut:
-    names = _names(
-        db, User, {r.actor_user_id for r in seat.history if r.actor_user_id}, User.display_name
-    )
+    actor_ids = {r.actor_user_id for r in [*seat.history, *seat.overrules] if r.actor_user_id}
+    names = _names(db, User, actor_ids, User.display_name)
     reviews = []
     for review in seat.history:
         answers = {a.objection_key: a for a in seat.answers if a.review_id == review.id}
@@ -142,6 +141,9 @@ def seat_out(db: Session, seat: Seat) -> EthicsSeatOut:
                     answer=answer.answer if answer else None,
                     answer_text=answer.text if answer else None,
                     overrule_reason=overrule.text if overrule else None,
+                    overrule_actor_name=names.get(overrule.actor_user_id, "a person")
+                    if overrule
+                    else None,
                 )
             )
         simulated = review.reviewer == SIMULATED

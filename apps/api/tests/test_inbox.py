@@ -25,6 +25,7 @@ from test_orchestrator import (
 
 from app import inbox, orchestrator
 from app import policy as policy_module
+from app import risks as risk_register
 from app.autonomy import STEPS, WINDOW
 from app.config import get_settings
 from app.db import engine
@@ -835,6 +836,26 @@ def test_a_judgement_risk_leaves_the_agents_suggestion_out(db):
     assert recommend("score_risk", facts) == (
         "Score it yourself: it needs a person's judgement, so no agent may score it."
     )
+
+
+def test_an_escalated_risk_names_the_person_who_escalated_it(db):
+    # Item 11.5: the escalation is a past decision, so it names the person; "Escalated to" is who
+    # it waits on and keeps the role.
+    second_pm = _user(db, role="project_manager", name="second-pm")
+    risk = _risk(db, _project(db, stage="delivery"), **HIGH_RISK)
+    risk_register.record_escalation(db, risk, actor_user_id=second_pm.id)
+    db.commit()
+    facts = {f.key: f.value for f in inbox.facts_for(db, "accept_risk", "risk", risk.id)}
+    assert facts["escalated_to"] == "sponsor"
+    assert facts["escalated_by"] == f"{second_pm.display_name} (project manager)"
+
+
+def test_an_escalation_by_the_system_names_nobody(db):
+    risk = _risk(db, _project(db, stage="delivery"), **HIGH_RISK)
+    risk_register.record_escalation(db, risk, actor_user_id=None, trigger="orchestrator")
+    db.commit()
+    facts = {f.key for f in inbox.facts_for(db, "accept_risk", "risk", risk.id)}
+    assert "escalated_to" in facts and "escalated_by" not in facts
 
 
 def test_report_flags_have_their_own_recommendations():
