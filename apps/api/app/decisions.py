@@ -319,6 +319,8 @@ class Decision:
     project_name: str | None = None
     request_id: int | None = None
     record: dict[str, Any] = field(default_factory=dict)
+    # A person's role, from their user row (item 11.5); None for anyone else.
+    actor_role: str | None = None
     # Not shown: the person to name, and the order among decisions taken in the same instant.
     actor_user_id: int | None = None
     rank: tuple[int, int] = (0, 0)
@@ -1013,7 +1015,7 @@ def _fill_projects(db: Session, found: list[Decision]) -> None:
 
 
 def _fill_in(db: Session, found: list[Decision]) -> None:
-    """Each decision's project, project name and person's name."""
+    """Each decision's project, project name and person's name and role."""
     _fill_projects(db, found)
     project_ids = {d.project_id for d in found if d.project_id is not None}
     names: dict[int, str] = {}
@@ -1021,10 +1023,10 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
         stmt = select(Project.id, Project.name).where(Project.id.in_(project_ids))
         names = dict(db.execute(stmt).all())
     user_ids = {d.actor_user_id for d in found if d.actor_user_id is not None}
-    people: dict[int, str] = {}
+    people: dict[int, tuple[str, str]] = {}
     if user_ids:
-        stmt = select(User.id, User.display_name).where(User.id.in_(user_ids))
-        people = dict(db.execute(stmt).all())
+        stmt = select(User.id, User.display_name, User.role).where(User.id.in_(user_ids))
+        people = {id_: (name, role) for id_, name, role in db.execute(stmt).all()}
     event_ids = {d.event_id for d in found if d.event_id is not None and d.reason is None}
     reasons: dict[int, str | None] = {}
     if event_ids:
@@ -1035,7 +1037,8 @@ def _fill_in(db: Session, found: list[Decision]) -> None:
     for d in found:
         d.project_name = names.get(d.project_id) if d.project_id is not None else None
         if d.actor_kind == PERSON:
-            d.actor = people.get(d.actor_user_id) or f"Person {d.actor_user_id}"
+            name, d.actor_role = people.get(d.actor_user_id, (None, None))
+            d.actor = name or f"Person {d.actor_user_id}"
         if d.reason is None and d.event_id is not None:
             d.reason = reasons.get(d.event_id)
 

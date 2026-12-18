@@ -43,6 +43,7 @@ function decision(changes: Partial<Decision> = {}): Decision {
     request_id: null,
     actor: 'Dana Sponsor',
     actor_kind: 'person',
+    actor_role: 'sponsor',
     outcome: 'accepted',
     reason: 'Within appetite',
     source_ref: 'audit:1',
@@ -69,6 +70,7 @@ const SIMULATED = decision({
   subject_title: 'Deliverable 21',
   actor: 'Simulated client',
   actor_kind: 'simulated',
+  actor_role: null,
   reason: null,
   source_ref: 'audit:2',
 })
@@ -82,6 +84,7 @@ const V1 = decision({
   subject_title: 'Project 2',
   actor: 'v1 governance',
   actor_kind: 'v1',
+  actor_role: null,
   source_ref: 'audit:3',
 })
 
@@ -94,6 +97,7 @@ const AGENT = decision({
   subject_title: 'Project 2',
   actor: 'Planner agent',
   actor_kind: 'agent',
+  actor_role: null,
   outcome: 'proposed',
   reason: null,
   source_ref: 'audit:4',
@@ -122,6 +126,7 @@ const ETHICS = decision({
   request_id: 6,
   actor: 'Simulated ethics review',
   actor_kind: 'simulated',
+  actor_role: null,
   outcome: 'reviewed',
   reason: null,
   source_ref: 'audit:5',
@@ -229,11 +234,19 @@ describe('decision log filters in the address', () => {
 
 describe('decision log words', () => {
   it('labels simulated and v1 actors so neither is taken for a person', () => {
-    expect(actorText(decision())).toBe('Dana Sponsor')
+    expect(actorText(decision())).toBe('Dana Sponsor (sponsor)')
     expect(actorText(SIMULATED)).toBe('Simulated client (simulated)')
     expect(actorText(V1)).toBe('v1 governance')
     expect(actorText(AGENT)).toBe('Planner agent (agent)')
     expect(actorText(ETHICS)).toBe('Simulated ethics review (simulated)')
+  })
+
+  it('names the person behind a risk decision with their role (item 11.5)', () => {
+    const second = decision({ actor: 'Riley Second PM', actor_role: 'project_manager' })
+    expect(actorText(second)).toBe('Riley Second PM (project manager)')
+    expect(Object.fromEntries(recordFields(second)).Who).toBe('Riley Second PM (project manager)')
+    // A person whose role isn't on record is still named.
+    expect(actorText(decision({ actor_role: null }))).toBe('Dana Sponsor')
   })
 
   it("opens an agent's entry to its inputs, output, model, tokens and cost", () => {
@@ -309,7 +322,7 @@ describe('the decision log page', () => {
     vi.stubGlobal('fetch', signedInAs('auditor'))
     const { wrapper } = await mountAt('/decisions')
     await settled()
-    expect(wrapper.find('[data-test="actor-audit:1"]').text()).toBe('Dana Sponsor')
+    expect(wrapper.find('[data-test="actor-audit:1"]').text()).toBe('Dana Sponsor (sponsor)')
     expect(wrapper.find('[data-test="actor-audit:2"]').text()).toBe('Simulated client (simulated)')
     expect(wrapper.find('[data-test="actor-audit:3"]').text()).toBe('v1 governance')
     expect(wrapper.find('[data-test="actor-audit:4"]').text()).toBe('Planner agent (agent)')

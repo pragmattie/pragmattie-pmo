@@ -76,6 +76,8 @@ class ObjectionOut(BaseModel):
     answer: str | None = None
     answer_text: str | None = None
     overrule_reason: str | None = None
+    # The person who overruled it (item 11.5).
+    overrule_actor_name: str | None = None
 
 
 class ReviewOut(BaseModel):

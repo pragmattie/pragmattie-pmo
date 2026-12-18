@@ -223,6 +223,9 @@ def test_api_filters_by_person_and_names_them(db, client, sign_in):
     names = {item["agent"]: item["actor_name"] for item in items}
     # A person's display name, and null for an agent.
     assert names == {"robot": None, "person": "Pat Example", "self": auditor.display_name}
+    # And their role (item 11.5), null for an agent.
+    roles = {item["agent"]: item["actor_role"] for item in items}
+    assert roles == {"robot": None, "person": "project_manager", "self": "auditor"}
 
     body = client.get("/api/v1/audit", params={"actor_user_id": other.id}).json()
     assert body["total"] == 1

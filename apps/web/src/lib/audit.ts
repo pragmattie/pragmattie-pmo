@@ -27,6 +27,8 @@ export interface AuditRow {
   actor_user_id: number | null
   // The person's display name; null for an agent.
   actor_name: string | null
+  // The person's role (item 11.5); null with `actor_name`.
+  actor_role: string | null
   created_at: string
 }
 

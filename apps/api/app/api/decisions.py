@@ -92,6 +92,7 @@ def _out(d: log.Decision) -> DecisionOut:
         request_id=d.request_id,
         actor=d.actor,
         actor_kind=d.actor_kind,
+        actor_role=d.actor_role,
         outcome=d.outcome,
         reason=d.reason,
         source_ref=d.source_ref,

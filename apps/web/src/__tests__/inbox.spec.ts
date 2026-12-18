@@ -311,6 +311,37 @@ describe('the Inbox page', () => {
     wrapper.unmount()
   })
 
+  it('shows who escalated a risk, by name and role (item 11.5)', async () => {
+    const escalated = entry({
+      id: 30,
+      step: 'accept_risk',
+      subject_type: 'risk',
+      subject_id: 6,
+      subject_title: 'Supplier data arrives late',
+      project_id: 2,
+      project_name: 'Pilot',
+      who: 'sponsor',
+      reason: 'the risk is escalated to the sponsor',
+      facts: [
+        { key: 'escalated_to', label: 'Escalated to', value: 'sponsor', met: null },
+        {
+          key: 'escalated_by',
+          label: 'Escalated by',
+          value: 'Riley Second PM (project manager)',
+          met: null,
+        },
+      ],
+      recommendation: 'Accept it or send it back.',
+    })
+    vi.stubGlobal('fetch', signedInAs('sponsor', [escalated]))
+    const { wrapper } = await mountAt('/inbox')
+    await expandAll(wrapper)
+    const facts = wrapper.get('[data-test="inbox-item-item-30"] [data-test="inbox-facts"]')
+    expect(facts.text()).toContain('Escalated to: sponsor')
+    expect(facts.text()).toContain('Escalated by: Riley Second PM (project manager)')
+    wrapper.unmount()
+  })
+
   it('shows a window action with its time and a Hold button for its role', async () => {
     // Vuetify's dialog reads the visual viewport, which jsdom lacks.
     vi.stubGlobal('visualViewport', new EventTarget())

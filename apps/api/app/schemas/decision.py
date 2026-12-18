@@ -37,6 +37,8 @@ class DecisionOut(BaseModel):
     request_id: int | None
     actor: str
     actor_kind: Literal["person", "agent", "simulated", "v1"]
+    # The person's role (item 11.5); null for an agent, a simulated actor or v1.
+    actor_role: str | None = None
     outcome: str
     reason: str | None
     # Where the decision is recorded: `audit:<row id>`.

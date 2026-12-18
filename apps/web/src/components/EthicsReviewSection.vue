@@ -111,8 +111,8 @@ const overrule = (key: string) =>
           <span v-if="o.answer" class="text-medium-emphasis">
             Answer ({{ o.answer === 'changed' ? 'change made' : 'it stands' }}): {{ o.answer_text }}
           </span>
-          <span v-if="o.overrule_reason" class="text-medium-emphasis">
-            Overruled by the sponsor: {{ o.overrule_reason }}
+          <span v-if="o.overrule_reason" class="text-medium-emphasis" data-test="overrule-line">
+            Overruled by {{ o.overrule_actor_name ?? 'a person' }} (sponsor): {{ o.overrule_reason }}
           </span>
           <div
             v-if="o.state === 'open' && canAnswer && r.pass_number === 1"

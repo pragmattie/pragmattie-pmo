@@ -8,7 +8,7 @@ import type { Gate } from '../lib/gates'
 import type { InboxEntry } from '../lib/inbox'
 import { REQUEST_CONFLICT } from '../lib/intake'
 import type { Proposal } from '../lib/proposals'
-import { CONFLICT_MESSAGE, type Risk } from '../lib/risks'
+import { CONFLICT_MESSAGE, type HistoryEntry, OPEN_OR_REJECT_HINT, type Risk } from '../lib/risks'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
 import { useAuthStore } from '../stores/auth'
@@ -205,6 +205,7 @@ function submittedProposal(contributors: number[]): Proposal {
 }
 
 let proposalShown: Proposal = submittedProposal([])
+let historyShown: HistoryEntry[] = []
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -223,7 +224,7 @@ function fakeApi(decision: string, refusal: { status: number; detail: string }) 
     if (path === '/api/v1/projects/3/risks/6') return json(PROPOSED)
     if (path === '/api/v1/projects/3/risks/heatmap') return json(HEATMAP)
     if (path === '/api/v1/projects/3/risks/6/history') {
-      return json({ items: [], total: 0, limit: 50, offset: 0 })
+      return json({ items: historyShown, total: historyShown.length, limit: 50, offset: 0 })
     }
     if (path === '/api/v1/projects/5/gate') return json({ baseline: null })
     if (path === '/api/v1/projects/5') return json({ id: 5, client_name: 'Northwind Example' })
@@ -288,6 +289,7 @@ function posted(fetchMock: Awaited<ReturnType<typeof mountDecision>>['fetchMock'
 
 afterEach(() => {
   document.body.innerHTML = ''
+  historyShown = []
   vi.unstubAllGlobals()
   vi.stubGlobal('visualViewport', new EventTarget())
 })
@@ -390,5 +392,37 @@ describe('a proposal decision in the inbox', () => {
     expect(find('proposal-return')).toBeNull()
     expect(find('proposal-contributed')?.textContent).toContain('You contributed to this copy')
     expect(posted(fetchMock)).toEqual([])
+  })
+})
+
+describe('a risk decision in the inbox (item 11.5)', () => {
+  it('shows the open-or-reject hint and names the person behind each past decision', async () => {
+    historyShown = [
+      {
+        id: 40,
+        version: 1,
+        action: 'create',
+        actor_user_id: 22,
+        actor_name: 'Riley Second PM',
+        actor_role: 'project_manager',
+        before: null,
+        after: null,
+        created_at: '2026-11-01T09:00:00',
+      },
+    ]
+    const item = entry({
+      step: 'open_low_risk',
+      subject_type: 'risk',
+      subject_id: 6,
+      project_id: 3,
+      project_name: 'Pilot',
+      who: 'project_manager',
+    })
+    await mountDecision('project_manager', item, '/api/v1/projects/3/risks/6/open', {
+      status: 200,
+      detail: '',
+    })
+    expect(find('open-or-reject-hint')?.textContent?.trim()).toBe(OPEN_OR_REJECT_HINT)
+    expect(find('history')?.textContent).toContain('by Riley Second PM (project manager)')
   })
 })

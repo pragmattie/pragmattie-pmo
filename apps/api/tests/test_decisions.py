@@ -456,6 +456,13 @@ def test_one_project_through_each_kind_of_decision(web, db, sign_in):
     assert (flag["outcome"], flag["actor"]) == ("cleared", "Dana Sponsor")
     assert by_kind["client_answer"]["outcome"] == "accepted"
     assert by_kind["risk_acceptance"]["reason"] == "Within appetite"
+    # A person's decision names their role too (item 11.5); nobody else's has one.
+    assert (by_kind["risk_acceptance"]["actor"], by_kind["risk_acceptance"]["actor_role"]) == (
+        "Dana Sponsor",
+        "sponsor",
+    )
+    assert by_kind["agent_draft"]["actor_role"] is None
+    assert by_kind["client_answer"]["actor_role"] is None
     hold = by_kind["agent_hold"]
     assert hold["actor"] == "Pat Manager"
     assert hold["reason"] == "Waiting on the client"
