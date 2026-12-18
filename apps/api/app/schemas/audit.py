@@ -45,6 +45,8 @@ class AuditDecisionOut(BaseModel):
     actor_user_id: int | None
     # The person's display name; null for an agent (or a user no longer on record).
     actor_name: str | None = None
+    # The person's role (item 11.5); null with `actor_name`.
+    actor_role: str | None = None
     created_at: datetime
 
 

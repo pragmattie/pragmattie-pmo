@@ -39,10 +39,15 @@ def get_audit(
         hide_sign_ins=hide_sign_ins,
     )
     rows, total = paginate(db, stmt, order_by=ORDER_BY, limit=limit, offset=offset)
-    # Each person's display name, so a reader of the log need not read the users list.
+    # Each person's display name and role, so a reader of the log need not read the users list.
     actor_ids = {row.actor_user_id for row in rows if row.actor_user_id is not None}
-    names = (
-        dict(db.execute(select(User.id, User.display_name).where(User.id.in_(actor_ids))).all())
+    people = (
+        {
+            id_: (name, role)
+            for id_, name, role in db.execute(
+                select(User.id, User.display_name, User.role).where(User.id.in_(actor_ids))
+            ).all()
+        }
         if actor_ids
         else {}
     )
@@ -50,7 +55,7 @@ def get_audit(
     for row in rows:
         item = AuditDecisionOut.model_validate(row)
         if row.actor_user_id is not None:
-            item.actor_name = names.get(row.actor_user_id)
+            item.actor_name, item.actor_role = people.get(row.actor_user_id, (None, None))
         items.append(item)
     return Page[AuditDecisionOut](items=items, total=total, limit=limit, offset=offset)
 
