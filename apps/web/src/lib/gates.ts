@@ -5,7 +5,7 @@
 // (the gates policy); the web only shows them and hides the decision buttons from roles that
 // can't use them. The API checks everything again.
 
-import type { EthicsSeat } from './ethics'
+import { type EthicsObjection, type EthicsSeat, MIN_OVERRULE_REASON } from './ethics'
 import { call, type Page, type Person } from './risks'
 
 export type GateOutcome = 'pass' | 'return' | 'decline'
@@ -128,6 +128,8 @@ export interface GateDecisionInput {
   criteria: PersonTick[]
   // Only a pass names the new project's project manager; the API refuses one on the others.
   project_manager_id?: number
+  // Only a pass overrules the ethics objections open with the sponsor, a reason each (item 11.6).
+  overrules?: { key: string; reason: string }[]
 }
 
 // The API's limits (app/models/gate.py).
@@ -292,10 +294,37 @@ export function canDecideGate(
   return gate.request_status === 'submitted' && gate.requested_by !== user.id
 }
 
-// Pass needs every automatic check met and every person criterion ticked with a note.
-export function readyToPass(gate: Pick<AnyGate, 'criteria'>, ticks: PersonTick[]): boolean {
+// The ethics review criterion (item 8.4), which the API adds on a covered gate.
+export const ETHICS_CRITERION = 'ethics_review'
+
+// The ethics objections open with the sponsor (item 11.6): the sponsor overrules them, a reason
+// each, as part of Pass. Empty unless the seat is with the sponsor.
+export function overrulable(gate: Pick<AnyGate, 'ethics_review'>): EthicsObjection[] {
+  const seat = gate.ethics_review
+  if (!seat || seat.status !== 'with_sponsor') return []
+  const latest = seat.reviews[seat.reviews.length - 1]
+  return latest?.objections.filter((o) => o.state === 'open') ?? []
+}
+
+// Every objection to overrule has a reason long enough.
+export function overrulesReady(
+  objections: Pick<EthicsObjection, 'key'>[],
+  reasons: Record<string, string>,
+): boolean {
+  return objections.every((o) => (reasons[o.key] ?? '').trim().length >= MIN_OVERRULE_REASON)
+}
+
+// Pass needs every automatic check met and every person criterion ticked with a note. The ethics
+// review criterion also counts when the seat is with the sponsor: Pass overrules its objections.
+export function readyToPass(
+  gate: Pick<AnyGate, 'criteria' | 'ethics_review'>,
+  ticks: PersonTick[],
+): boolean {
+  const overruling = overrulable(gate).length > 0
   return gate.criteria.every((criterion) => {
-    if (criterion.kind === 'check') return criterion.met === true
+    if (criterion.kind === 'check') {
+      return criterion.met === true || (overruling && criterion.id === ETHICS_CRITERION)
+    }
     const tick = ticks.find((t) => t.id === criterion.id)
     return !!tick && tick.met && !!tick.note?.trim()
   })

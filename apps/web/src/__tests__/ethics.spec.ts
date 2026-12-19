@@ -190,13 +190,51 @@ describe('the ethics review section on a gate', () => {
     )
   })
 
-  it('gives the project manager the answer form', async () => {
+  it('explains to the project manager what each objection needs, with the new labels', async () => {
     const wrapper = await mountSeat('project_manager')
-    expect(wrapper.find('[data-test="ethics-answer-form"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="ethics-overrule-form"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="ethics-answer-explain"]').text()).toBe(
+      'The ethics reviewer raised these points. For each one, either change the work and say what ' +
+        'you changed, or explain why it should stand as it is. The reviewer then looks once more; ' +
+        'anything still open goes to the sponsor.',
+    )
+    const form = wrapper.get('[data-test="ethics-answer-form"]')
+    expect(form.get('[data-test="ethics-answer-choice"]').text()).toContain('I changed the work')
+    expect(form.get('[data-test="ethics-answer-text"]').text()).toContain('What I changed')
+    wrapper.findComponent({ name: 'VSelect' }).vm.$emit('update:modelValue', 'stands')
+    await flushPromises()
+    expect(form.get('[data-test="ethics-answer-choice"]').text()).toContain("No change: here's why")
+    expect(form.get('[data-test="ethics-answer-text"]').text()).toContain('Why it stands')
+    expect(wrapper.find('[data-test="ethics-use-pass"]').exists()).toBe(false)
   })
 
-  it('gives the sponsor the overrule form once the re-review keeps an objection', async () => {
+  it('sends the stored answer values, unchanged', async () => {
+    const sent: { path: string; body: unknown }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init: RequestInit = {}) => {
+        const path = new URL(input, 'http://localhost').pathname
+        sent.push({ path, body: JSON.parse(String(init.body)) })
+        return new Response(JSON.stringify(seat({ status: 're_review' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+    const wrapper = await mountSeat('project_manager')
+    wrapper.findComponent({ name: 'VSelect' }).vm.$emit('update:modelValue', 'stands')
+    const text = 'The notice is in the contract already'
+    await wrapper.get('[data-test="ethics-answer-text"] input').setValue(text)
+    await wrapper.get('[data-test="ethics-answer"]').trigger('click')
+    await flushPromises()
+    expect(sent).toEqual([
+      {
+        path: '/api/v1/requests/6/ethics-review/objections/o1/answer',
+        body: { answer: 'stands', text },
+      },
+    ])
+  })
+
+  it('tells the sponsor to use Pass, with no overrule form of its own (item 11.6)', async () => {
     const answered = review({
       objections: [{ ...review().objections[0], state: 'answered', answer: 'stands' }],
     })
@@ -205,32 +243,9 @@ describe('the ethics review section on a gate', () => {
       'sponsor',
       seat({ status: 'with_sponsor', reviews: [answered, again] }),
     )
-    expect(wrapper.find('[data-test="ethics-overrule-form"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="ethics-overrule"]').attributes('disabled')).toBeDefined()
-  })
-
-  it('sends the sponsor\'s overrule with its reason', async () => {
-    const sent: { path: string; body: unknown }[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: string, init: RequestInit = {}) => {
-        const path = new URL(input, 'http://localhost').pathname
-        sent.push({ path, body: JSON.parse(String(init.body)) })
-        return new Response(JSON.stringify(seat({ status: 'clear' })), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }),
-    )
-    const again = review({ id: 2, pass_number: 2 })
-    const wrapper = await mountSeat('sponsor', seat({ status: 'with_sponsor', reviews: [again] }))
-    const reason = 'Age bands are tested in the pilot before any live decision'
-    await wrapper.get('[data-test="ethics-overrule-form"] input').setValue(reason)
-    await wrapper.get('[data-test="ethics-overrule"]').trigger('click')
-    await flushPromises()
-    expect(sent).toEqual([
-      { path: '/api/v1/requests/6/ethics-review/objections/o1/overrule', body: { reason } },
-    ])
-    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.get('[data-test="ethics-use-pass"]').text()).toContain('use Pass below')
+    expect(wrapper.find('[data-test="ethics-overrule-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="ethics-overrule"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="ethics-answer-explain"]').exists()).toBe(false)
   })
 })

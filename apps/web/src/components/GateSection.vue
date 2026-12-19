@@ -14,9 +14,12 @@ import {
   MIN_GATE_REASON,
   outcomeChoices,
   outcomeText,
+  overrulable,
+  overrulesReady,
   type PersonTick,
   readyToPass,
 } from '../lib/gates'
+import { MIN_OVERRULE_REASON } from '../lib/ethics'
 import { ApiError, type Person } from '../lib/risks'
 import EthicsReviewSection from './EthicsReviewSection.vue'
 import { useAuthStore } from '../stores/auth'
@@ -27,6 +30,8 @@ import { useAuthStore } from '../stores/auth'
 // asks for a reason. The ticks stay in the form until a decision is sent, and the API records them
 // with it. The API checks every rule again. `version` reloads the gate when its subject changes.
 // `readOnly`: an imported project's gates are v1's record (item 8.5), never decided here.
+// When the ethics objections are with the sponsor and everything else is met, Pass is allowed: its
+// dialog asks for a reason against each open objection and sends them as `overrules` (item 11.6).
 const props = defineProps<{
   subject: GateSubject
   subjectId: number
@@ -50,6 +55,8 @@ const formError = ref('')
 // Passing a request creates the project, so the sponsor names its project manager.
 const projectManagers = ref<Person[]>([])
 const projectManagerId = ref<number | null>(null)
+// The sponsor's reason against each ethics objection open with them, by objection key.
+const overruleReasons = ref<Record<string, string>>({})
 
 const mayDecide = computed(
   () =>
@@ -60,10 +67,13 @@ const mayDecide = computed(
 const passReady = computed(() => !!gate.value && readyToPass(gate.value, ticks.value))
 const reasonValid = computed(() => reason.value.trim().length >= MIN_GATE_REASON)
 const namesManager = computed(() => props.subject === 'request')
+const overruling = computed(() => (gate.value ? overrulable(gate.value) : []))
 const sendReady = computed(
   () =>
     reasonValid.value &&
-    (outcome.value !== 'pass' || !namesManager.value || projectManagerId.value !== null),
+    (outcome.value !== 'pass' ||
+      ((!namesManager.value || projectManagerId.value !== null) &&
+        overrulesReady(overruling.value, overruleReasons.value))),
 )
 const decision = computed(() => gate.value?.latest_decision ?? null)
 const choices = computed(() => outcomeChoices(props.subject))
@@ -108,6 +118,7 @@ async function ask(value: GateOutcome) {
   reason.value = ''
   formError.value = ''
   projectManagerId.value = null
+  overruleReasons.value = {}
   if (value !== 'pass' || !namesManager.value) return
   try {
     projectManagers.value = (await gateApi.projectManagers()).items
@@ -135,6 +146,14 @@ async function send() {
       criteria,
       ...(choice.value === 'pass' && namesManager.value && projectManagerId.value !== null
         ? { project_manager_id: projectManagerId.value }
+        : {}),
+      ...(choice.value === 'pass' && overruling.value.length
+        ? {
+            overrules: overruling.value.map((o) => ({
+              key: o.key,
+              reason: (overruleReasons.value[o.key] ?? '').trim(),
+            })),
+          }
         : {}),
     })
     outcome.value = null
@@ -283,6 +302,24 @@ async function send() {
               data-test="gate-project-manager"
             />
           </template>
+          <div v-if="outcome === 'pass' && overruling.length" class="mb-2" data-test="gate-overrules">
+            <h4 class="text-subtitle-2 mb-1">Approve despite open objections</h4>
+            <p class="text-caption text-medium-emphasis mb-2">
+              Give your reason against each objection the ethics reviewer still raises.
+            </p>
+            <div v-for="o in overruling" :key="o.key" :data-test="`gate-overrule-${o.key}`">
+              <p class="text-body-2 mb-1">{{ o.point }} <em>Change: {{ o.change }}</em></p>
+              <v-text-field
+                v-model="overruleReasons[o.key]"
+                label="Reason to overrule"
+                density="compact"
+                :hint="`At least ${MIN_OVERRULE_REASON} characters`"
+                persistent-hint
+                class="mb-2"
+                data-test="gate-overrule-reason"
+              />
+            </div>
+          </div>
           <v-textarea
             v-model="reason"
             label="Reason"

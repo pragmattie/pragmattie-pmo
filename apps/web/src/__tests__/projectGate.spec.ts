@@ -320,6 +320,62 @@ describe('the Gate section on the project page', () => {
     expect(find('baseline-total')?.textContent).toContain('11,000.00')
   })
 
+  it('overrules the open ethics objection with its reason as part of Pass (item 11.6)', async () => {
+    const overrule = 'The client legal team signed off the notice'
+    const open = {
+      key: 'o1',
+      point: 'People scored are not told',
+      change: 'Tell them',
+      state: 'open' as const,
+      answer: null,
+      answer_text: null,
+      overrule_reason: null,
+    }
+    const review = {
+      id: 2,
+      pass_number: 2,
+      reviewer: 'person' as const,
+      simulated: false,
+      label: 'Ethics review',
+      actor_user_id: 12,
+      actor_name: 'Sam Reviewer',
+      outcome: 'objections' as const,
+      objections: [open],
+      inputs_hash: 'b'.repeat(64),
+      created_at: '2026-10-02T09:00:00',
+    }
+    const base = gate()
+    const { fetchMock } = await mountAt('sponsor', {
+      gate: {
+        ...base,
+        criteria: [...base.criteria, criterion('ethics_review', 'check', false)],
+        checks_met: false,
+        ethics_review: {
+          gate_id: 'go_ahead',
+          subject_type: 'project',
+          subject_id: 5,
+          applies: true,
+          status: 'with_sponsor',
+          detail: 'Ethics review: 1 objection(s) still open after the re-review, with the sponsor',
+          triggers: ['it is flagged high-impact'],
+          simulated: false,
+          label: 'Ethics review',
+          reviews: [review],
+          next_reviewer: null,
+        },
+      },
+    })
+    await tickAll()
+    await click('gate-pass')
+    expect(find('gate-overrules')?.textContent).toContain('Approve despite open objections')
+    await type(find('gate-reason'), REASON)
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(true)
+    await type(find('gate-overrule-o1'), overrule)
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(false)
+    await click('gate-confirm')
+    expect(decisions(fetchMock)[0].overrules).toEqual([{ key: 'o1', reason: overrule }])
+  })
+
   it('declines with the reason shown and no more buttons', async () => {
     await mountAt('sponsor')
     await click('gate-decline')
