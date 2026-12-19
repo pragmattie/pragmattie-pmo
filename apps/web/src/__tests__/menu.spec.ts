@@ -110,9 +110,39 @@ describe('the menu', () => {
     const view = (): Component => router.currentRoute.value.matched[0].components!.default
     const before = wrapper.findComponent(view()).vm.$.uid
     await wrapper.get('[data-test="nav-agents"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findComponent(view()).vm.$.uid).not.toBe(before))
+    expect(router.currentRoute.value.fullPath).toBe('/agents')
+    wrapper.unmount()
+  })
+
+  it('leaves the page as it is when a guard blocks the click', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/board?show_stopped=true')
+    const view = (): Component => router.currentRoute.value.matched[0].components!.default
+    const before = wrapper.findComponent(view()).vm.$.uid
+    const stop = router.beforeEach(() => false)
+    await wrapper.get('[data-test="nav-decisions"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/board?show_stopped=true')
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(before)
+    stop()
+    wrapper.unmount()
+  })
+
+  it('leaves the page already open as it is when a guard blocks the fresh visit', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/agents')
+    const view = (): Component => router.currentRoute.value.matched[0].components!.default
+    const before = wrapper.findComponent(view()).vm.$.uid
+    const stop = router.beforeEach(() => false)
+    await wrapper.get('[data-test="nav-agents"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/agents')
-    expect(wrapper.findComponent(view()).vm.$.uid).not.toBe(before)
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(before)
+    stop()
+    // The next click with nothing blocking still opens the page afresh.
+    await wrapper.get('[data-test="nav-agents"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findComponent(view()).vm.$.uid).not.toBe(before))
     wrapper.unmount()
   })
 

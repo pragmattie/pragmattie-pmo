@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import { waitingText } from './lib/inbox'
@@ -29,7 +29,7 @@ const current = computed(() => menuItemFor(route.name as string | undefined))
 // The inbox dot shows while anything waits on the signed-in person; its label keeps the count.
 const waiting = computed(() => inbox.count ?? 0)
 // A menu click is a fresh visit to that section's front page (item 11.8): the page is rebuilt
-// once the navigation ends, even when it is the page already open, so no filter, drawer or
+// once the navigation goes through, even when it is the page already open, so no filter, drawer or
 // expanded item stays. The count changes in the same tick as the route, so the page builds once.
 const menuVisits = ref(0)
 let menuClicked = false
@@ -39,10 +39,18 @@ function menuClick(event: MouseEvent | KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || button !== 0) return
   menuClicked = true
 }
-const stopMenuVisits = router.afterEach(() => {
+const stopMenuVisits = router.afterEach((to, _from, failure) => {
   if (!menuClicked) return
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+    // The page already open: no guard ran, so visit it again with its own guards asked first
+    // (unsaved edits); this pass ends here and the forced visit decides.
+    router.replace({ path: to.path, query: to.query, hash: to.hash, force: true })
+    return
+  }
   menuClicked = false
-  menuVisits.value += 1
+  // Only a navigation that went through rebuilds the page: one a guard cancelled (Cancel in
+  // "Save your edits first?") or another navigation overtook leaves the page and its edits.
+  if (!failure) menuVisits.value += 1
 })
 onUnmounted(stopMenuVisits)
 // The offer page prints as one slide, without the header, menu or footer (item 10.3).

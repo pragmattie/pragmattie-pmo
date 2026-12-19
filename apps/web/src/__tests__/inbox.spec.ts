@@ -536,8 +536,8 @@ describe('the Inbox address and menu item', () => {
     await flushPromises()
     expect(expanded(wrapper)).toEqual(['inbox-item-window-9'])
     await wrapper.get('[data-test="nav-inbox"]').trigger('click')
-    await flushPromises()
-    expect(expanded(wrapper)).toEqual([])
+    // The page already open is visited again once its own guards agree, a few ticks later.
+    await vi.waitFor(() => expect(expanded(wrapper)).toEqual([]))
     wrapper.unmount()
   })
 })

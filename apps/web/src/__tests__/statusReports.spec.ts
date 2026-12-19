@@ -826,6 +826,28 @@ describe('editing a status report (item 11.7)', () => {
     expect(router.currentRoute.value.name).toBe('project')
   })
 
+  it('keeps the page and its edits when a menu click is cancelled (item 11.8)', async () => {
+    const { router } = await mountAt('/projects/5/status-reports?report=31')
+    await type('section-input-summary', 'Pilot live is late.')
+    const box = find('section-input-summary')?.querySelector('textarea')
+
+    await click('nav-projects')
+    expect(find('unsaved-dialog')).not.toBeNull()
+    await click('unsaved-cancel')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/projects/5/status-reports?report=31')
+    // The same page, not one built afresh: the box and its unsaved text are still there.
+    expect(find('section-input-summary')?.querySelector('textarea')).toBe(box)
+    expect(boxText('summary')).toBe('Pilot live is late.')
+    expect(find('edited-summary')?.textContent).toContain('Edited, not saved')
+
+    // Discard lets the menu click go on to the Projects front page.
+    await click('nav-projects')
+    await click('unsaved-discard')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/projects')
+  })
+
   it("asks the browser's own leave warning on reload with unsaved edits", async () => {
     await mountAt('/projects/5/status-reports?report=31')
     const clean = new Event('beforeunload', { cancelable: true })
