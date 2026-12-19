@@ -81,8 +81,11 @@ function ask(): Promise<Answer> {
   })
 }
 
+// Put every box back to the saved text.
 function discard() {
-  showReport(report.value)
+  draftText.value = Object.fromEntries(
+    SECTIONS.map((s) => [s.name, report.value?.sections[s.name] ?? '']),
+  ) as Record<SectionName, string>
 }
 
 // Settle any unsaved edits first; true when the caller may go on.
@@ -140,9 +143,7 @@ function showReport(found: StatusReport | null) {
     agentNames.value[found.id] = SECTIONS.map((s) => s.name).filter((n) => seen.has(n))
   }
   reason.value = ''
-  draftText.value = Object.fromEntries(
-    SECTIONS.map((s) => [s.name, found?.sections[s.name] ?? '']),
-  ) as Record<SectionName, string>
+  discard()
 }
 
 async function loadPeriods() {
