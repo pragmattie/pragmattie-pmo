@@ -95,7 +95,7 @@ const crumbs = computed(() => [
 // Close). An unknown risk, or one on another project, opens no drawer and shows no error.
 let wantedRisk: number | null = null
 const people = ref<Person[]>([])
-// The policy's labelled probability and impact scales for the form; bare numbers until loaded.
+// The policy's labeled probability and impact scales for the form; bare numbers until loaded.
 const scales = ref<RiskScales | null>(null)
 const pageError = ref('')
 

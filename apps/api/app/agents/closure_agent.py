@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 
 from app import closure
 from app import reports as rules
+from app.agents import AMERICAN_ENGLISH
 from app.agents.intake_agent import AUDIT_TRIES, COST_PLACES, MAX_ERROR, MAX_REPLY, PER_MTOK
 from app.agents.risk_agent import (
     AgentError,
@@ -84,7 +85,7 @@ from app.models.report import PUBLISHED
 
 AGENT = "closure_agent"
 AUDIT_SUBJECT = closure.SUBJECT
-PROMPT_VERSION = "closure-agent-2026-11-16.2"
+PROMPT_VERSION = "closure-agent-2026-12-19.1"
 
 MAX_LESSONS = 5
 REPORTS_MAX = 6
@@ -164,7 +165,9 @@ Lessons: at most {MAX_LESSONS}, each from something in the records (a change, a 
 a risk, a gate decision, a status report). For each, a category (scope, schedule, cost, risk, \
 people or ai), what happened, and what we would do again or differently (at least one of the \
 two). Never repeat a lesson already on the project, and never write a digit in a lesson either. \
-Where the records don't explain something, don't guess: say the reason isn't recorded."""
+Where the records don't explain something, don't guess: say the reason isn't recorded.
+
+{AMERICAN_ENGLISH}"""
 
 
 @dataclass

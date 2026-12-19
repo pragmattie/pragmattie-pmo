@@ -282,7 +282,7 @@ export function canEditReadiness(request: Pick<ProjectRequest, 'status'>, canWri
   return canWrite && request.status === 'draft'
 }
 
-// The Vuetify colour of a rating chip.
+// The Vuetify color of a rating chip.
 export function ratingColor(rating: Rating | 'unrated' | null): string {
   if (rating === 'green') return 'success'
   if (rating === 'yellow') return 'warning'

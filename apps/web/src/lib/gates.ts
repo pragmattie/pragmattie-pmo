@@ -191,9 +191,9 @@ const CHOICES: Record<GateSubject, OutcomeChoice[]> = {
       value: 'decline',
       title: 'Decline',
       color: 'error',
-      done: 'Project declined and cancelled.',
+      done: 'Project declined and canceled.',
       explain:
-        "A declined project is cancelled: its plan, proposal and gate can't change after this.",
+        "A declined project is canceled: its plan, proposal and gate can't change after this.",
     },
   ],
   acceptance: [
@@ -217,8 +217,8 @@ const CHOICES: Record<GateSubject, OutcomeChoice[]> = {
       value: 'decline',
       title: 'Decline',
       color: 'error',
-      done: 'Project declined and cancelled.',
-      explain: "A declined project is cancelled: it can't be passed to closure after this.",
+      done: 'Project declined and canceled.',
+      explain: "A declined project is canceled: it can't be passed to closure after this.",
     },
   ],
   close_out: [
@@ -242,8 +242,8 @@ const CHOICES: Record<GateSubject, OutcomeChoice[]> = {
       value: 'decline',
       title: 'Decline',
       color: 'error',
-      done: 'Project declined and cancelled.',
-      explain: "A declined project is cancelled: it can't be closed at the gate after this.",
+      done: 'Project declined and canceled.',
+      explain: "A declined project is canceled: it can't be closed at the gate after this.",
     },
   ],
 }
@@ -277,7 +277,7 @@ export function outcomeText(outcome: GateOutcome, subject: GateSubject = 'reques
 // The decision buttons: a role holding gate:decide that the gate lists, on a subject that can be
 // decided now and isn't the person's own: a submitted request they didn't raise, or a project at
 // the gate's from stage (planning for the go-ahead gate, delivery for the acceptance gate), not
-// cancelled, that they don't manage.
+// canceled, that they don't manage.
 export function canDecideGate(
   gate: AnyGate,
   user: { id: number; role: string } | null,

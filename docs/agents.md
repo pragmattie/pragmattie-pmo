@@ -52,7 +52,7 @@ key comes only from `ANTHROPIC_API_KEY`.
 
 **Record.** Every run that calls Claude writes one `pmo_audit` row, agent `risk_agent`, subject the
 project, success or failure: model, prompt version, tokens, cost, the proposals, what code dropped
-and why, what it adjusted (clamped scores, judgement risks left unscored) and the ids of risks it
+and why, what it adjusted (clamped scores, judgment risks left unscored) and the ids of risks it
 saved. A failed run (an API error, output that isn't valid JSON or stopped early) is a 502, saves
 no risk and records the error. A dry run or a refused run calls nothing and records nothing.
 
@@ -86,7 +86,7 @@ The opening row has `trigger = orchestrator`, `window_minutes` and `suggested_au
 or High suggestion is an inbox item for the project manager to open it or change the score, since
 opening it escalates it to the sponsor. A person's own score always wins over a suggestion.
 A person's edit to the title, cause or effect clears the suggestion in the same write (the edit's
-audit row records it as `suggestion_cleared`), so a pending window is cancelled or skips and
+audit row records it as `suggestion_cleared`), so a pending window is canceled or skips and
 `score_risk` is planned again for the new text. A risk marked `needs_judgement` never shows an
 agent score: the inbox and the risk page leave the suggestion out.
 
@@ -235,7 +235,7 @@ run or a refused run calls nothing; a refused run is recorded as a person's refu
 ## Planner agent
 
 Code: `apps/api/app/agents/planner_agent.py`. Run by `POST /api/v1/projects/{id}/plan/draft`
-(`project:write`, a project in planning that isn't cancelled), and by the orchestrator's
+(`project:write`, a project in planning that isn't canceled), and by the orchestrator's
 `draft_plan` step, which calls the same code.
 
 **What it reads.** One project's brief (purpose, objectives, scope in and out, wanted-by date,
@@ -291,7 +291,7 @@ through the go-ahead gate.
 
 **Modes.** `off` refuses (409, audited) and calls nothing. `shadow` calls Claude and returns the
 draft without saving it. `enforce` saves it as above. `?dry_run=true` returns the exact request
-and a cost ceiling and calls nothing. A project that isn't in planning, or is cancelled, is
+and a cost ceiling and calls nothing. A project that isn't in planning, or is canceled, is
 refused (409, audited).
 
 **Model.** `PLANNER_AGENT_MODEL`, default `claude-sonnet-5-5`. One call per run, with the JSON
@@ -411,7 +411,7 @@ re-review, its earlier objections with the project manager's answers. No people'
 
 **What it may write.** Only in `AGENT_MODE=enforce` with the orchestrator enforcing: one review
 row (no objection, or objections each with what to change), reviewer `simulated` and no user, and
-one audit row per run (agent `ethics_reviewer_agent`). Everything it records is labelled
+one audit row per run (agent `ethics_reviewer_agent`). Everything it records is labeled
 "Simulated ethics review" on the gate page, in the inbox, on the board and in the decision log.
 
 **What it never does.** Answer or overrule an objection, tick or decide a gate, or review while an
@@ -440,7 +440,7 @@ pass. It runs locally only. It is not an agent itself: it calls no model, and mo
 the agents and people as the autonomy policy (`policies/autonomy.yaml`) says.
 
 **What it reads.** Every open request (`draft` or `submitted`), every project in planning or
-delivery that isn't cancelled, and their risks, proposals and change requests, as they are now;
+delivery that isn't canceled, and their risks, proposals and change requests, as they are now;
 the autonomy policy, the risk policy (for a risk's band) and the go-ahead gate's checks. From
 these the next-step engine (`next_steps`, rules only) gives each subject's next steps: a step id,
 a plain reason ("the plan is incomplete: ...", "the proposal is approved and waiting to be sent"),
@@ -458,13 +458,13 @@ board use the same function.
 
 A step whose agent isn't built, has no action yet ("no agent does this yet"), is switched off in
 the policy, or can't run because `AGENT_MODE` isn't `enforce`, goes to a person instead. So does a
-`score_risk` step for a risk marked as needing judgement, and an agent step that already ran once
+`score_risk` step for a risk marked as needing judgment, and an agent step that already ran once
 but is still open. A step already done, pending or in the inbox is not repeated.
 
 An inbox item opened only because the agent couldn't act (switched off, not built, or `AGENT_MODE`
 not `enforce`) gives way once it can: the next pass that finds the step's agent available again
 cancels the item ("agent available again", with when) and handles the step as normal. Items opened
-for any other reason (a person step, a hold, a judgement call, retries used up) stay open.
+for any other reason (a person step, a hold, a judgment call, retries used up) stay open.
 
 **Status reports (item 7.4).** For a project in delivery, `draft_status_report` applies once
 today is on or after the latest period's due day and that period has no report: the step creates
@@ -492,7 +492,7 @@ and each close.
 answer. For a simulated client, the simulated client answers after `SIMULATED_CLIENT_DELAY_MINUTES`
 with `agents.simulated_client.acceptance_answer` (`accepted`, or `not_accepted` with a fixed "what
 is missing" that says it is simulated); its answer is `source = simulated`, has no person, and is
-labelled "Simulated client" wherever it shows. A real client's answer goes to the project
+labeled "Simulated client" wherever it shows. A real client's answer goes to the project
 manager's inbox to record, and a project with no client goes to the sponsor, who accepts. When
 every code check of the acceptance gate is met for a project in delivery (every deliverable in the
 latest baseline accepted, every milestone reached, no change request waiting, no open escalation
@@ -534,7 +534,7 @@ switching from `enforce` to `shadow` records each step once. `enforce` acts as a
   time its wait reason becomes a cap, the pass writes one `skipped` row with the step and the cap;
   later passes that leave it waiting for the same cap write nothing.
 - An agent step that fails is retried at most 3 times, 5 minutes apart; then its action is
-  cancelled and the step goes to a person.
+  canceled and the step goes to a person.
 - Only one pass runs at a time: a pass takes a lease (15 minutes) first and gives up when another
   pass holds it. It renews the lease before each agent call, so a long pass keeps it. If another
   pass has taken the lease over, the pass stops: before a call, it records the step as `skipped`
@@ -596,7 +596,7 @@ the request's or project's page, where a person acts.
 gate (a submitted request whose approval gate checks are all met), Planning, Go-ahead gate (a
 planning project whose next steps include its gate, which the orchestrator gives only when every
 go-ahead check is met), Delivery, Closure, Closed. An approved request is shown as the project
-its approval made. Declined and withdrawn requests and cancelled projects are hidden unless
+its approval made. Declined and withdrawn requests and canceled projects are hidden unless
 `show_stopped=true`; then they sit in their stage's column, marked stopped, and count in no
 value, risk or decision total.
 
@@ -606,7 +606,7 @@ agent step), "Agent will submit the proposal at 14:20 UTC unless held" (a window
 appears once a pass has started the window), "Waiting on the sponsor: go-ahead gate" (a person
 step). An agent step a person held, or whose retries are used up, has an open inbox item and
 waits on a person. A card a person holds has a solid gold edge; one an agent holds a dashed teal
-edge. A step the simulated client takes is labelled simulated.
+edge. A step the simulated client takes is labeled simulated.
 
 **Money and the summary.** A plan total is the estimate lines plus contingency, computed in code
 as on the plan page, against the brief's top budget (a request shows its own top budget). The

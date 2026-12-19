@@ -4,7 +4,7 @@ existing tables. Nothing is stored, and nothing is worked out a second way: each
 the function the project's own pages and the board already use.
 
 - **Rows** are grouped by stage (planning, delivery, closure, closed), then by name and id, so
-  pages are stable. Cancelled projects are stopped: hidden unless asked for, and in no total.
+  pages are stable. Canceled projects are stopped: hidden unless asked for, and in no total.
 - **Health** is the latest published status report's overall rating and its age in days, as the
   board shows it (`board.cards`). Only published reports count, for every role, so a sponsor's
   row never shows a draft.

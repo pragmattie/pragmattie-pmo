@@ -230,7 +230,7 @@ class PlanDraftDropped(BaseModel):
 class PlanDraftChanged(BaseModel):
     part: str
     what: str
-    # "from" is a keyword, so the field is `before` and serialised as "from".
+    # "from" is a keyword, so the field is `before` and serialized as "from".
     before: str = Field(alias="from", serialization_alias="from")
     after: str = Field(alias="to", serialization_alias="to")
 

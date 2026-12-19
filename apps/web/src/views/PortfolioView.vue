@@ -191,7 +191,7 @@ const shownStages = computed(() =>
         />
         <v-switch
           :model-value="filters.show_stopped"
-          label="Show cancelled"
+          label="Show canceled"
           density="compact"
           hide-details
           color="primary"
@@ -264,7 +264,7 @@ const shownStages = computed(() =>
                     Imported
                   </v-chip>
                   <v-chip v-if="row.stopped" size="x-small" color="grey" data-test="row-stopped">
-                    Cancelled
+                    Canceled
                   </v-chip>
                   <v-chip
                     v-for="reason in row.attention"

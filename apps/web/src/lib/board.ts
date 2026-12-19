@@ -148,7 +148,7 @@ export function knownFilters(filters: BoardFilters, board: Board): BoardFilters 
   return { ...filters, client_id: client, project_manager: manager }
 }
 
-// The health chip's colour, from the project's status.
+// The health chip's color, from the project's status.
 const HEALTH_COLORS: Record<string, string> = {
   on_track: 'success',
   at_risk: 'warning',
@@ -284,7 +284,7 @@ export const boardApi = {
 }
 
 // A card whose ethics review step the simulated ethics reviewer takes, or whose open objections it
-// raised (item 8.4): labelled "Simulated ethics review", never "Simulated client".
+// raised (item 8.4): labeled "Simulated ethics review", never "Simulated client".
 export function ethicsSimulated(card: Pick<Card, 'waiting'>): boolean {
   return card.waiting.some((w) => w.step === 'ethics_review' && w.simulated)
 }

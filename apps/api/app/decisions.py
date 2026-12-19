@@ -204,7 +204,7 @@ AUDIT_RULES: dict[str, dict[str, Rule]] = {
         "hold": Rule("agent_hold", "Held an agent's step", "held"),
     },
     # The ethics review seat (item 8.4): a person's review, answer or overrule; the simulated
-    # ethics reviewer's reviews are its own agent's rows, labelled simulated.
+    # ethics reviewer's reviews are its own agent's rows, labeled simulated.
     "ethics_review": {
         "review": Rule("ethics_review", "Recorded the ethics review at the {gate}", "reviewed"),
         "objection_answered": Rule(

@@ -3,7 +3,7 @@
 `GET /board` (`project:read`) is every request and project as a card in a column by stage, with
 what each is waiting on from the orchestrator's next steps and a summary, computed fresh from
 the existing tables on each read (`app.board`). Filters: `client_id`, `project_manager`,
-`waiting` (`person` or `agent`), and `show_stopped` for declined, withdrawn and cancelled items.
+`waiting` (`person` or `agent`), and `show_stopped` for declined, withdrawn and canceled items.
 
 It is one view of the whole portfolio, not a list, so it is not paged: every column is in a
 stable order (requests, then projects, each by id). It decides and changes nothing.

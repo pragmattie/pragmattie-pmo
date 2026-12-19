@@ -131,7 +131,7 @@ def is_imported(project: Project | None) -> bool:
 
 
 def is_live(project: Project | None) -> bool:
-    """Whether the project is live: native, not cancelled, and in planning or delivery. The
+    """Whether the project is live: native, not canceled, and in planning or delivery. The
     orchestrator and the simulated client (item 6.8) both act only on a live project."""
     return (
         project is not None

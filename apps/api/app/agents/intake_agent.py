@@ -40,6 +40,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.agents import AMERICAN_ENGLISH
 from app.agents.risk_agent import (
     AgentError,
     ClaudeClient,
@@ -72,7 +73,7 @@ from app.models.intake import (
 
 AGENT = "intake_agent"
 AUDIT_SUBJECT = "project_request"
-PROMPT_VERSION = "intake-agent-2026-11-03.1"
+PROMPT_VERSION = "intake-agent-2026-12-19.1"
 
 CONCERNS = ("none", "ethical", "legal", "reputational")
 # Model text is kept shorter than the column, so code can add its own sentence to a note.
@@ -194,7 +195,9 @@ enough). For each:
 - note: why, from the request's own data. If you see an ethical, legal or reputational concern, \
 say so here, set concern to it, and say that a person must judge it; otherwise concern is "none".
 - actions: for a yellow area, at most {ACTIONS_MAX} short things to do before it is ready. Never \
-name an owner or a date: a person adds them."""
+name an owner or a date: a person adds them.
+
+{AMERICAN_ENGLISH}"""
 
 
 @dataclass(frozen=True)

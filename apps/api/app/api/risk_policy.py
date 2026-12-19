@@ -1,7 +1,7 @@
 """The risk policy's scoring scales, read-only: `GET /api/v1/risk-policy/scales` (`project:read`).
 
 Each probability and impact level from the risk policy file, with its number, label and
-definition, so a person scores a risk on labelled levels rather than a bare 1 to 5. An impact
+definition, so a person scores a risk on labeled levels rather than a bare 1 to 5. An impact
 level's definition joins its schedule, cost and quality effects. If the policy can't be loaded the
 answer is a 503.
 """

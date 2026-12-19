@@ -50,6 +50,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import reports as rules
+from app.agents import AMERICAN_ENGLISH
 from app.agents.intake_agent import AUDIT_TRIES, COST_PLACES, MAX_ERROR, MAX_REPLY, PER_MTOK
 from app.agents.risk_agent import (
     AgentError,
@@ -75,7 +76,7 @@ from app.plans import milestones_of
 
 AGENT = "status_report_agent"
 AUDIT_SUBJECT = "status_report"
-PROMPT_VERSION = "status-report-agent-2026-11-12.1"
+PROMPT_VERSION = "status-report-agent-2026-12-19.1"
 
 NOT_DRAFT = "the report is no longer a draft"
 PERSON_OWNS = "a person has edited or confirmed it"
@@ -132,7 +133,9 @@ figures show. Where the records don't explain something (for example why a miles
 or what a change was for), don't guess: say that the reason isn't recorded, and put it under \
 issues, or under decisions if the sponsor must decide, for the project manager to fill in. \
 Keep a section a person has already written in mind, and don't contradict it. Use the previous \
-report only for continuity."""
+report only for continuity.
+
+{AMERICAN_ENGLISH}"""
 
 
 @dataclass

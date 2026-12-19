@@ -60,7 +60,7 @@ class RiskFields(BaseModel):
             raise ValueError(f"a {self.kind}'s response must be one of: {allowed}")
         if (self.probability is None) != (self.impact is None):
             raise ValueError("set probability and impact together")
-        # Only a risk that needs a person's judgement may wait for a score.
+        # Only a risk that needs a person's judgment may wait for a score.
         if self.probability is None and not self.needs_judgement:
             raise ValueError("probability and impact are required unless needs_judgement is set")
         return self
@@ -221,7 +221,7 @@ class BandTotal(BaseModel):
 class RiskHeatmap(BaseModel):
     """Open risks by probability and impact, every cell present (25), plus totals per band in the
     policy's order (lowest first). `unscored` counts open risks still waiting for a person's
-    judgement, which have no cell."""
+    judgment, which have no cell."""
 
     kind: str | None
     cells: list[HeatCell]
@@ -304,7 +304,7 @@ class RiskSuggestion(BaseModel):
 
 
 class SuggestedScore(BaseModel):
-    """The risk agent's score for one risk, as code kept it. A judgement other than `none` has no
+    """The risk agent's score for one risk, as code kept it. A judgment other than `none` has no
     probability, impact, score or band: a person scores that risk."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -324,7 +324,7 @@ class RiskScoreSuggestion(BaseModel):
 
     A dry run has `request` and `cost_ceiling_usd` and nothing else is called or saved. A real
     run has the suggestion, what code adjusted, its tokens, cost and audit row, and the risk as it
-    now stands. `saved` is true only in `enforce` with no judgement: the suggestion is then on the
+    now stands. `saved` is true only in `enforce` with no judgment: the suggestion is then on the
     risk's `suggested_*` fields, and its real score is unchanged."""
 
     mode: Literal["shadow", "enforce"]

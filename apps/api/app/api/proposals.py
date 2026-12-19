@@ -46,7 +46,7 @@ Every write carries the proposal's `version`; a stale one is a 409. Each change 
 role without the right, the caller's own submission, a stale version, a wrong status, open flags
 or a second create), is one audit row too (`status: rejected`), and changes nothing. A refusal
 before the project has a proposal is recorded against the project (subject type `project`).
-A cancelled project (declined at the go-ahead gate, item 5.4) takes no proposal writes: each one is
+A canceled project (declined at the go-ahead gate, item 5.4) takes no proposal writes: each one is
 a refused 409, recorded. These routes need a signed-in person, so no agent can approve or mark
 sent, and every event a route records has its person (`source = person`).
 
@@ -144,7 +144,7 @@ NOT_DRAFT_AGENT = "the proposal agent drafts only for a draft proposal"
 AGENT_FAILED = "the proposal agent could not finish; the failed run is recorded in the audit trail"
 CONFIRM_NOT_DRAFT = "a section can be confirmed only on a draft proposal"
 NOT_AGENT_DRAFT = "this section is not an agent draft waiting for review"
-CANCELLED_PROJECT = "this project is cancelled, so its proposal can't change"
+CANCELLED_PROJECT = "this project is canceled, so its proposal can't change"
 
 EDITABLE = ("draft", "submitted", "approved")
 WITHDRAWABLE = ("draft", "submitted", "approved", "sent")
@@ -340,7 +340,7 @@ def _refusal_recorder(action: str):
 
 
 def _refuse_if_cancelled(db: Session, proposal: ProjectProposal, user: User, action: str) -> None:
-    """A cancelled project (declined at the go-ahead gate, item 5.4) takes no proposal writes."""
+    """A canceled project (declined at the go-ahead gate, item 5.4) takes no proposal writes."""
     if db.get(Project, proposal.project_id).status == CANCELLED:
         raise _refuse(
             db,

@@ -61,16 +61,16 @@ a person, and the decisions in R1 can only be a person's. 6.2 the orchestrator: 
 and project's next step, runs what the policy allows and hands the rest to a person. 6.3 the
 decision inbox. 6.4 the portfolio board: every request and project by stage, and what each is
 waiting on. 6.5 the planner agent. 6.6 editing the plan in the web. 6.7 risk scoring by the agent.
-6.8 proposal automation and a simulated client, always labelled simulated; a person still approves
+6.8 proposal automation and a simulated client, always labeled simulated; a person still approves
 and sends. 6.9 demo data for the agentic flow.
 
 **P7 Delivery and closure.** Specs approved by Geoff on 2026-11-11; eight items.
-7.1 audit filters, labelled scales and small fixes. 7.2 delivery progress: milestones, deliverables
+7.1 audit filters, labeled scales and small fixes. 7.2 delivery progress: milestones, deliverables
 and spend against the baseline. 7.3 status reports: figures with a source for every number, rated
 from the reporting policy; the project manager publishes and sponsors see only published ones.
 7.4 the status report agent drafts each period's text and never publishes. 7.5 the executive view
 and the overdue and unread report flags. 7.6 deliverable acceptance and the acceptance gate, with a
-simulated client always labelled simulated. 7.7 the closure report, benefits measured by a person,
+simulated client always labeled simulated. 7.7 the closure report, benefits measured by a person,
 lessons that feed the risk agent's suggestions, and the close-out gate. 7.8 demo data for delivery
 and closure.
 
@@ -78,7 +78,7 @@ and closure.
 across projects. 8.2 PragMattie Sync as the live project, imported from its exported record. 8.3 the
 agent registry: each agent's purpose, limits, owner, mode, run history and an off switch (R2, R4).
 8.4 one decision log across intake, risks, gates and reports. 8.5 the simulated ethics reviewer seat
-on gates for high-impact AI work, always labelled simulated.
+on gates for high-impact AI work, always labeled simulated.
 
 **P9 Follow-ups.** Built: 9.1 seeded history names real subject ids, with a seed-run table.
 9.2 the decision log filtered in SQL. 9.3 the agent registry's holds in SQL, each run linked to its

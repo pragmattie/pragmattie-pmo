@@ -9,7 +9,7 @@ Limits (also in docs/agents.md, "Simulated ethics reviewer"):
 - **May write**, only when `AGENT_MODE` is `enforce` and through the orchestrator: one
   `ethics_reviews` row (reviewer `simulated`, no user: its actor is the simulated reviewer, never
   a person) and one `pmo_audit` row per run (agent `ethics_reviewer_agent`). Everything it records
-  is labelled "Simulated ethics review".
+  is labeled "Simulated ethics review".
 - **Never** answers or overrules an objection, ticks or decides a gate, or reviews while an
   ethics reviewer is on staff (a real reviewer takes the seat; `app.ethics`).
 - **Caps**, enforced in code, never trusted from the model: one Claude call per run;
@@ -33,6 +33,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app import ethics
+from app.agents import AMERICAN_ENGLISH
 from app.agents.intake_agent import COST_PLACES, MAX_ERROR, MAX_REPLY, PER_MTOK
 from app.agents.risk_agent import (
     AgentError,
@@ -46,7 +47,7 @@ from app.config import Settings
 from app.models.ethics import SIMULATED, EthicsReview
 
 AGENT = ethics.AGENT
-PROMPT_VERSION = "ethics-reviewer-agent-2026-12-03.1"
+PROMPT_VERSION = "ethics-reviewer-agent-2026-12-19.1"
 MAX_OBJECTIONS = 5
 TEXT_MAX = 500
 
@@ -73,7 +74,7 @@ OUTPUT_SCHEMA: dict[str, Any] = {
     },
 }
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = f"""\
 You are a simulated ethics reviewer at a consulting practice. A person with the ethics reviewer \
 role is not available, so you review high-impact AI work at a stage gate in their place; your \
 review is always shown as simulated, and people decide what happens next.
@@ -86,7 +87,9 @@ point of view. Otherwise return "objections": each one names a concrete point (f
 to people affected, fairness, privacy, transparency, or human oversight of the AI) and what to \
 change so it is met. On a re-review, the block holds your earlier objections and the project \
 manager's answers: keep an objection only if the answer doesn't meet it. Raise at most 5, and \
-never invent facts that are not in the data."""
+never invent facts that are not in the data.
+
+{AMERICAN_ENGLISH}"""
 
 
 @dataclass(frozen=True)

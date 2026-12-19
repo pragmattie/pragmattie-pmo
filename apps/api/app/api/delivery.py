@@ -28,7 +28,7 @@ stand and what it has spent, recorded so later reports read it from records.
 
 `GET .../delivery` shows each deliverable's acceptance history, every round oldest first.
 
-Every write needs a project in delivery that isn't cancelled (otherwise a 409). None of them
+Every write needs a project in delivery that isn't canceled (otherwise a 409). None of them
 changes the plan or the baseline: dates, scope and cost still change only by a change request.
 Each write is one audit row (agent `delivery`, trigger `human`, the person's id), and so is every
 refused attempt, including a role without `project:write`.
@@ -312,7 +312,7 @@ Answerer = Annotated[
 
 def _locked_project(db: Session, user: User, project_id: int, action: str) -> Project:
     """The project, locked until commit on MySQL so writes on one project take turns, and
-    checked to be in delivery and not cancelled. The guard's read-only transaction ends first,
+    checked to be in delivery and not canceled. The guard's read-only transaction ends first,
     so a write that waited sees what the one before it committed."""
     db.rollback()
     project = _project(db, project_id, for_update=True)

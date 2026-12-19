@@ -214,7 +214,7 @@ onUnmounted(() => {
         />
         <v-switch
           v-model="filters.show_stopped"
-          label="Show declined, withdrawn and cancelled"
+          label="Show declined, withdrawn and canceled"
           density="compact"
           hide-details
           color="primary"

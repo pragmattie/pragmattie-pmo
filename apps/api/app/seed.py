@@ -36,9 +36,9 @@ Both projects that finished came from an approved request with a value case, and
 approval, go-ahead and acceptance gates (and, for the closed one, the close-out gate when the
 gates file has it), decided by the demo sponsor. Every figure in a seeded report is read from the
 seeded records by the same code as any report's, and the checker finds nothing in their text.
-Text written as the agent's is labelled so and reviewed by the project manager, as are the
+Text written as the agent's is labeled so and reviewed by the project manager, as are the
 agent's lessons; the agents didn't run, so no agent audit row is made, and the seed's own audit
-row counts what it labelled.
+row counts what it labeled.
 
 Each original project keeps a few scored risks, AI and ordinary, so every priority band appears;
 each risk's score and band come from the risk policy, as for any risk. Every person, company,
@@ -226,7 +226,7 @@ PROJECTS: tuple[dict[str, Any], ...] = (
         # In delivery, with baseline 1 and a pending change request.
         "seed_key": "project-quillmere-routing",
         "client": "client-quillmere",
-        "name": "Depot Routing Modernisation",
+        "name": "Depot Routing Modernization",
         "stage": "delivery",
         "sponsor": "Odessa Brightwater",
         "sponsor_email": "odessa.brightwater@quillmere-freight.example",
@@ -405,7 +405,7 @@ PLANS: dict[str, dict[str, Any]] = {
         ),
         "lines": (
             ("Delivery team", "people", Decimal("62000.00")),
-            ("Routing service licence", "software", Decimal("18000.00")),
+            ("Routing service license", "software", Decimal("18000.00")),
             ("Depot training", "services", Decimal("20000.00")),
         ),
     },
@@ -620,9 +620,9 @@ ROUTING: dict[str, Any] = {
     "statuses": (READY, READY, "in_progress", "not_started"),
     # (day, spend to date, note); the newest entry is the project's figure.
     "spend": (
-        (3, Decimal("4400.00"), "Team time and the routing licence to the end of week one"),
-        (10, Decimal("9350.00"), "Team time and the routing licence to the end of week two"),
-        (17, Decimal("14300.00"), "Team time and the routing licence to the end of week three"),
+        (3, Decimal("4400.00"), "Team time and the routing license to the end of week one"),
+        (10, Decimal("9350.00"), "Team time and the routing license to the end of week two"),
+        (17, Decimal("14300.00"), "Team time and the routing license to the end of week three"),
     ),
     # The deliverable offered to the simulated client (position), and the day it was offered.
     "offer": (0, 15),
@@ -908,7 +908,7 @@ REQUESTS: tuple[dict[str, Any], ...] = (
         "readiness": {
             "problem": "Yard incidents are logged by hand and the gate queue is timed weekly.",
             "approach": "Camera alerts suit spotting moves; a person decides what to do.",
-            "data": "Day footage from the pilot yard is labelled; night footage is still thin.",
+            "data": "Day footage from the pilot yard is labeled; night footage is still thin.",
         },
         "ratings": {"data": "yellow"},
         "actions": (
@@ -929,7 +929,7 @@ REQUESTS: tuple[dict[str, Any], ...] = (
                 "point": "Night alerts trained on thin night footage may wrongly flag yard staff.",
                 "change": "Label night footage and have a person check every night alert at first.",
             },
-            "answer": "Night footage will be labelled before go-live, and the yard supervisor "
+            "answer": "Night footage will be labeled before go-live, and the yard supervisor "
             "checks every night alert for the pilot's first month.",
         },
     },
@@ -2816,13 +2816,13 @@ def seed(
                 "closure_reports": len(FINISHED),
                 "lessons": sum(len(f["lessons"]) for f in finished),
             },
-            # Text seeded as the agents', labelled so on each row.
+            # Text seeded as the agents', labeled so on each row.
             "agent_labelled": {
                 "status_report_sections": sum(len(r["agent"]) for r in reports),
                 "closure_report_sections": sum(len(f["agent"]) for f in finished),
                 "lessons": sum(1 for f in finished for x in f["lessons"] if x["source"] == "agent"),
             },
-            # Past runs and decisions, labelled as seeded history (item 8.6): a fresh set tagged
+            # Past runs and decisions, labeled as seeded history (item 8.6): a fresh set tagged
             # with this run's id when it writes one; older sets are kept, never rewritten.
             "history_rows": {"written": written, "total": len(history(start))},
             "pragmattie_sync_import": result.imported,

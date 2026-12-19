@@ -57,6 +57,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.agents import AMERICAN_ENGLISH
 from app.audit import record_decision
 from app.config import Settings
 from app.models import AuditDecision, Client, Lesson, Project, ProjectRequest, Risk
@@ -72,7 +73,7 @@ from app.risks import record_risk_change, snapshot
 
 AGENT = "risk_agent"
 AUDIT_SUBJECT = "project"
-PROMPT_VERSION = "risk-agent-2026-11-16.1"
+PROMPT_VERSION = "risk-agent-2026-12-19.1"
 
 MAX_PROPOSALS = 5
 JUDGEMENTS = ("none", "ethical", "reputational")
@@ -169,7 +170,9 @@ otherwise null. Never give an id that isn't in the lessons block.
 
 The lessons are what closed projects learned; use one when it plausibly applies to this \
 project. The risk library shows the kind of risks the practice records; you may suggest \
-others. If no new risk is warranted, return an empty list."""
+others. If no new risk is warranted, return an empty list.
+
+{AMERICAN_ENGLISH}"""
 
 
 class AgentError(RuntimeError):
@@ -735,13 +738,13 @@ def run(
 
 SCORE_TASK = "score"
 SCORE_SUBJECT = "risk"
-SCORE_PROMPT_VERSION = "risk-agent-score-2026-11-09.1"
+SCORE_PROMPT_VERSION = "risk-agent-score-2026-12-19.1"
 
 # Why the agent may not score a risk; checked before any Claude call.
 NOT_PROPOSED = "only a proposed risk can be scored by the risk agent"
 ALREADY_SCORED = "a person has scored this risk, so the risk agent does not"
 NEEDS_JUDGEMENT = (
-    "this risk needs a person's judgement (ethical or reputational), so the risk agent never "
+    "this risk needs a person's judgment (ethical or reputational), so the risk agent never "
     "scores it; a person does"
 )
 
@@ -766,13 +769,13 @@ SCORE_SCHEMA: dict[str, Any] = {
         "judgement": {"type": "string", "enum": list(JUDGEMENTS)},
         "judgement_reason": {
             **_TEXT,
-            "description": 'One sentence when judgement is not "none"; otherwise empty.',
+            "description": "One sentence when the risk needs a person's judgment; otherwise empty.",
         },
     },
 }
 SCORE_KEYS = frozenset(SCORE_SCHEMA["required"])
 
-SCORE_SYSTEM_PROMPT = """\
+SCORE_SYSTEM_PROMPT = f"""\
 You help a project manager at a consulting practice score one proposed risk on the project's \
 risk register. Your score is a suggestion: a person, or a rule the person agreed, decides \
 whether it is used.
@@ -788,7 +791,9 @@ impact is the size of the benefit.
 own data.
 - judgement: "ethical" or "reputational" when the risk is mainly about ethics or reputation and \
 does not fit a number; a person will score it, so say why in judgement_reason. Otherwise "none" \
-and an empty judgement_reason."""
+and an empty judgement_reason.
+
+{AMERICAN_ENGLISH}"""
 
 
 class ScoreRefused(Exception):
@@ -797,7 +802,7 @@ class ScoreRefused(Exception):
 
 @dataclass(frozen=True)
 class Score:
-    """What code kept of the model's answer. A judgement other than `none` has no score."""
+    """What code kept of the model's answer. A judgment other than `none` has no score."""
 
     probability: int | None
     impact: int | None
@@ -821,7 +826,7 @@ class ScoreResult:
 
 
 def score_refusal(risk: Risk) -> str | None:
-    """Why the agent may not score `risk`, or None when it may (R9: never a judgement risk)."""
+    """Why the agent may not score `risk`, or None when it may (R9: never a judgment risk)."""
     if risk.status != "proposed":
         return NOT_PROPOSED
     if risk.needs_judgement:
@@ -996,7 +1001,7 @@ def score(
     run_cost = cost(reply.input_tokens, reply.output_tokens, settings)
     judged = result.judgement != "none"
     try:
-        # The suggestion (or the judgement flag) and the audit rows stand or fall together.
+        # The suggestion (or the judgment flag) and the audit rows stand or fall together.
         with db.begin_nested():
             row = audit(
                 "ok",

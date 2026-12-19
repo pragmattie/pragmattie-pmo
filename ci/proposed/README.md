@@ -87,7 +87,7 @@ Nothing is pending.
 - **`policies/autonomy.yaml`** (item 6.8): one line added, `answer: accepted` under
   `agents.simulated_client`: what the simulated client answers a sent proposal (`accepted`, or
   `declined` for a demo). The loader refuses any other value and used `accepted` while the key
-  was missing, so behaviour is unchanged; the choice is now visible in the policy.
+  was missing, so behavior is unchanged; the choice is now visible in the policy.
 - **`policies/autonomy.yaml`** (item 6.1): for each of the 15 steps in a project's life, whether
   an agent does it (`agent`), an agent does it after a 15-minute window the project manager may
   hold (`window`), or a person does it (`person`), plus an off switch per agent. Starting values:

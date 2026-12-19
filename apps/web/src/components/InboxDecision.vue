@@ -83,7 +83,7 @@ const canAccept = computed(
     !!risk.value &&
     canAcceptRisk(risk.value, auth.user?.role, auth.can('risk:accept'), bands.value),
 )
-// A `score_risk` item, including a risk that needs a person's judgement, is scored in place.
+// A `score_risk` item, including a risk that needs a person's judgment, is scored in place.
 const scoring = computed(
   () =>
     props.entry.step === 'score_risk' &&
@@ -93,7 +93,7 @@ const scoring = computed(
 )
 const probability = ref<number | null>(null)
 const impact = ref<number | null>(null)
-// The policy's labelled scales for the score form.
+// The policy's labeled scales for the score form.
 const scales = ref<RiskScales | null>(null)
 
 // The risk response names its owner, deactivated people included.

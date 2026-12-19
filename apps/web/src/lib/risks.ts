@@ -236,7 +236,7 @@ export interface AgentSuggestion {
 }
 
 // The risk agent's suggested score, shown only while the risk is proposed and has one. Never on a
-// risk that needs a person's judgement: a person scores that one, with no agent score beside it.
+// risk that needs a person's judgment: a person scores that one, with no agent score beside it.
 export function agentSuggestion(risk: Risk): AgentSuggestion | null {
   if (risk.status !== 'proposed' || risk.needs_judgement) return null
   const { suggested_probability: probability, suggested_impact: impact } = risk
@@ -350,7 +350,7 @@ export function label(value: string): string {
   return LABELS[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ')
 }
 
-// The theme colour for a band (`band-low`, `band-medium`, `band-high` in the Vuetify theme).
+// The theme color for a band (`band-low`, `band-medium`, `band-high` in the Vuetify theme).
 export function bandColor(band: string | null | undefined): string {
   return band ? `band-${band.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : 'grey'
 }
