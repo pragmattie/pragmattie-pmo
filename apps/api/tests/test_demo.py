@@ -749,3 +749,14 @@ def test_demo_script_stops_the_orchestrator_around_an_applied_reset_only():
     # The dry run returns before the orchestrator is touched.
     dry = reset[: reset.index("stop orchestrator")]
     assert "if (-not $Apply)" in dry and dry.index("exit") < dry.index("--apply")
+
+
+def test_demo_script_has_no_em_dashes_and_names_the_seeded_demo_users():
+    script = (REPO_ROOT / "docs" / "demo-script.md").read_text(encoding="utf-8")
+    assert "—" not in script
+    users = {u["key"]: u for u in seed.demo_users()}
+    for key in ("project_manager", "sponsor", "auditor", "admin"):
+        assert users[key]["display_name"] in script
+        assert users[key]["email"] in script
+    # One Chrome profile per role, never tabs of one profile (item 11.10).
+    assert "own Chrome profile" in script
