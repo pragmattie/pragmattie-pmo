@@ -1216,3 +1216,31 @@ def test_the_go_ahead_gate_takes_overrules_from_its_own_sponsor_only(web, db, pm
     assert _project_seat(db, pid).status == ethics.CLEAR
     db.expire_all()
     assert db.get(Project, pid).stage == "delivery"
+
+
+def test_an_objection_overruled_twice_is_a_422_and_saves_nothing(
+    web, db, sponsor, request_with_sponsor
+):
+    rid = request_with_sponsor
+    twice = _overrules(o1=OVERRULE, o2=OTHER_OVERRULE) + _overrules(o1=OTHER_OVERRULE)
+    response = _decide(sponsor, rid, overrules=twice)
+    assert response.status_code == 422
+    assert "each objection may be overruled once" in response.text
+    assert _counts(db, "request", rid) == (0, 0, 0, 0)
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert _status(db, rid) == "submitted"
+
+
+def test_the_approval_gate_refuses_overrules_from_a_non_sponsor(
+    web, db, sign_in, request_with_sponsor
+):
+    rid = request_with_sponsor
+    reviewer, reviewer_user = _as(db, sign_in, "ethics_reviewer", "second.reviewer@pmo.example")
+    response = _decide(reviewer, rid, overrules=BOTH)
+    assert response.status_code == 403
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    refused = _last_gate_refusal(db, rid)
+    assert refused.action_taken["refusal"] == "role_not_a_decider"
+    assert refused.actor_user_id == reviewer_user.id
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert _status(db, rid) == "submitted"
