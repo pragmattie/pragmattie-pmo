@@ -258,7 +258,7 @@ export function withSuggestedScore(risk: Risk): Risk {
   return { ...risk, probability: suggestion.probability, impact: suggestion.impact }
 }
 
-export const NEEDS_JUDGEMENT = "Needs a person's judgement"
+export const NEEDS_JUDGEMENT = "Needs a person's judgment"
 export const NOT_SCORED = 'Not scored yet'
 export const CONFLICT_MESSAGE =
   'Someone changed this risk after you opened it. The latest version is shown below; ' +

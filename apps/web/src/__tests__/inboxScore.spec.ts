@@ -38,7 +38,7 @@ const ITEM: InboxEntry = {
   named_user_id: null,
   named_user_name: null,
   reason: 'the risk is proposed and not scored',
-  handoff: "the risk needs a person's judgement, so a person scores it",
+  handoff: "the risk needs a person's judgment, so a person scores it",
   created_at: '2026-11-07T09:00:00',
   action_id: null,
   due_at: null,

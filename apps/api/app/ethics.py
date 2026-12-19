@@ -91,7 +91,7 @@ OPEN_ROUND = (WAITING_ANSWERS, RE_REVIEW, WITH_SPONSOR)
 
 TRIGGER_WORDS = {
     "readiness_not_green": "a readiness area is rated yellow or red",
-    "needs_judgement_risk": "an open risk needs a person's judgement",
+    "needs_judgement_risk": "an open risk needs a person's judgment",
     "high_impact_flag": "it is flagged high-impact",
 }
 

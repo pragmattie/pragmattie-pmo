@@ -97,7 +97,7 @@ const maxLength = (max: number) => (value: string) =>
   (value ?? '').length <= max || `At most ${max} characters`
 // Only a risk that needs a person's judgment may be saved without a score.
 const levelRule = (value: number | null) =>
-  value !== null || form.needs_judgement || 'Required unless it needs a person’s judgement'
+  value !== null || form.needs_judgement || 'Required unless it needs a person’s judgment'
 const pairRule = () =>
   (form.probability === null) === (form.impact === null) || 'Set probability and impact together'
 

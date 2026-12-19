@@ -314,7 +314,7 @@ def _risk_facts(db: Session, risk: Risk) -> list[Fact]:
         Fact("probability", "Probability", str(risk.probability or "not scored")),
         Fact("impact", "Impact", str(risk.impact or "not scored")),
         Fact("response", "Response", risk.response),
-        Fact("needs_judgement", "Needs a person's judgement", _yes(risk.needs_judgement)),
+        Fact("needs_judgement", "Needs a person's judgment", _yes(risk.needs_judgement)),
     ]
     if risk.escalated_to:
         facts.append(Fact("escalated_to", "Escalated to", risk.escalated_to.replace("_", " ")))

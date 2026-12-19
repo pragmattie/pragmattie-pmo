@@ -419,6 +419,15 @@ def test_reset_then_seed_gives_the_same_data(db):
     assert _count(db, Client) == 3
 
 
+def test_seeded_names_are_in_american_english(db):
+    # Item 11.9: after a demo reset the portfolio shows the American spelling.
+    seed(db, reset=True)
+    db.commit()
+    names = set(db.scalars(select(Project.name)))
+    assert "Depot Routing Modernization" in names
+    assert not [name for name in names if "isation" in name]
+
+
 def test_main_seeds_and_resets(db, capsys):
     assert main([]) == 0
     assert main([]) == 0
