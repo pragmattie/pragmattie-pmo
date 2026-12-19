@@ -5,7 +5,6 @@ import {
   type EthicsSeat,
   type EthicsSubject,
   ethicsApi,
-  MIN_OVERRULE_REASON,
   mayAnswer,
   mayOverrule,
   mayReview,
@@ -18,8 +17,9 @@ import { useAuthStore } from '../stores/auth'
 // The ethics review seat on a gate (item 8.4): why the work is high-impact, each review with its
 // label ("Simulated ethics review" for the simulated reviewer's, never shown as a person's), each
 // objection with its answer or overrule, and the form the signed-in person may use: the review
-// (an ethics reviewer, or the sponsor in their place), an answer (the project manager) or an
-// overrule with a reason (the sponsor). The API checks every rule again.
+// (an ethics reviewer, or the sponsor in their place) or an answer (the project manager). The
+// sponsor overrules objections still open after the re-review with Pass, a reason each (item
+// 11.6), so this section only points them there. The API checks every rule again.
 const props = defineProps<{ seat: EthicsSeat; subject: EthicsSubject; subjectId: number }>()
 const emit = defineEmits<{ changed: [] }>()
 
@@ -29,7 +29,18 @@ const error = ref('')
 const busy = ref(false)
 const points = ref<{ point: string; change: string }[]>([])
 const answers = ref<Record<string, { answer: 'changed' | 'stands'; text: string }>>({})
-const reasons = ref<Record<string, string>>({})
+
+// The project manager's two ways to answer an objection (stored as `changed` and `stands`), and
+// what the text box asks for with each.
+const ANSWER_CHOICES = [
+  { title: 'I changed the work', value: 'changed' },
+  { title: "No change: here's why", value: 'stands' },
+]
+const TEXT_LABEL = { changed: 'What I changed', stands: 'Why it stands' } as const
+
+function answerTitle(answer: 'changed' | 'stands') {
+  return ANSWER_CHOICES.find((c) => c.value === answer)?.title ?? answer
+}
 
 const canReview = computed(() => mayReview(props.seat, role.value))
 const canAnswer = computed(() => mayAnswer(props.seat, role.value))
@@ -63,8 +74,6 @@ const review = (withObjections: boolean) =>
   )
 const answer = (key: string) =>
   act(() => ethicsApi.answer(props.subject, props.subjectId, key, answerOf(key)))
-const overrule = (key: string) =>
-  act(() => ethicsApi.overrule(props.subject, props.subjectId, key, reasons.value[key] ?? ''))
 </script>
 
 <template>
@@ -92,6 +101,16 @@ const overrule = (key: string) =>
       {{ error }}
     </v-alert>
 
+    <p v-if="canAnswer" class="text-body-2 my-2" data-test="ethics-answer-explain">
+      The ethics reviewer raised these points. For each one, either change the work and say what
+      you changed, or explain why it should stand as it is. The reviewer then looks once more;
+      anything still open goes to the sponsor.
+    </p>
+    <p v-if="canOverrule" class="text-body-2 my-2" data-test="ethics-use-pass">
+      These objections are still open after the re-review. To approve despite them, use Pass below:
+      it asks for your reason against each one.
+    </p>
+
     <div v-for="r in seat.reviews" :key="r.id" class="mt-2" :data-test="`ethics-review-${r.id}`">
       <div class="text-body-2">
         <v-chip
@@ -108,8 +127,8 @@ const overrule = (key: string) =>
       <ul class="ml-4">
         <li v-for="o in r.objections" :key="o.key" class="text-body-2" :data-test="`objection-${o.key}`">
           {{ o.point }} <em>Change: {{ o.change }}</em>
-          <span v-if="o.answer" class="text-medium-emphasis">
-            Answer ({{ o.answer === 'changed' ? 'change made' : 'it stands' }}): {{ o.answer_text }}
+          <span v-if="o.answer" class="text-medium-emphasis" data-test="answer-line">
+            Answer ({{ answerTitle(o.answer) }}): {{ o.answer_text }}
           </span>
           <span v-if="o.overrule_reason" class="text-medium-emphasis" data-test="overrule-line">
             Overruled by {{ o.overrule_actor_name ?? 'a person' }} (sponsor): {{ o.overrule_reason }}
@@ -121,14 +140,18 @@ const overrule = (key: string) =>
           >
             <v-select
               v-model="answerOf(o.key).answer"
-              :items="[
-                { title: 'A change made', value: 'changed' },
-                { title: 'It stands', value: 'stands' },
-              ]"
+              :items="ANSWER_CHOICES"
               density="compact"
               hide-details
+              data-test="ethics-answer-choice"
             />
-            <v-text-field v-model="answerOf(o.key).text" label="Answer" density="compact" hide-details />
+            <v-text-field
+              v-model="answerOf(o.key).text"
+              :label="TEXT_LABEL[answerOf(o.key).answer]"
+              density="compact"
+              hide-details
+              data-test="ethics-answer-text"
+            />
             <v-btn
               size="small"
               :disabled="!answerOf(o.key).text.trim()"
@@ -137,28 +160,6 @@ const overrule = (key: string) =>
               @click="answer(o.key)"
             >
               Answer
-            </v-btn>
-          </div>
-          <div
-            v-if="o.state === 'open' && canOverrule && r.pass_number === 2"
-            class="d-flex ga-2 align-center"
-            data-test="ethics-overrule-form"
-          >
-            <v-text-field
-              v-model="reasons[o.key]"
-              label="Reason to overrule"
-              :hint="`At least ${MIN_OVERRULE_REASON} characters`"
-              density="compact"
-            />
-            <v-btn
-              size="small"
-              color="warning"
-              :disabled="(reasons[o.key] ?? '').trim().length < MIN_OVERRULE_REASON"
-              :loading="busy"
-              data-test="ethics-overrule"
-              @click="overrule(o.key)"
-            >
-              Overrule
             </v-btn>
           </div>
         </li>

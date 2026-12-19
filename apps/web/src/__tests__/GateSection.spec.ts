@@ -3,7 +3,15 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App.vue'
-import { canDecideGate, type Gate, type GateCriterion, readyToPass } from '../lib/gates'
+import type { EthicsSeat } from '../lib/ethics'
+import {
+  canDecideGate,
+  type Gate,
+  type GateCriterion,
+  overrulable,
+  overrulesReady,
+  readyToPass,
+} from '../lib/gates'
 import type { ProjectRequest, RequestStatus } from '../lib/intake'
 import { makeVuetify } from '../plugins/vuetify'
 import { makeRouter } from '../router'
@@ -90,6 +98,64 @@ function gate(changes: Partial<Gate> = {}): Gate {
     ...changes,
   }
 }
+
+// The ethics review seat with two objections still open after the re-review (item 11.6).
+function objection(key: string, point: string) {
+  return {
+    key,
+    point,
+    change: 'Change it',
+    state: 'open' as const,
+    answer: null,
+    answer_text: null,
+    overrule_reason: null,
+  }
+}
+
+function withSponsor(): EthicsSeat {
+  const review = {
+    id: 2,
+    pass_number: 2,
+    reviewer: 'person' as const,
+    simulated: false,
+    label: 'Ethics review',
+    actor_user_id: 12,
+    actor_name: 'Sam Reviewer',
+    outcome: 'objections' as const,
+    objections: [
+      objection('o1', 'People scored are not told'),
+      objection('o2', 'Scores are kept too long'),
+    ],
+    inputs_hash: 'b'.repeat(64),
+    created_at: '2026-10-02T09:00:00',
+  }
+  return {
+    gate_id: 'approval',
+    subject_type: 'request',
+    subject_id: 1,
+    applies: true,
+    status: 'with_sponsor',
+    detail: 'Ethics review: 2 objection(s) still open after the re-review, with the sponsor',
+    triggers: ['a readiness area is rated yellow or red'],
+    simulated: false,
+    label: 'Ethics review',
+    reviews: [{ ...review, id: 1, pass_number: 1 }, review],
+    next_reviewer: null,
+  }
+}
+
+function ethicsGate(): Gate {
+  const base = gate()
+  return {
+    ...base,
+    criteria: [...base.criteria, { ...criterion('ethics_review', 'check', false), check: 'ethics_review_clear' }],
+    checks_met: false,
+    ethics_review: withSponsor(),
+  }
+}
+
+const OVERRULE_1 = 'The client legal team signed off the notice'
+const OVERRULE_2 = 'Retention follows the records schedule agreed'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -260,6 +326,26 @@ describe('the gate rules', () => {
     const red = gate({ criteria: [criterion('readiness_not_red', 'check', false)] })
     expect(readyToPass(red, ticks)).toBe(false)
   })
+
+  it('lets Pass through when only the ethics objections with the sponsor are open (item 11.6)', () => {
+    const ticks = [
+      { id: 'value_justifies_cost', met: true, note: 'Yes' },
+      { id: 'people_available', met: true, note: 'Yes' },
+    ]
+    expect(readyToPass(ethicsGate(), ticks)).toBe(true)
+    expect(overrulable(ethicsGate()).map((o) => o.key)).toEqual(['o1', 'o2'])
+    // Waiting for the project manager's answers: the sponsor can't pass yet.
+    const waiting = { ...ethicsGate(), ethics_review: { ...withSponsor(), status: 'waiting_answers' as const } }
+    expect(readyToPass(waiting, ticks)).toBe(false)
+    expect(overrulable(waiting)).toEqual([])
+    // Another criterion unmet: still not ready.
+    const red = ethicsGate()
+    red.criteria = red.criteria.map((c) => (c.id === 'readiness_not_red' ? { ...c, met: false } : c))
+    expect(readyToPass(red, ticks)).toBe(false)
+    expect(overrulesReady([{ key: 'o1' }], { o1: OVERRULE_1 })).toBe(true)
+    expect(overrulesReady([{ key: 'o1' }], { o1: 'too short' })).toBe(false)
+    expect(overrulesReady([{ key: 'o1' }], {})).toBe(false)
+  })
 })
 
 describe('the Gate section', () => {
@@ -346,6 +432,56 @@ describe('the Gate section', () => {
     expect(find('message')?.textContent).toContain('Request approved at the gate')
     expect(find('gate-decision')?.textContent).toContain('Passed by Test User')
     expect(find('gate-actions')).toBeNull()
+  })
+
+  it('asks for a reason against each open ethics objection and sends them with Pass', async () => {
+    const { fetchMock } = await mountAt('sponsor', { gate: ethicsGate() })
+    expect(find('ethics-use-pass')?.textContent).toContain('use Pass below')
+    expect(find('ethics-overrule')).toBeNull()
+    await tickAll()
+    expect((find('gate-pass') as HTMLButtonElement).disabled).toBe(false)
+    await click('gate-pass')
+    const overrules = find('gate-overrules')
+    expect(overrules?.textContent).toContain('Approve despite open objections')
+    expect(find('gate-overrule-o1')?.textContent).toContain('People scored are not told')
+    expect(find('gate-overrule-o2')?.textContent).toContain('Scores are kept too long')
+    expect(findAll('gate-overrule-reason')).toHaveLength(2)
+    await type(find('gate-reason'), REASON)
+    await choosePm()
+    // Pass stays disabled until each reason is long enough.
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(true)
+    await type(find('gate-overrule-o1'), OVERRULE_1)
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(true)
+    await type(find('gate-overrule-o2'), 'too short')
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(true)
+    await type(find('gate-overrule-o2'), OVERRULE_2)
+    expect((find('gate-confirm') as HTMLButtonElement).disabled).toBe(false)
+    await click('gate-confirm')
+    expect(decisions(fetchMock)).toEqual([
+      {
+        version: 2,
+        outcome: 'pass',
+        reason: REASON,
+        criteria: [
+          { id: 'value_justifies_cost', met: true, note: 'Checked with the team' },
+          { id: 'people_available', met: true, note: 'Checked with the team' },
+        ],
+        project_manager_id: 21,
+        overrules: [
+          { key: 'o1', reason: OVERRULE_1 },
+          { key: 'o2', reason: OVERRULE_2 },
+        ],
+      },
+    ])
+  })
+
+  it('sends no overrules with a return', async () => {
+    const { fetchMock } = await mountAt('sponsor', { gate: ethicsGate() })
+    await click('gate-return')
+    expect(find('gate-overrules')).toBeNull()
+    await type(find('gate-reason'), REASON)
+    await click('gate-confirm')
+    expect(decisions(fetchMock)[0].overrules).toBeUndefined()
   })
 
   it('returns a request without the ticks', async () => {

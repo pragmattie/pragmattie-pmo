@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
-from test_gates import _decide, _submitted
+from test_gates import _decide, _status, _submitted
 from test_go_ahead_gate import _add_risk, _from_request
 from test_go_ahead_gate import _decide as _go_ahead
 from test_go_ahead_gate import _project as _ready_project
@@ -1032,3 +1032,297 @@ def test_effective_autonomy_switch_reaches_the_seat(web, db, pm):
     assert not ethics.simulated_can_act(
         rules, SimpleNamespace(agent_mode="enforce", orchestrator_mode="off")
     )
+
+
+# --- One-step approval past open objections, a reason each (item 11.6)
+
+SECOND = {"point": "Scores are kept longer than needed", "change": "Delete them after a year"}
+OTHER_OVERRULE = "Retention follows the client's records schedule"
+
+
+def _with_sponsor(reviewer: TestClient, pm_client: TestClient, seat_url: str) -> None:
+    """Two objections, both answered as standing, both kept by the re-review."""
+    body = {"outcome": "objections", "objections": [OBJECTION, SECOND]}
+    assert reviewer.post(seat_url, json=body).status_code == 200
+    answer = {"answer": "stands", "text": "The notice is in the contract already"}
+    for key in ("o1", "o2"):
+        response = pm_client.post(f"{seat_url}/objections/{key}/answer", json=answer)
+        assert response.status_code == 200, response.text
+    assert reviewer.post(seat_url, json=body).json()["status"] == "with_sponsor"
+
+
+def _overrules(**reasons: str) -> list[dict[str, str]]:
+    return [{"key": key, "reason": reason} for key, reason in reasons.items()]
+
+
+BOTH = _overrules(o1=OVERRULE, o2=OTHER_OVERRULE)
+
+
+def _counts(db, subject_type: str, subject_id: int) -> tuple[int, int, int, int]:
+    """Overrule rows, overrule audit rows, gate decisions and gate refusals of the subject."""
+    db.expire_all()
+    overrules = db.scalars(
+        select(EthicsReview).where(
+            EthicsReview.kind == "overrule",
+            EthicsReview.subject_type == subject_type,
+            EthicsReview.subject_id == subject_id,
+        )
+    ).all()
+    audits = db.scalars(
+        select(AuditDecision).where(AuditDecision.subject_id == str(subject_id))
+    ).all()
+    overruled = [
+        a
+        for a in audits
+        if a.subject_type == subject_type and a.action_taken.get("action") == "objection_overruled"
+    ]
+    gate_subject = "project_request" if subject_type == "request" else subject_type
+    gate = [a for a in audits if a.agent == "gate" and a.subject_type == gate_subject]
+    decided = [a for a in gate if a.status == "ok"]
+    refused = [a for a in gate if a.status == "rejected"]
+    return len(overrules), len(overruled), len(decided), len(refused)
+
+
+def _last_gate_refusal(db, subject_id: int, subject_type: str = "project_request") -> AuditDecision:
+    db.expire_all()
+    stmt = select(AuditDecision).where(
+        AuditDecision.agent == "gate",
+        AuditDecision.subject_type == subject_type,
+        AuditDecision.status == "rejected",
+        AuditDecision.subject_id == str(subject_id),
+    )
+    return db.scalar(stmt.order_by(AuditDecision.id.desc()).limit(1))
+
+
+@pytest.fixture
+def request_with_sponsor(web, db, pm, sponsor, sign_in) -> int:
+    rid = _submitted(web, pm, uses_ai=True)
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    _with_sponsor(reviewer, web, f"{URL}/{rid}/ethics-review")
+    return rid
+
+
+def test_a_pass_with_a_reason_per_objection_overrules_them_and_passes(
+    web, db, sponsor, request_with_sponsor
+):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, overrules=BOTH)
+    assert response.status_code == 200, response.text
+    assert _counts(db, "request", rid) == (2, 2, 1, 0)
+    # Each overrule is its own row and audit row, in order, before the decision's.
+    rows = db.scalars(
+        select(AuditDecision)
+        .where(
+            AuditDecision.subject_id == str(rid),
+            AuditDecision.subject_type.in_(("request", "project_request")),
+            AuditDecision.status == "ok",
+        )
+        .order_by(AuditDecision.id)
+    ).all()
+    tail = [(r.action_taken["action"], r.action_taken.get("objection")) for r in rows[-3:]]
+    assert tail == [
+        ("objection_overruled", "o1"),
+        ("objection_overruled", "o2"),
+        ("gate_pass", None),
+    ]
+    assert rows[-3].action_taken["reason"] == OVERRULE
+    assert _seat(db, rid).status == ethics.CLEAR
+    seat = sponsor.get(f"{URL}/{rid}/ethics-review").json()
+    reasons = [o["overrule_reason"] for o in seat["reviews"][1]["objections"]]
+    assert reasons == [OVERRULE, OTHER_OVERRULE]
+
+
+@pytest.mark.parametrize(
+    ("overrules", "refusal", "named"),
+    [
+        (_overrules(o1=OVERRULE), "overrule_missing_objection", "o2"),
+        (
+            _overrules(o1=OVERRULE, o2=OTHER_OVERRULE, o9=OVERRULE),
+            "overrule_unknown_objection",
+            "o9",
+        ),
+        (_overrules(o1=OVERRULE, o2="too short"), "overrule_short_reason", "o2"),
+        ([{"key": "o1", "reason": OVERRULE}, {"key": "o2"}], "overrule_short_reason", "o2"),
+    ],
+)
+def test_a_pass_with_bad_overrules_is_refused_and_saves_only_the_refusal(
+    web, db, sponsor, request_with_sponsor, overrules, refusal, named
+):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, overrules=overrules)
+    assert response.status_code == 422, response.text
+    assert named in response.json()["detail"]
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _last_gate_refusal(db, rid).action_taken["refusal"] == refusal
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert _status(db, rid) == "submitted"
+
+
+def test_overrules_on_a_return_are_a_422(web, db, sponsor, request_with_sponsor):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, "return", overrules=BOTH)
+    assert response.status_code == 422
+    assert "o1" in response.text
+    assert _counts(db, "request", rid) == (0, 0, 0, 0)
+
+
+def test_overrules_while_the_seat_is_not_with_the_sponsor_are_a_422(web, db, pm, sponsor, sign_in):
+    rid = _submitted(web, pm, uses_ai=True)
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    body = {"outcome": "objections", "objections": [OBJECTION]}
+    reviewer.post(f"{URL}/{rid}/ethics-review", json=body)  # waiting for the PM's answers
+    response = _decide(sponsor, rid, overrules=_overrules(o1=OVERRULE))
+    assert response.status_code == 422
+    assert "o1" in response.json()["detail"]
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _last_gate_refusal(db, rid).action_taken["refusal"] == "overrule_not_with_sponsor"
+
+
+def test_overrules_with_another_criterion_unmet_save_nothing(
+    web, db, sponsor, request_with_sponsor
+):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, overrules=BOTH, criteria=[])  # person criteria unticked
+    unmet = _unmet(response)
+    assert "ethics_review" not in unmet and unmet
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _last_gate_refusal(db, rid).action_taken["refusal"] == "unmet_criteria"
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+
+
+def test_the_go_ahead_gate_takes_overrules_from_its_own_sponsor_only(web, db, pm, sign_in):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    other, other_user = _as(db, sign_in, "sponsor", "other.sponsor@pmo.example")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    _with_sponsor(reviewer, web, f"{PROJECTS}/{pid}/ethics-review")
+
+    # Another sponsor: refused, only the refusal saved.
+    response = _go_ahead(other, pid, overrules=BOTH)
+    assert response.status_code == 403
+    assert _counts(db, "project", pid) == (0, 0, 0, 1)
+    refused = _last_gate_refusal(db, pid, "project")
+    assert refused.action_taken["refusal"] == "overrule_not_the_sponsor"
+    assert refused.actor_user_id == other_user.id
+
+    # A short reason on the go-ahead gate is refused the same way.
+    response = _go_ahead(sponsor, pid, overrules=_overrules(o1=OVERRULE, o2="short"))
+    assert response.status_code == 422
+    assert _counts(db, "project", pid) == (0, 0, 0, 2)
+
+    response = _go_ahead(sponsor, pid, overrules=BOTH)
+    assert response.status_code == 200, response.text
+    assert _counts(db, "project", pid) == (2, 2, 1, 2)
+    assert _project_seat(db, pid).status == ethics.CLEAR
+    db.expire_all()
+    assert db.get(Project, pid).stage == "delivery"
+
+
+def test_an_objection_overruled_twice_is_a_422_and_saves_nothing(
+    web, db, sponsor, request_with_sponsor
+):
+    rid = request_with_sponsor
+    twice = _overrules(o1=OVERRULE, o2=OTHER_OVERRULE) + _overrules(o1=OTHER_OVERRULE)
+    response = _decide(sponsor, rid, overrules=twice)
+    assert response.status_code == 422
+    assert "each objection may be overruled once" in response.text
+    assert _counts(db, "request", rid) == (0, 0, 0, 0)
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert _status(db, rid) == "submitted"
+
+
+def test_the_approval_gate_refuses_overrules_from_a_non_sponsor(
+    web, db, sign_in, request_with_sponsor
+):
+    rid = request_with_sponsor
+    reviewer, reviewer_user = _as(db, sign_in, "ethics_reviewer", "second.reviewer@pmo.example")
+    response = _decide(reviewer, rid, overrules=BOTH)
+    assert response.status_code == 403
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    refused = _last_gate_refusal(db, rid)
+    assert refused.action_taken["refusal"] == "role_not_a_decider"
+    assert refused.actor_user_id == reviewer_user.id
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+    assert _status(db, rid) == "submitted"
+
+
+def test_the_go_ahead_gate_refuses_overrules_from_a_sponsor_who_raised_the_request(
+    web, db, pm, sign_in
+):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    _with_sponsor(reviewer, web, f"{PROJECTS}/{pid}/ethics-review")
+    # The project's sponsor raised the request it came from (a plain UPDATE: versions stay).
+    db.execute(
+        update(ProjectRequest)
+        .where(ProjectRequest.project_id == pid)
+        .values(requested_by=sponsor_user.id)
+    )
+    db.commit()
+    response = _go_ahead(sponsor, pid, overrules=BOTH)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "you cannot review or overrule on a request you raised"
+    assert _counts(db, "project", pid) == (0, 0, 0, 1)
+    refused = _last_gate_refusal(db, pid, "project")
+    assert refused.action_taken["refusal"] == "overrule_own_submission"
+    assert _project_seat(db, pid).status == ethics.WITH_SPONSOR
+
+
+@pytest.fixture
+def refusal_watch(monkeypatch) -> dict:
+    """What the session held when a gate refusal row was written: whether the transaction that
+    locked the subject was still the one in progress, and whether a savepoint was open."""
+    from app.api import gates
+
+    seen: dict = {}
+    locked = gates._locked
+    record = gates._record_refused
+
+    def watch_lock(subject, db, subject_id):
+        found = locked(subject, db, subject_id)
+        seen["locked_in"] = db.get_transaction()
+        return found
+
+    def watch_refusal(db, *args, **kwargs):
+        seen["same_transaction"] = db.get_transaction() is seen.get("locked_in")
+        seen["nested"] = db.in_nested_transaction()
+        seen["overrules_seen"] = len(
+            db.scalars(select(EthicsReview).where(EthicsReview.kind == "overrule")).all()
+        )
+        return record(db, *args, **kwargs)
+
+    monkeypatch.setattr(gates, "_locked", watch_lock)
+    monkeypatch.setattr(gates, "_record_refused", watch_refusal)
+    return seen
+
+
+def test_a_refused_pass_with_overrules_keeps_the_lock_and_only_the_refusal(
+    web, db, sponsor, request_with_sponsor, refusal_watch
+):
+    """The overrules are rolled back to their savepoint, not with the whole transaction, so the
+    subject stays locked while the refusal row is written."""
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, overrules=BOTH, criteria=[])  # person criteria unticked
+    assert response.status_code == 409
+    assert refusal_watch == {
+        "locked_in": refusal_watch["locked_in"],
+        "same_transaction": True,
+        "nested": False,
+        "overrules_seen": 0,
+    }
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+
+
+def test_an_ordinary_refusal_without_overrules_is_unchanged(
+    web, db, sponsor, request_with_sponsor, refusal_watch
+):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid)  # the objections are still open: ethics_review unmet
+    assert response.status_code == 409
+    assert "ethics_review" in _unmet(response)
+    assert (refusal_watch["same_transaction"], refusal_watch["nested"]) == (True, False)
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _last_gate_refusal(db, rid).action_taken["refusal"] == "unmet_criteria"
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR

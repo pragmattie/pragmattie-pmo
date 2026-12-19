@@ -13,6 +13,11 @@ person applies a gates file that defines the gate, both of its routes answer 503
   least 20 characters; and for `pass`, every criterion met: a failing check or an unticked person
   criterion is a 409 naming them. Person ticks and notes come with the decision and are kept in
   its criteria snapshot; `return` and `decline` don't need them.
+- On the approval and go-ahead gates, a `pass` may carry `overrules` (item 11.6): the sponsor
+  overruling, with a reason each, every ethics objection still open with them, in the same
+  transaction as the decision and before its criteria are read. The overrule endpoint's checks
+  apply (`_apply_overrules`); each overrule is its own `ethics_reviews` row and audit row, before
+  the decision's. A refused pass keeps none of them, only its refusal row.
 
 Each decision is one `gate_decisions` row (the criteria as they stood, and the SHA-256 of the
 gates file) and one audit row in the subject's history. Each refused attempt is one audit row
@@ -61,7 +66,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import closure, ethics
-from app.api.ethics import seat_out
+from app.api.ethics import NOT_THE_SPONSOR, OWN_REQUEST, is_subject_sponsor, seat_out
 from app.api.intake import (
     AUDIT_SUBJECT,
     FINAL,
@@ -136,6 +141,12 @@ NOT_IN_PLANNING = "the go-ahead gate is decided once, while the project is in pl
 OWN_PROJECT = "you cannot decide the gate of a project you manage"
 PROJECT_UNMET = "this project can't pass the go-ahead gate until every criterion is met"
 NOT_SAVED = "the decision could not be saved, so nothing changed and no decision was recorded"
+
+# Overruling ethics objections as part of a pass (item 11.6).
+NO_OBJECTION_WITH_SPONSOR = "no ethics objection is open with the sponsor at this gate"
+UNKNOWN_OBJECTION = "no ethics objection open with the sponsor has this key"
+MISSING_OBJECTION = "every objection open with the sponsor needs an overrule with a reason"
+SHORT_OVERRULE = f"an overrule's reason needs at least {ethics.MIN_OVERRULE} characters"
 
 
 # --- What each kind of subject brings to the shared rules
@@ -566,10 +577,62 @@ def _refuse(
     detail: Any,
     unmet: list[dict[str, Any]] | None = None,
 ) -> HTTPException:
-    """Record and commit a refused attempt, and give the error to raise."""
+    """Record and commit a refused attempt, and give the error to raise. A pass's overrules (item
+    11.6) are made inside a savepoint: that savepoint alone is rolled back first, so only the
+    refusal is kept and the subject's lock (`_locked`) is still held while it is written."""
+    if db.in_nested_transaction():
+        db.get_nested_transaction().rollback()
     _record_refused(db, subject, user, refusal=refusal, outcome=outcome, unmet=unmet)
     _commit(db)
     return HTTPException(code, detail)
+
+
+def _apply_overrules(
+    db: Session, subject: Subject, body: ProjectGateDecisionIn, user: User
+) -> None:
+    """Overrule, as part of this pass, every ethics objection open with the sponsor (item 11.6),
+    with the overrule endpoint's checks: the subject's sponsor, not their own request, the seat
+    with the sponsor, exactly its open objections, and a reason of `ethics.MIN_OVERRULE`
+    characters. Each is its own `ethics_reviews` row and audit row, flushed inside the caller's
+    savepoint: a refusal from here on rolls that savepoint back (`_refuse`)."""
+
+    def refuse(refusal: str, code: int, message: str, keys: list[str]) -> HTTPException:
+        detail = f"{message}: {', '.join(keys)}" if keys else message
+        return _refuse(
+            db,
+            subject,
+            user,
+            refusal=f"overrule_{refusal}",
+            outcome=body.outcome,
+            code=code,
+            detail=detail,
+        )
+
+    given = [item.key for item in body.overrules]
+    if not is_subject_sponsor(subject.kind, subject.row, user):
+        raise refuse("not_the_sponsor", status.HTTP_403_FORBIDDEN, NOT_THE_SPONSOR, [])
+    request = ethics.request_of(db, subject.kind, subject.row)
+    if request is not None and request.requested_by == user.id:
+        raise refuse("own_submission", status.HTTP_403_FORBIDDEN, OWN_REQUEST, [])
+    unprocessable = status.HTTP_422_UNPROCESSABLE_CONTENT
+    seat = _ethics_seat(db, subject)
+    if seat is None or seat.status != ethics.WITH_SPONSOR:
+        raise refuse("not_with_sponsor", unprocessable, NO_OBJECTION_WITH_SPONSOR, given)
+    open_keys = [o["key"] for o in seat.open_objections()]
+    unknown = [key for key in given if key not in open_keys]
+    if unknown:
+        raise refuse("unknown_objection", unprocessable, UNKNOWN_OBJECTION, unknown)
+    missing = [key for key in open_keys if key not in given]
+    if missing:
+        raise refuse("missing_objection", unprocessable, MISSING_OBJECTION, missing)
+    short = [item.key for item in body.overrules if len(item.reason) < ethics.MIN_OVERRULE]
+    if short:
+        raise refuse("short_reason", unprocessable, SHORT_OVERRULE, short)
+    for item in body.overrules:
+        try:
+            ethics.record_overrule(db, seat, user, item.key, item.reason)
+        except ethics.EthicsError as exc:  # checked above; kept so a refusal is never lost
+            raise refuse(exc.refusal, unprocessable, exc.message, [item.key]) from None
 
 
 def _not_a_decider(gate: Gate) -> str:
@@ -647,6 +710,11 @@ def _decide(
                 detail=message,
             )
 
+    # A pass's overrules and the criteria read after them sit in a savepoint, so a refusal rolls
+    # back the overrules alone and keeps the subject locked while its refusal row is written.
+    savepoint = db.begin_nested() if body.overrules else None
+    if body.overrules:
+        _apply_overrules(db, subject, body, user)
     criteria = _evaluate(db, gate, subject, _ticks(gate, body.criteria))
     recorded = [c.model_dump() for c in criteria]
     if body.outcome == "pass":
@@ -675,6 +743,8 @@ def _decide(
                     code=status.HTTP_409_CONFLICT,
                     detail=message,
                 )
+    if savepoint is not None:
+        savepoint.commit()
 
     before = subject.snapshot()
     subject_id = subject.row.id

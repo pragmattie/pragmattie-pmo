@@ -15,9 +15,11 @@
 - **Objections.** Each objection of the first review goes to the project manager, who answers it
   (a change made, or a reason it stands). The reviewer then re-reviews once. Any objection the
   re-review still raises (kept or new) goes to the sponsor, who may overrule it with a written
-  reason. Each review, answer and overrule is a new append-only `ethics_reviews` row and one
-  audit row (agent `ethics_review` for a person, `ethics_reviewer_agent` for the simulated
-  reviewer's runs). The gate's own decision stays the sponsor's (R1).
+  reason: one at a time, or all of them in one step as part of passing the gate (item 11.6,
+  `app.api.gates`), which records the same rows. Each review, answer and overrule is a new
+  append-only `ethics_reviews` row and one audit row (agent `ethics_review` for a person,
+  `ethics_reviewer_agent` for the simulated reviewer's runs). The gate's
+  own decision stays the sponsor's (R1).
 - **A review round.** A round is the first review, the project manager's answers and the one
   re-review. While a round is open (objections waiting for answers, the re-review due, or
   objections with the sponsor), a change to the inputs (the value case, readiness check, risks or

@@ -25,6 +25,10 @@ Reason = Annotated[
 ]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
 CriterionId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+ObjectionKey = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+# An overrule's reason: its 20-character minimum (`ethics.MIN_OVERRULE`) is checked by the gate,
+# so a short or missing one is a recorded refusal rather than a bare validation error.
+OverruleReason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=LONG_TEXT_MAX)]
 
 
 class PersonTick(BaseModel):
@@ -43,9 +47,20 @@ class PersonTick(BaseModel):
         return self
 
 
+class OverruleItem(BaseModel):
+    """The sponsor overruling one ethics objection still open after the re-review, as part of a
+    pass (item 11.6), with a reason of at least `ethics.MIN_OVERRULE` characters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: ObjectionKey
+    reason: OverruleReason = ""
+
+
 class ProjectGateDecisionIn(BaseModel):
     """A decision at a project's gate. `version` is the subject's version the client read; a
-    stale one is a 409."""
+    stale one is a 409. A pass may carry `overrules`: one for each ethics objection open with
+    the sponsor, applied in the same transaction as the decision (item 11.6)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -53,12 +68,23 @@ class ProjectGateDecisionIn(BaseModel):
     outcome: Outcome
     reason: Reason
     criteria: list[PersonTick] = Field(default_factory=list, max_length=20)
+    overrules: list[OverruleItem] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def _ids_unique(self) -> Self:
         ids = [tick.id for tick in self.criteria]
         if len(set(ids)) != len(ids):
             raise ValueError("each criterion may be answered once")
+        keys = [item.key for item in self.overrules]
+        if len(set(keys)) != len(keys):
+            raise ValueError("each objection may be overruled once")
+        return self
+
+    @model_validator(mode="after")
+    def _overrules_only_on_pass(self) -> Self:
+        if self.overrules and self.outcome != "pass":
+            keys = ", ".join(item.key for item in self.overrules)
+            raise ValueError(f"only a pass overrules an objection; not on a {self.outcome}: {keys}")
         return self
 
 

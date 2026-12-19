@@ -204,7 +204,7 @@ def _refuse(
     return HTTPException(code, message)
 
 
-def _is_subject_sponsor(subject_type: str, row: Any, user: User) -> bool:
+def is_subject_sponsor(subject_type: str, row: Any, user: User) -> bool:
     """Whether the user is this subject's sponsor: for a project, the user it names as its
     sponsor (a project naming none has no sponsor who may); for a request, any user with the
     sponsor role (who didn't raise it: checked by the caller). Clearing the high-impact flag
@@ -227,7 +227,7 @@ def _named_clearer(db: Session, subject_type: str, row: Any) -> int | None:
 def _may_clear(db: Session, subject_type: str, row: Any, user: User) -> bool:
     """Whether the user may clear the high-impact flag: the subject's sponsor, and for a request
     that names an active sponsor (item 9.6), only that one."""
-    if not _is_subject_sponsor(subject_type, row, user):
+    if not is_subject_sponsor(subject_type, row, user):
         return False
     return _named_clearer(db, subject_type, row) in (None, user.id)
 
@@ -260,7 +260,7 @@ def _review(
     kind = ethics.reviewer_kind(db, user, simulated_can_act(db))
     if kind is None:
         raise _refuse(db, seat, user, "review", "not_a_reviewer", 403, NOT_A_REVIEWER)
-    if kind == SPONSOR and not _is_subject_sponsor(subject_type, row, user):
+    if kind == SPONSOR and not is_subject_sponsor(subject_type, row, user):
         raise _refuse(db, seat, user, "review", "not_the_sponsor", 403, NOT_THIS_SPONSOR)
     request = ethics.request_of(db, subject_type, row)
     if kind != "person" and request is not None and request.requested_by == user.id:
@@ -304,7 +304,7 @@ def _overrule(
     subject_type: str, subject_id: int, key: str, body: OverruleIn, user: User, db: Session
 ) -> EthicsSeatOut:
     row, seat = _locked_seat(db, subject_type, subject_id)
-    if not _is_subject_sponsor(subject_type, row, user):
+    if not is_subject_sponsor(subject_type, row, user):
         raise _refuse(db, seat, user, "overrule", "not_the_sponsor", 403, NOT_THE_SPONSOR)
     request = ethics.request_of(db, subject_type, row)
     if request is not None and request.requested_by == user.id:
