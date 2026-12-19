@@ -1,6 +1,6 @@
 // The ethics reviewer seat (item 8.4): high-impact AI work has an ethics review at the approval
 // and go-ahead gates. A real ethics reviewer takes the seat when one exists; otherwise the
-// simulated ethics reviewer does, and its review is always labelled "Simulated ethics review".
+// simulated ethics reviewer does, and its review is always labeled "Simulated ethics review".
 // Objections go to the project manager, and after the one re-review to the sponsor, who may
 // overrule them with Pass at the gate, a written reason against each (item 11.6). The API checks
 // every rule again.

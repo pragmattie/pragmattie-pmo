@@ -35,7 +35,7 @@ the `project_manager` role; anyone else is a 422) and turns the request into a p
 decision, and the decision's audit row records their ids. A request that is already a project is
 a refused 409.
 
-The go-ahead gate: only a project in planning is decided, and a cancelled one takes no further
+The go-ahead gate: only a project in planning is decided, and a canceled one takes no further
 decision. `pass` moves the project to `delivery` and freezes its plan as the next baseline
 (`app.baselines`; baseline 1 the first time), whose id the decision's audit row records. `return`
 keeps the project in planning, with the reason shown on its latest decision. `decline` sets the
@@ -136,7 +136,7 @@ GO_AHEAD_UNAVAILABLE = (
 )
 PROJECT_NOT_FOUND = "project not found"
 PROJECT_STALE = "this project has changed since you read it; reload it and try again"
-PROJECT_CANCELLED = "this project is cancelled and takes no further decisions or changes"
+PROJECT_CANCELLED = "this project is canceled and takes no further decisions or changes"
 NOT_IN_PLANNING = "the go-ahead gate is decided once, while the project is in planning"
 OWN_PROJECT = "you cannot decide the gate of a project you manage"
 PROJECT_UNMET = "this project can't pass the go-ahead gate until every criterion is met"

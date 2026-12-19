@@ -721,7 +721,7 @@ def score_risk(
 
     The band is the one whose range holds the score, raised to `minimum_band_by_impact` for the
     risk's impact where that is higher. With no probability or impact yet (a risk that needs a
-    person's judgement and has not had one) there is no score and no band: `(None, None)`.
+    person's judgment and has not had one) there is no score and no band: `(None, None)`.
     """
     if probability is None or impact is None:
         return None, None

@@ -26,7 +26,7 @@ new baseline's id. The result must still be a valid plan, or the approval is a 4
 problem and nothing changes. Rejecting changes nothing but the change request. A client proposal
 is not changed: its checker flags it against the new plan until it is refreshed and re-approved.
 
-All writes need a project in delivery that isn't cancelled (otherwise a 409), and carry the
+All writes need a project in delivery that isn't canceled (otherwise a 409), and carry the
 change's `version` (stale is a 409). Approved, rejected and withdrawn are final. Each write is one
 audit row (agent `change`), and so is every refused attempt, 403 or 409. The policy comes from the
 changes policy file (`app.policy.get_changes`); until a person applies it, every change route
@@ -83,7 +83,7 @@ NOT_FOUND = "change request not found"
 NOT_IN_DELIVERY = (
     "change requests are for a project in delivery; while it is in planning, edit the plan"
 )
-CANCELLED_PROJECT = "this project is cancelled and takes no further changes"
+CANCELLED_PROJECT = "this project is canceled and takes no further changes"
 NO_BASELINE = "this project has no baseline to measure a change against"
 STALE = "this change request has changed since you read it; reload it and try again"
 FINAL = "an approved, rejected or withdrawn change request is final"

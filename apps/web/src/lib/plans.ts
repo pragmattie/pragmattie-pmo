@@ -138,7 +138,7 @@ export function amountError(value: string | null | undefined): string | null {
 }
 
 // Whether a person may change the plan here: project:write, and the API says it is editable (in
-// planning and not cancelled). The web only hides the controls; the API checks both again.
+// planning and not canceled). The web only hides the controls; the API checks both again.
 export function canEditPlan(plan: Pick<Plan, 'editable'> | null, canWrite: boolean): boolean {
   return !!plan && plan.editable && canWrite
 }

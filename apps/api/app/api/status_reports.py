@@ -36,7 +36,7 @@ Only roles with `report:publish` see drafts (and drafts withdrawn before they we
 Anyone else gets a 404 for one, so a draft's existence isn't shown; they see published reports
 and withdrawn ones that had been published.
 
-Creating a draft and refreshing one need a project in delivery that isn't cancelled, a reporting
+Creating a draft and refreshing one need a project in delivery that isn't canceled, a reporting
 period in the plan, and a period of the project's. Every write on a report carries its version
 (stale is a 409). Every write is one audit row (agent `status_report`), and so is every refused
 attempt, a role without `report:publish` included. Nothing is sent anywhere from here. The

@@ -108,7 +108,7 @@ NOT_PLANNING = (
     "the plan can be changed only while the project is in planning; after that, changes go "
     "through change requests"
 )
-CANCELLED_PROJECT = "this project is cancelled, so its plan can't change"
+CANCELLED_PROJECT = "this project is canceled, so its plan can't change"
 BAD_OWNER = "owner_user_id must be an active user"
 BAD_MILESTONE = "milestone_id must be a milestone of this plan"
 PERIOD_NEEDS_DAY = "changing report_period needs a report_due_day that fits it in the same change"
@@ -182,7 +182,7 @@ def _plan(db: Session, project_id: int, *, for_update: bool = False) -> ProjectP
 
 def _writable_plan(db: Session, project_id: int) -> ProjectPlan:
     """The plan, locked until commit on MySQL, if its project is still in planning and not
-    cancelled."""
+    canceled."""
     project = _project(db, project_id)
     if project.status == CANCELLED:
         raise HTTPException(status.HTTP_409_CONFLICT, CANCELLED_PROJECT)

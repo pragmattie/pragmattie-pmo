@@ -1,7 +1,7 @@
 """How a project in delivery is going (item 7.2): milestones reached, deliverable status and spend
 to date. Rules in code, no model.
 
-- `refusal`: why a project takes no progress now (cancelled, or not in delivery), or None.
+- `refusal`: why a project takes no progress now (canceled, or not in delivery), or None.
 - `baseline_targets`: each milestone's target date in the current baseline, by milestone id.
   Lateness is always measured against it, never against a date a change request has moved.
 - `days_late`: working days (Monday to Friday) from the baseline target to the reached date:
@@ -31,7 +31,7 @@ from app.plans import CENT
 
 DELIVERY = "delivery"
 
-CANCELLED_PROJECT = "this project is cancelled and takes no further progress"
+CANCELLED_PROJECT = "this project is canceled and takes no further progress"
 NOT_IN_DELIVERY = "progress is recorded for a project in delivery"
 
 

@@ -65,7 +65,7 @@ async function menuVisit(to: RouteLocationRaw) {
   }
 }
 const stopMenuVisits = router.afterEach((to, _from, failure) => {
-  // Only a navigation that went through rebuilds the page: one a guard cancelled (Cancel in
+  // Only a navigation that went through rebuilds the page: one a guard canceled (Cancel in
   // "Save your edits first?") or another navigation overtook leaves the page and its edits.
   if (!failure && menuTarget !== null && to.fullPath === menuTarget) menuVisits.value += 1
 })

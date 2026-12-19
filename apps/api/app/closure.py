@@ -23,7 +23,7 @@
   wrote each is kept as on a status report (`app.reports.mark_section`), and the checker
   (`app.reports.check`) flags any number in the text that isn't a figure.
 - **Imported** (item 9.5): an imported project's closure report is written by its import from v1's
-  record, and its lessons are labelled `V1_LESSONS` rather than recorded.
+  record, and its lessons are labeled `V1_LESSONS` rather than recorded.
 - **Freezing** (`freeze`): passing the close-out gate stamps `frozen_at`, and the figures, text
   and benefits as they were then are what the closed project shows.
 """
@@ -76,7 +76,7 @@ BENEFITS = "closure_benefits"
 
 _src, _figure, _money = rules._src, rules._figure, rules._money
 
-CANCELLED_PROJECT = "this project is cancelled and takes no further changes"
+CANCELLED_PROJECT = "this project is canceled and takes no further changes"
 NOT_IN_CLOSURE = "a closure report is made and changed while the project is in closure"
 CLOSED_PROJECT = "this project is closed: its closure report, benefits and lessons are final"
 LESSONS_NOT_OPEN = "lessons are recorded while the project is in delivery or closure"

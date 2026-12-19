@@ -46,7 +46,7 @@ agent steps the autonomy policy allows, and hands every other step to a person.
   with no client it goes to the sponsor, who accepts. Once every code check of the acceptance gate
   (`app.gates.ACCEPTANCE_CHECKS`) is met for a project in delivery, `pass_gate` asks the sponsor
   for the acceptance gate, as it does for the go-ahead gate in planning. The step names its gate.
-- Closure (item 7.7): a project in closure (not cancelled) is read here too, though it isn't live
+- Closure (item 7.7): a project in closure (not canceled) is read here too, though it isn't live
   for anything else. `draft_closure_report` makes its closure report when it has none (no person;
   its own audit row) and has the closure agent fill its empty sections and suggest lessons, once
   per project: never again once the agent has drafted for it in `enforce`, nor when every section
@@ -199,7 +199,7 @@ class NextStep:
     agent or window step and the role for a person step. `handoff` says why a step the policy
     gives an agent goes to a person instead (its agent is off, no agent does it yet, and so on).
     `unavailable` is set when that is only because the agent can't act (switched off, not built
-    yet, or `AGENT_MODE` not `enforce`), so the inbox item can be cancelled when it can again.
+    yet, or `AGENT_MODE` not `enforce`), so the inbox item can be canceled when it can again.
     `gate` names the gate a `pass_gate` or `ethics_review` step is for. `simulated` marks an
     `ethics_review` step the simulated ethics reviewer takes, or whose objections it raised.
     `part` names one of several steps of the same kind on the subject (an ethics objection the
@@ -241,7 +241,7 @@ def _handoff(
         if rule.agent is not None and not policy.enabled[rule.agent]:
             return PERSON, f"the {rule.agent} is switched off", True
         if step == SCORE_RISK and risk is not None and risk.needs_judgement:
-            return PERSON, "the risk needs a person's judgement, so a person scores it", False
+            return PERSON, "the risk needs a person's judgment, so a person scores it", False
         return PERSON, None, False
     if step not in ACTIONS:
         return PERSON, NO_AGENT, True
@@ -436,7 +436,7 @@ def suggested_score(risk: Risk, risk_rules: RiskPolicy) -> tuple[int, str] | Non
 
 def low_risk_reason(risk: Risk, risk_rules: RiskPolicy) -> str | None:
     """Why `open_low_risk` applies to the risk now, or None when it doesn't: a proposed risk
-    with no judgement needed, whose own score, or else the agent's suggestion, is in a band the
+    with no judgment needed, whose own score, or else the agent's suggestion, is in a band the
     project manager owns. The reason names the suggestion's audit row, so a window planned for
     one suggestion never applies another (`_open_low_risk` compares it)."""
     if risk.status != "proposed" or risk.needs_judgement:
@@ -457,7 +457,7 @@ def low_risk_reason(risk: Risk, risk_rules: RiskPolicy) -> str | None:
 
 def judgement_reason(db: Source, risk: Risk) -> str | None:
     """The reason the risk agent gave when it judged the risk ethical or reputational, from its
-    newest scoring run on the risk; none when its newest run made no such judgement."""
+    newest scoring run on the risk; none when its newest run made no such judgment."""
     action = of(db).newest_action(risk_agent.AGENT, risk_agent.SCORE_SUBJECT, risk.id)
     if not isinstance(action, dict) or action.get("mode") != "enforce":
         return None
@@ -1335,7 +1335,7 @@ def _ethics_review(ctx: Context, subject_id: int) -> int:
 SCORE_RISK_SKIPPED = "the risk agent may no longer score this risk"
 LOW_RISK_CHANGED = (
     "the risk changed while the window waited (no longer proposed, scored by a person, needs "
-    "judgement, or a different suggestion), so it was not opened"
+    "judgment, or a different suggestion), so it was not opened"
 )
 
 
@@ -1376,7 +1376,7 @@ def _open_low_risk(ctx: Context, risk_id: int) -> int | None:
     """Open a proposed Low risk after its window, through the open route's code.
 
     Only when the step is still the one planned (`low_risk_reason` unchanged): still proposed,
-    no judgement needed, and the same score, or the same suggestion while the real score is
+    no judgment needed, and the same score, or the same suggestion while the real score is
     empty. A suggestion becomes the real score here, as a person's would. The opening row is the
     risk register's, with `trigger = orchestrator`, the window it waited and the suggestion's
     audit row. Otherwise nothing changes and a skipped row says why."""
@@ -1738,7 +1738,7 @@ class _Pass:
 
     def cancel_handoff(self, step: NextStep, item: InboxItem) -> None:
         """The step's agent can act again, so the item opened only because it couldn't is
-        cancelled and the step goes ahead as normal."""
+        canceled and the step goes ahead as normal."""
         item.status = "cancelled"
         item.open_key = None
         item.closed_at = self.now

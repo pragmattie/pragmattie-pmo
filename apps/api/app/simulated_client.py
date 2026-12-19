@@ -8,7 +8,7 @@ event, with the answer in the autonomy policy (`agents.simulated_client.answer`:
 The answer goes through the answer route's rules (`app.proposals.answer_refusal` and `answer`),
 with no person and `source = simulated`, so the proposal page, the board and the audit rows say
 "Simulated client". The orchestrator's `client_answer` step calls `answer_now`, which checks again
-at its due time that the proposal is still `sent`, its project is still live (not cancelled, and
+at its due time that the proposal is still `sent`, its project is still live (not canceled, and
 in planning or delivery, as for drafting and submitting), the client is still simulated, nothing
 has answered it yet and the delay is over; otherwise it changes nothing and says why. It answers
 at most once.
@@ -18,7 +18,7 @@ which answers a deliverable's waiting offer the same delay after the offer was r
 answer in `agents.simulated_client.acceptance_answer` (`accepted` or `not_accepted`). It goes
 through `app.acceptance`'s rules, with no person and `source = simulated`; a `not_accepted` answer
 records a fixed "what is missing" that says it is simulated. It checks again that the project is
-in delivery and not cancelled, its client is simulated, the offer still waits for its answer and
+in delivery and not canceled, its client is simulated, the offer still waits for its answer and
 the delay is over. A real client's deliverable, and one on a project with no client, is never
 answered here: a person records the answer.
 """
@@ -47,7 +47,7 @@ TRIGGER = "orchestrator"
 LABEL = "Simulated client"
 
 NOT_SENT = "the proposal is no longer waiting for an answer"
-NOT_LIVE = "the project is cancelled or no longer in planning or delivery"
+NOT_LIVE = "the project is canceled or no longer in planning or delivery"
 NOT_SIMULATED = "the client is not simulated, so a person records its answer"
 ANSWERED = "the proposal already has an answer"
 NOT_DUE = "the delay after the proposal was sent is not over yet"
@@ -133,7 +133,7 @@ def answer_now(
 # --- Deliverable acceptance (item 7.6)
 
 NOT_OFFERED = "the deliverable has no offer waiting for an answer"
-NOT_IN_DELIVERY = "the project is cancelled or no longer in delivery"
+NOT_IN_DELIVERY = "the project is canceled or no longer in delivery"
 NOT_SIMULATED_ACCEPTANCE = "the client is not simulated, so a person records its answer"
 NOT_DUE_ACCEPTANCE = "the delay after the deliverable was offered is not over yet"
 SIMULATED_MISSING = (

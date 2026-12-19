@@ -23,7 +23,7 @@ const props = defineProps<{
   people: Person[]
   busy: boolean
   error: string
-  // The policy's labelled scales; bare 1 to 5 until they load.
+  // The policy's labeled scales; bare 1 to 5 until they load.
   scales?: RiskScales | null
 }>()
 const emit = defineEmits<{
@@ -95,9 +95,9 @@ const option = (value: string) => ({ title: label(value), value })
 const required = (value: unknown) => (value !== null && value !== '' ? true : 'Required')
 const maxLength = (max: number) => (value: string) =>
   (value ?? '').length <= max || `At most ${max} characters`
-// Only a risk that needs a person's judgement may be saved without a score.
+// Only a risk that needs a person's judgment may be saved without a score.
 const levelRule = (value: number | null) =>
-  value !== null || form.needs_judgement || 'Required unless it needs a person’s judgement'
+  value !== null || form.needs_judgement || 'Required unless it needs a person’s judgment'
 const pairRule = () =>
   (form.probability === null) === (form.impact === null) || 'Set probability and impact together'
 
@@ -183,7 +183,7 @@ async function submit() {
               <v-switch
                 v-model="form.needs_judgement"
                 color="secondary"
-                label="Needs a person's judgement (for example ethical or reputational)"
+                label="Needs a person's judgment (for example ethical or reputational)"
                 hide-details
                 data-test="field-needs-judgement"
               />

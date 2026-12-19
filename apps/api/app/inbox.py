@@ -314,7 +314,7 @@ def _risk_facts(db: Session, risk: Risk) -> list[Fact]:
         Fact("probability", "Probability", str(risk.probability or "not scored")),
         Fact("impact", "Impact", str(risk.impact or "not scored")),
         Fact("response", "Response", risk.response),
-        Fact("needs_judgement", "Needs a person's judgement", _yes(risk.needs_judgement)),
+        Fact("needs_judgement", "Needs a person's judgment", _yes(risk.needs_judgement)),
     ]
     if risk.escalated_to:
         facts.append(Fact("escalated_to", "Escalated to", risk.escalated_to.replace("_", " ")))
@@ -323,7 +323,7 @@ def _risk_facts(db: Session, risk: Risk) -> list[Fact]:
         if escalated_by is not None:
             facts.append(Fact("escalated_by", "Escalated by", escalated_by))
     suggestion = None
-    # Never on a judgement risk: a person scores it, so no agent score is shown beside it (R9).
+    # Never on a judgment risk: a person scores it, so no agent score is shown beside it (R9).
     if risk.status == "proposed" and risk.score is None and not risk.needs_judgement:
         try:
             suggestion = orchestrator.suggested_score(risk, get_policies().risk)
@@ -617,7 +617,7 @@ def _open_low_risk(facts: list[Fact]) -> str:
 
 def _score_risk(facts: list[Fact]) -> str:
     if _value(facts, "needs_judgement") == "yes":
-        return "Score it yourself: it needs a person's judgement, so no agent may score it."
+        return "Score it yourself: it needs a person's judgment, so no agent may score it."
     band = _value(facts, "suggested_band")
     if band:
         score, owner = _value(facts, "suggested_score"), _value(facts, "suggested_owner")

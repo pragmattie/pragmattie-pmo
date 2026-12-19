@@ -4,7 +4,7 @@
 budget, schedule, risk, next gate and report flags, plus the totals over every row under the
 filters (`app.portfolio`), computed fresh on each read. Filters: `stage`, `sponsor`,
 `project_manager`, `health` (`green`, `amber`, `red` or `none` for no published report),
-`needs_attention`, and `show_stopped` for cancelled projects. Rows are paged in a stable order:
+`needs_attention`, and `show_stopped` for canceled projects. Rows are paged in a stable order:
 by stage, then name and id. It decides and changes nothing.
 """
 

@@ -80,7 +80,7 @@ READINESS_EFFECT = (
 REQUEST_RISK_TITLE = "Risks named in the request"
 REQUEST_RISK_EFFECT = "To be described when this risk is scored."
 RESPONSE_PLAN = "To be decided when this risk is scored."
-# A readiness note naming one of these needs a person's judgement, not a number (R9).
+# A readiness note naming one of these needs a person's judgment, not a number (R9).
 JUDGEMENT = re.compile(r"ethic|legal|reputation", re.IGNORECASE)
 
 IMPORTED_READ_ONLY = (

@@ -54,6 +54,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.agents import AMERICAN_ENGLISH
 from app.agents.intake_agent import AUDIT_TRIES, COST_PLACES, MAX_ERROR, MAX_REPLY, PER_MTOK
 from app.agents.risk_agent import (
     AgentError,
@@ -87,7 +88,7 @@ from app.proposals import (
 
 AGENT = "proposal_agent"
 AUDIT_SUBJECT = "proposal"
-PROMPT_VERSION = "proposal-agent-2026-11-09.1"
+PROMPT_VERSION = "proposal-agent-2026-12-19.1"
 
 # Enough of a project's assumptions to write from; the rest stay in the project.
 ASSUMPTIONS_MAX = 30
@@ -146,7 +147,9 @@ N counts from 1 in the order the data lists them. Any other token, and any amoun
 write, is removed. Counts of things (such as "3 workshops") are fine.
 
 Don't write about risks: the proposal shows them from the risk register. Don't promise anything \
-the data doesn't support."""
+the data doesn't support.
+
+{AMERICAN_ENGLISH}"""
 
 
 @dataclass

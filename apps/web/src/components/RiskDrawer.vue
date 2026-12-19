@@ -71,7 +71,7 @@ const fields = computed(() => {
     ['Owner', props.ownerName(risk.owner_user_id)],
     ['Escalated to', risk.escalated_to ? `${label(risk.escalated_to)} (${risk.escalated_band})` : '—'],
     ['Review date', risk.review_date ?? '—'],
-    ['Needs a person’s judgement', risk.needs_judgement ? 'Yes' : 'No'],
+    ['Needs a person’s judgment', risk.needs_judgement ? 'Yes' : 'No'],
     ['Source', label(risk.source)],
     ['Version', String(risk.version)],
     ['Added', new Date(risk.created_at).toLocaleString()],

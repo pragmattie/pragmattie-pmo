@@ -4,7 +4,7 @@
 //
 // Acceptance (item 7.6): the project manager offers a deliverable that is ready for acceptance (to
 // whom, when, by what means; nothing is sent from here) and records the client's answer. With no
-// client the sponsor accepts. A simulated client answers by itself, labelled "Simulated client".
+// client the sponsor accepts. A simulated client answers by itself, labeled "Simulated client".
 
 import { call, type Page } from './risks'
 

@@ -462,7 +462,7 @@ def _facts(**values) -> list[Fact]:
         (
             "score_risk",
             _facts(needs_judgement="yes"),
-            "Score it yourself: it needs a person's judgement, so no agent may score it.",
+            "Score it yourself: it needs a person's judgment, so no agent may score it.",
         ),
         (
             "score_risk",
@@ -834,7 +834,7 @@ def test_a_judgement_risk_leaves_the_agents_suggestion_out(db):
     facts = inbox.facts_for(db, "score_risk", "risk", risk.id)
     assert not [f for f in facts if f.key.startswith("suggested")]
     assert recommend("score_risk", facts) == (
-        "Score it yourself: it needs a person's judgement, so no agent may score it."
+        "Score it yourself: it needs a person's judgment, so no agent may score it."
     )
 
 

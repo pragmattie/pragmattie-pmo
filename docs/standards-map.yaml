@@ -87,7 +87,7 @@ features:
     screens: [risks]
     notes: >-
       Threats and opportunities, AI and project, scored by the server from the risk policy;
-      judgement risks wait for a person's score; each change is one audit row; a person accepts.
+      judgment risks wait for a person's score; each change is one audit row; a person accepts.
   - id: P3-risk-library
     title: Starter risk library
     rules: [R5, R10]
@@ -100,7 +100,7 @@ features:
     rules: [R5, R8, R9, R12]
     screens: [risks]
     notes: >-
-      Heat map on the shared scales for threats and opportunities; judgement risks show they need a
+      Heat map on the shared scales for threats and opportunities; judgment risks show they need a
       person; history from the audit trail; only a project manager sees change buttons.
   - id: P3-risk-escalation
     title: Escalation and acceptance
@@ -115,7 +115,7 @@ features:
     screens: [risks]
     notes: >-
       Proposes up to five unscored risks for a person to open or reject; AGENT_MODE can stop it;
-      limits in docs/agents.md, enforced in code; each run audited; judgement risks stay unscored.
+      limits in docs/agents.md, enforced in code; each run audited; judgment risks stay unscored.
   # --- P4 Intake and the approval gate
   - id: P4-project-intake
     title: Project requests, value case and readiness check
@@ -208,7 +208,7 @@ features:
     title: The portfolio board
     rules: [R1, R5, R12]
     screens: [board]
-    notes: Read-only cards by stage, computed fresh; what each waits on is the orchestrator's next step, agent or person, simulated labelled; a person decides on the linked page.
+    notes: Read-only cards by stage, computed fresh; what each waits on is the orchestrator's next step, agent or person, simulated labeled; a person decides on the linked page.
   - id: P6-planner-agent
     title: The planner agent
     rules: [R1, R2, R4, R5]
@@ -223,12 +223,12 @@ features:
     title: Risk scoring by the agent
     rules: [R1, R4, R5, R8, R9]
     screens: [risks, inbox]
-    notes: The risk agent suggests a score on the policy scales, kept apart from the real one; a Low one opens after its window, others go to a person; never judgement risks; audited.
+    notes: The risk agent suggests a score on the policy scales, kept apart from the real one; a Low one opens after its window, others go to a person; never judgment risks; audited.
   - id: P6-proposal-automation
     title: Proposal automation and the simulated client
     rules: [R1, R3, R4, R5]
     screens: [project]
-    notes: Drafts once the plan is complete; submits after a window once each section is reviewed; a demo client answers, labelled simulated; people approve and send.
+    notes: Drafts once the plan is complete; submits after a window once each section is reviewed; a demo client answers, labeled simulated; people approve and send.
   - id: P6-demo-data
     title: Demo data for the agentic flow
     rules: [R5, R12]
@@ -247,13 +247,13 @@ features:
     title: Inbox, ways back and the audit log
     rules: [R1, R4, R5]
     screens: [inbox, audit]
-    notes: A person scores a judgement risk in the Inbox through the existing update route, which checks every rule again. The audit log is read-only.
+    notes: A person scores a judgment risk in the Inbox through the existing update route, which checks every rule again. The audit log is read-only.
   # --- P7 Delivery and closure
   - id: P7-audit-filters-scales
-    title: Audit filter lists and labelled risk scales
+    title: Audit filter lists and labeled risk scales
     rules: [R5, R8, R12]
     screens: [audit, risks]
-    notes: Audit filters list only logged values in plain words; sign-ins are hidden by default. Risks are scored on the policy's labelled scales with definitions.
+    notes: Audit filters list only logged values in plain words; sign-ins are hidden by default. Risks are scored on the policy's labeled scales with definitions.
   - id: P7-delivery-progress
     title: Delivery progress
     rules: [R1, R5, R12]
@@ -287,7 +287,7 @@ features:
   - id: P7-demo-data
     title: Demo data for delivery and closure
     rules: [R5, R12]
-    notes: Seeded reports and closures use figures from records and pass the checker; agent text is labelled and reviewed; the seed audit row counts it; reset is repeatable.
+    notes: Seeded reports and closures use figures from records and pass the checker; agent text is labeled and reviewed; the seed audit row counts it; reset is repeatable.
   - id: P7-board-clarity
     title: Board clarity and a way back
     rules: [R1, R4]
@@ -298,7 +298,7 @@ features:
     title: Portfolio dashboard
     rules: [R1, R12]
     screens: [portfolio]
-    notes: Read-only; health, budget, schedule, risk, next gate and flags come from the functions the project pages, board and inbox use; nothing stored; simulated clients labelled.
+    notes: Read-only; health, budget, schedule, risk, next gate and flags come from the functions the project pages, board and inbox use; nothing stored; simulated clients labeled.
   - id: P8-decision-log
     title: One decision log
     rules: [R1, R5, R12]
@@ -313,7 +313,7 @@ features:
     title: Simulated ethics reviewer seat
     rules: [R1, R3, R9, R11]
     screens: [request, project]
-    notes: High-impact AI work needs an ethics review at approval and go-ahead, by a real reviewer or else a simulated one, always labelled. The sponsor may overrule.
+    notes: High-impact AI work needs an ethics review at approval and go-ahead, by a real reviewer or else a simulated one, always labeled. The sponsor may overrule.
   - id: P8-pragmattie-sync-import
     title: PragMattie Sync as the live project
     rules: [R1, R5, R12]
@@ -322,7 +322,7 @@ features:
   - id: P8-demo-data
     title: Demo data for portfolio and oversight
     rules: [R5, R12]
-    notes: Seeded runs, holds and decisions match their records and are labelled the seed's; resets append a fresh set; one request awaits the simulated ethics review.
+    notes: Seeded runs, holds and decisions match their records and are labeled the seed's; resets append a fresh set; one request awaits the simulated ethics review.
   # --- P9 Follow-ups
   - id: P9-seeded-history-ids
     title: Seeded history names real records
@@ -408,3 +408,7 @@ features:
     rules: [R1, R6]
     screens: [inbox, risks]
     notes: Navigation only. A menu click rebuilds its page; Risks and Inbox follow the address; Back to Inbox steps back. No decision is re-sent; the API checks every request.
+  - id: P11-american-english
+    title: American English throughout
+    rules: [R12]
+    notes: Seed data, web text, API messages and docs use American spelling; each agent prompt ends with one shared spelling line. Identifiers and the v1 import are unchanged.

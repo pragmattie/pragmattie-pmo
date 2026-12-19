@@ -259,7 +259,7 @@ describe('the go-ahead gate rules', () => {
   it("explains what each decision does to a project", () => {
     const [pass, , decline] = outcomeChoices('project')
     expect(pass.explain).toContain('freezes its plan as the baseline')
-    expect(decline.explain).toContain('cancelled')
+    expect(decline.explain).toContain('canceled')
   })
 })
 
@@ -384,10 +384,10 @@ describe('the Gate section on the project page', () => {
   it('declines with the reason shown and no more buttons', async () => {
     await mountAt('sponsor')
     await click('gate-decline')
-    expect(find('gate-dialog')?.textContent).toContain('A declined project is cancelled')
+    expect(find('gate-dialog')?.textContent).toContain('A declined project is canceled')
     await type(find('gate-reason'), 'The client has withdrawn the budget')
     await click('gate-confirm')
-    expect(find('message')?.textContent).toContain('Project declined and cancelled.')
+    expect(find('message')?.textContent).toContain('Project declined and canceled.')
     expect(find('gate-decision')?.textContent).toContain('Declined by Test User')
     expect(find('gate-decision')?.textContent).toContain('The client has withdrawn the budget')
     expect(find('gate-actions')).toBeNull()

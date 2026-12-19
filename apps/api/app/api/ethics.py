@@ -3,7 +3,7 @@
 isn't clear (`app.api.gates`).
 
 - `GET /requests/{id}/ethics-review` and `/projects/{id}/ethics-review` (`project:read`): the
-  seat, each review labelled ("Simulated ethics review" for the simulated reviewer's) with its
+  seat, each review labeled ("Simulated ethics review" for the simulated reviewer's) with its
   objections, answers and overrules.
 - `POST .../ethics-review` (`gate:decide`): a person's review. An active ethics reviewer always
   may; the sponsor only in the reviewer's place, when there is no ethics reviewer and the

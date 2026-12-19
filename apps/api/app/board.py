@@ -5,7 +5,7 @@ what it is waiting on, computed fresh on each read from the existing tables. Not
   request with every approval check met), Planning, Go-ahead gate (a planning project with every
   go-ahead check met), Delivery, Closure, Closed. An approved request is shown as the project its
   approval created. A project still at `intake` sits with the requests.
-- **Stopped items** (declined or withdrawn requests, cancelled projects) are hidden unless asked
+- **Stopped items** (declined or withdrawn requests, canceled projects) are hidden unless asked
   for; then they sit in their stage's column, marked stopped, and count in no total.
 - **What a card waits on** is the orchestrator's next steps (`orchestrator.next_steps`) for the
   card's request, or for its project and the project's risks, proposals and change requests: the
@@ -13,7 +13,7 @@ what it is waiting on, computed fresh on each read from the existing tables. Not
   plan"; a window step "Agent will submit the proposal at 14:20 UTC unless held"; a person step
   "Waiting on the sponsor: go-ahead gate". An agent step a person held, or that failed after its
   retries, has an open inbox item and waits on a person. A step the simulated client takes is
-  labelled simulated, and so is a step the simulated ethics reviewer takes or whose objections it
+  labeled simulated, and so is a step the simulated ethics reviewer takes or whose objections it
   raised (item 8.4, "Simulated ethics review"), and every card whose client is simulated (item
   6.8: its contact email
   is in the demo domain), so the board always says when an answer came from the simulation.

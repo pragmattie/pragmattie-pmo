@@ -8,7 +8,7 @@
 - **The seat.** A covered gate can't pass until a review is recorded with no objection still open
   (`criterion`). A user with the ethics reviewer role records it whenever one is active: a real
   reviewer always takes the seat. Only when there is none does the simulated ethics reviewer
-  (`app.agents.ethics_reviewer_agent`) record it, labelled "Simulated ethics review" wherever it
+  (`app.agents.ethics_reviewer_agent`) record it, labeled "Simulated ethics review" wherever it
   appears, its actor the simulated reviewer and never a person. With the agent switched off or
   the agents or orchestrator not enforcing, the step goes to the ethics reviewer, and with no such
   user to the sponsor, who records it in the reviewer's place, marked as such.
@@ -91,7 +91,7 @@ OPEN_ROUND = (WAITING_ANSWERS, RE_REVIEW, WITH_SPONSOR)
 
 TRIGGER_WORDS = {
     "readiness_not_green": "a readiness area is rated yellow or red",
-    "needs_judgement_risk": "an open risk needs a person's judgement",
+    "needs_judgement_risk": "an open risk needs a person's judgment",
     "high_impact_flag": "it is flagged high-impact",
 }
 

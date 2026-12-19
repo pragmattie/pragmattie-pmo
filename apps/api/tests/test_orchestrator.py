@@ -587,7 +587,7 @@ def test_off_switches_judgement_and_agent_mode_send_steps_to_a_person(db, rules)
     window = _with(rules, score_risk={"mode": WINDOW})
     score = _found(next_steps(db, window), "score_risk", risk.id)
     assert score.mode == PERSON
-    assert score.handoff == "the risk needs a person's judgement, so a person scores it"
+    assert score.handoff == "the risk needs a person's judgment, so a person scores it"
     off = dataclasses.replace(rules, enabled={**rules.enabled, "intake_agent": False})
     step = _found(next_steps(db, off), "draft_value_case", request_id)
     assert (step.mode, step.waits_on) == (PERSON, "project_manager")

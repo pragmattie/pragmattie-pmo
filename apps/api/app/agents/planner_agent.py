@@ -42,6 +42,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.agents import AMERICAN_ENGLISH
 from app.agents.intake_agent import AUDIT_TRIES, COST_PLACES, MAX_ERROR, MAX_REPLY, PER_MTOK
 from app.agents.risk_agent import (
     AgentError,
@@ -77,7 +78,7 @@ from app.plans import CENT, compute_total, new_plan
 
 AGENT = "planner_agent"
 AUDIT_SUBJECT = "project"
-PROMPT_VERSION = "planner-agent-2026-11-07.1"
+PROMPT_VERSION = "planner-agent-2026-12-19.1"
 
 MILESTONES_MIN = 2
 MILESTONES_MAX = 6
@@ -189,7 +190,9 @@ budget range.
 weekly and fortnightly, 1 to 28 for monthly; or null for both.
 
 The plan's kept items were written by a person: don't repeat them. Don't invent facts the data \
-doesn't support."""
+doesn't support.
+
+{AMERICAN_ENGLISH}"""
 
 
 # --- What a re-draft keeps

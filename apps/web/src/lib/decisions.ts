@@ -140,7 +140,7 @@ export function sameQuery(a: LocationQueryRaw, b: LocationQueryRaw): boolean {
   return JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
 }
 
-// Who decided, labelled so a simulated answer or an imported v1 decision is never taken for a
+// Who decided, labeled so a simulated answer or an imported v1 decision is never taken for a
 // person's: "Dana Sponsor (sponsor)", "Risk agent (agent)", "Simulated client (simulated)",
 // "v1 governance". A person is named with their role (item 11.5).
 export function actorText(row: Pick<Decision, 'actor' | 'actor_kind' | 'actor_role'>): string {

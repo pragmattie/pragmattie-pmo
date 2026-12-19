@@ -52,7 +52,7 @@ No screen yet, or the Portfolio in the background.
 
 **As the Project Manager**, open **Portfolio**.
 
-- Point out the three clients and the projects at each stage. Depot Routing Modernisation is
+- Point out the three clients and the projects at each stage. Depot Routing Modernization is
   flagged at risk; mention you'll come back to it.
 - Point out the PragMattie Sync project with the **Imported** chip, and say you'll explain it at
   the end.
@@ -103,7 +103,7 @@ Open **Intake**.
   work. Show its **ethics review**:
 
   > This organization has no ethics reviewer on staff today, so a simulated reviewer sits in the
-  > seat, and it is labelled as simulated everywhere it appears. The gate won't open until that
+  > seat, and it is labeled as simulated everywhere it appears. The gate won't open until that
   > review is clear.
 
 Switch to **the Sponsor**. Open the Inbox and the **approval gate** for Branch Queue Insights.
@@ -156,7 +156,7 @@ long on stage. If it does, review them before the audience arrives and show the 
 
 ## 7. Delivery and the risk register (2 minutes)
 
-As **the Project Manager**, open **Depot Routing Modernisation**.
+As **the Project Manager**, open **Depot Routing Modernization**.
 
 - Milestones: two of four reached, "Route data ready" a few days late.
 - Spend against the plan and its contingency.
@@ -185,9 +185,9 @@ rejected change kept for history.
 Switch to **the Auditor**. Open **Decisions**.
 
 > Everything you just watched is here: every decision by a person, by an agent, and by the
-> simulated client and reviewer, each labelled. I can filter it, and export it.
+> simulated client and reviewer, each labeled. I can filter it, and export it.
 
-- Filter to **Agent**, then to **Simulated**, to show they're labelled apart from people.
+- Filter to **Agent**, then to **Simulated**, to show they're labeled apart from people.
 - Filter to **v1 governance**.
 
 Open **Portfolio**, then the **PragMattie Sync** project, with its read-only banner.

@@ -155,7 +155,7 @@ def test_an_open_risk_needing_judgement_marks_a_project_high_impact(web, db, pm)
     )
     db.commit()
     found = ethics.seat(db, "project", project, ALL)
-    assert found.triggers == ["an open risk needs a person's judgement"]
+    assert found.triggers == ["an open risk needs a person's judgment"]
     assert found.status == ethics.MISSING
 
 
