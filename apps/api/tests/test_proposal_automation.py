@@ -561,7 +561,7 @@ def test_a_cancelled_project_is_not_answered_by_the_simulation(db, settings, rul
     assert row.action_taken["reason"] == simulated_client.NOT_LIVE
     assert _fresh(db, proposal.id).status == "sent"
     assert db.scalar(select(ProposalEvent).where(ProposalEvent.kind == "answer")) is None
-    with pytest.raises(simulated_client.Skipped, match="cancelled"):
+    with pytest.raises(simulated_client.Skipped, match="canceled"):
         simulated_client.answer_now(
             db, proposal.id, answer="accepted", delay_minutes=0, now=utcnow()
         )
