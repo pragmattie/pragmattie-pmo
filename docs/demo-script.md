@@ -34,11 +34,10 @@ app as it is now. Timings are targets; the second, timed rehearsal will correct 
    window before it happens on its own, and section 3 holds it live. So start the audience about
    **5 minutes** after the reset: with the opening (sections 1 and 2, about 3 minutes) you reach
    section 3 well inside the window. If you start late, show the Hold first in section 3.
-5. Sign in once per role, each in **its own Chrome profile** (or a separate browser), at
-   http://localhost:5173, so you never type a password in front of the audience. Never use two
-   windows or tabs of one profile, and not two private windows of one browser either: a profile
-   keeps one session cookie, so signing in as the Sponsor there signs the Project Manager out of
-   every window of it. The demo follows one Project Manager:
+5. Give each role **its own Chrome profile** (or a separate browser), each open at
+   http://localhost:5173, but don't sign in yet (step 6). Never use two windows or tabs of one
+   profile, and not two private windows of one browser either: a profile keeps one session cookie,
+   so signing in as the Sponsor there signs the Project Manager out of every window of it. The demo follows one Project Manager:
    - **Alex Morgan (Project Manager)** (`demo.project.manager@pragmattie.example`)
    - **Priya Calloway (Sponsor)** (`demo.sponsor@pragmattie.example`)
    - **Casey Whitlock (Auditor)** (`demo.auditor@pragmattie.example`)
@@ -46,7 +45,12 @@ app as it is now. Timings are targets; the second, timed rehearsal will correct 
 
    The other Project Manager, Sam Reyes (`demo.project.manager.2@pragmattie.example`), only raised
    the seeded change request; you don't sign in as them.
-6. Close every other tab and notification. Zoom the browser to 125% so the back row can read it.
+6. **Sign in just before you start**, at the end of the warm-up, once in each role's profile, so
+   you never type a password in front of the audience. A session lasts **30 minutes** from sign-in
+   and is not renewed while you use it, so a profile signed in earlier can run out partway through
+   the demo (about 20 minutes). If a profile shows **Sign in** with "Your session expired. Please
+   sign in again.", sign in again in that same profile (off screen if you can) and carry on.
+7. Close every other tab and notification. Zoom the browser to 125% so the back row can read it.
 
 Project ids change on every reset, so always open projects from **Projects** or **Portfolio**,
 never by typing a URL.
@@ -195,7 +199,9 @@ As **the Project Manager**, open **Depot Routing Modernization**.
 Open **Risks** for Depot Routing.
 
 - Show the heat map.
-- Re-score the Low risk ("Model spend") so it becomes Medium.
+- Re-score the Low risk "Route planning calls cost more than budgeted" so it becomes Medium:
+  select it, press **Edit**, raise **Probability (1 to 5)** from 2 to 4 (score 8) and press
+  **Save**.
 
   > A Medium risk escalates to the sponsor. Nobody had to remember to tell them: the rule did.
 
@@ -252,7 +258,9 @@ take questions.
 - **An inbox is empty:** the agents haven't run. Check the Agents page (as Admin) for the modes and
   the last run. If the daily cap was reached, say so: it's a feature, not a fault.
 - **A gate refuses with a list of unmet checks:** read the list out. That is the system working.
-- **The Board or an inbox shows "unavailable":** a policy file failed to load. Run
+- **A profile is back at Sign in with "Your session expired":** its 30 minutes ran out. Sign in
+  again in that profile and go back to where you were.
+- **The Board or the Inbox says it "isn't available yet":** a policy file failed to load. Run
   `.\scripts\demo.ps1 check` in a terminal off screen.
 - **Anything else:** switch to the recorded backup and narrate over it.
 
@@ -276,8 +284,8 @@ Reset before the next run, even if nothing went wrong:
 
 Passing gates moves the seeded projects to new stages, so the next run would start in the wrong
 place; until you reset, `check` warns that "seeded projects have moved stage". The reset also
-gives the demo users new passwords: a profile that is still signed in stays signed in, but sign any
-other in with the new password from `.demo\passwords.txt`.
+gives the demo users new passwords: just before the next run, sign each profile in again with the
+new password from `.demo\passwords.txt`.
 
 ## Rehearsal checklist
 
@@ -286,6 +294,7 @@ First rehearsal (untimed): run on 2026-12-16/17. Its findings are folded into th
 Second rehearsal (timed), on local MySQL after `reset -Apply` and `check`:
 
 - [ ] Each role signed in in its own browser profile, and none signed out by another.
+- [ ] Signed in at the end of the warm-up, no profile's session expired before section 11.
 - [ ] The pre-demo check reaches the web app inside Docker (the web check passes).
 - [ ] After a 5-minute warm-up, the inboxes in sections 3 to 6 hold what the script says, and the
       risk in its holding window can still be held in section 3.
