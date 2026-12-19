@@ -28,6 +28,23 @@ const navItems = computed(() =>
 const current = computed(() => menuItemFor(route.name as string | undefined))
 // The inbox dot shows while anything waits on the signed-in person; its label keeps the count.
 const waiting = computed(() => inbox.count ?? 0)
+// A menu click is a fresh visit to that section's front page (item 11.8): the page is rebuilt
+// once the navigation ends, even when it is the page already open, so no filter, drawer or
+// expanded item stays. The count changes in the same tick as the route, so the page builds once.
+const menuVisits = ref(0)
+let menuClicked = false
+function menuClick(event: MouseEvent | KeyboardEvent) {
+  // A click that opens a new tab or window leaves this page as it is.
+  const button = 'button' in event ? event.button : 0
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || button !== 0) return
+  menuClicked = true
+}
+const stopMenuVisits = router.afterEach(() => {
+  if (!menuClicked) return
+  menuClicked = false
+  menuVisits.value += 1
+})
+onUnmounted(stopMenuVisits)
 // The offer page prints as one slide, without the header, menu or footer (item 10.3).
 const printBare = computed(() => route.name === 'offer')
 // The inbox count polls while someone is signed in (paused while the tab is hidden).
@@ -97,7 +114,13 @@ async function logout() {
       data-test="nav"
     >
       <v-list nav>
-        <v-list-item :to="{ name: 'home' }" title="Home" exact data-test="nav-home" />
+        <v-list-item
+          :to="{ name: 'home' }"
+          title="Home"
+          exact
+          data-test="nav-home"
+          @click="menuClick"
+        />
         <v-list-item
           v-for="item in navItems"
           :key="item.name"
@@ -105,6 +128,7 @@ async function logout() {
           :title="item.title"
           :active="current === item.name"
           :data-test="`nav-${item.name}`"
+          @click="menuClick"
         >
           <template v-if="item.name === 'inbox' && waiting > 0" #append>
             <span
@@ -131,8 +155,9 @@ async function logout() {
         This browser is now signed in as {{ auth.switchedTo.display_name }}
         ({{ roleLabel(auth.switchedTo.role) }}). Each person needs their own browser profile.
       </v-alert>
-      <!-- Rebuilt when another person takes over the session, so the page loads as them. -->
-      <router-view :key="auth.switches" />
+      <!-- Rebuilt when another person takes over the session, so the page loads as them, and on
+           a menu click, so it opens on its front page. -->
+      <router-view :key="`${auth.switches}:${menuVisits}`" />
     </v-main>
     <v-footer
       v-if="!presenting.on"
