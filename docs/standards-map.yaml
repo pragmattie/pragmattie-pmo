@@ -393,3 +393,8 @@ features:
     rules: [R1, R5, R12]
     screens: [risks, inbox, decisions]
     notes: A proposed risk says opening is final. Risk history, inbox escalations, the decision log and ethics overrules name the person and their role. No permission changes.
+  - id: P11-ethics-one-step-overrule
+    title: One-step sponsor overrule at the gate
+    rules: [R1, R2, R3, R5, R9]
+    screens: [request, project]
+    notes: Pass carries a reason per open objection; each overrule and the decision are audited in one transaction, refused together. The PM side says what to answer.
