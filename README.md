@@ -48,6 +48,12 @@ values, and never commit them:
 - `AGENT_MODE`, `ORCHESTRATOR_MODE`, `ORCHESTRATOR_DAILY_CAP_USD`
 - `ANTHROPIC_API_KEY` (needed only when the agents are on)
 
+Docker Compose reads only this root `.env`. `apps/api/.env` is for running the API outside Docker,
+and the stack never sees it. To turn the agents on, change the values on the existing
+`AGENT_MODE` and `ORCHESTRATOR_MODE` lines rather than adding new lines for them: when a key
+appears twice, the later line wins, so a line you add can be silently overridden by the old one
+further down.
+
 **The four commands** (`scripts/demo.ps1`, from any folder; each Python step runs in the `api`
 container with `docker compose exec`). The script runs in Windows PowerShell 5.1, the PowerShell
 that ships with Windows, and in PowerShell 7. Docker's progress lines don't stop it; a Docker
@@ -88,6 +94,10 @@ short reason); it exits 1 when any check fails. It covers:
   (never its value), the daily cap, and when the orchestrator last ran (`never ran` warns).
 
 It never prints a secret, a password or a connection URL.
+
+The web check asks for `http://web:5173` when `APP_ENV` is `dev` and the database host is `db`, as
+it is inside Docker Compose (where `localhost` is the API's own container), and for
+`http://localhost:5173` otherwise. `--web-url` overrides either.
 
 ## The starter risk library
 
