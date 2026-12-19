@@ -403,3 +403,8 @@ features:
     rules: [R1, R2]
     screens: [status-reports]
     notes: Text is saved on purpose; leaving or acting with unsaved edits asks first. A checklist names each step to publish (review, save, clear flags).
+  - id: P11-menu-front-pages
+    title: Menu front pages and Back
+    rules: [R1, R6]
+    screens: [inbox, risks]
+    notes: Navigation only. A menu click rebuilds its page; Risks and Inbox follow the address; Back to Inbox steps back. No decision is re-sent; the API checks every request.

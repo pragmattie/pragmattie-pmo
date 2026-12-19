@@ -494,3 +494,50 @@ describe('the inbox helpers', () => {
     expect(stepTitle('report_unread')).toBe('Read the published status report')
   })
 })
+
+// The Inbox follows its address, and its menu item opens it with nothing expanded (item 11.8).
+describe('the Inbox address and menu item', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  const expanded = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) =>
+    wrapper
+      .findAll('.v-expansion-panel--active')
+      .map((panel) => panel.attributes('data-test'))
+
+  it('expands the item a new ?open= names, and none when the address drops it', async () => {
+    vi.stubGlobal('fetch', signedInAs('project_manager'))
+    const { wrapper, router } = await mountAt('/inbox')
+    expect(expanded(wrapper)).toEqual([])
+    await router.push('/inbox?open=item-2')
+    await flushPromises()
+    expect(expanded(wrapper)).toEqual(['inbox-item-item-2'])
+    router.back()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inbox'))
+    await flushPromises()
+    expect(expanded(wrapper)).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('opens with nothing expanded from the menu, from ?open= or a panel opened by hand', async () => {
+    vi.stubGlobal('fetch', signedInAs('project_manager'))
+    const { wrapper, router } = await mountAt('/inbox?open=item-2')
+    await wrapper.get('[data-test="inbox-item-window-9"] .v-expansion-panel-title').trigger('click')
+    await flushPromises()
+    expect(expanded(wrapper)).toHaveLength(2)
+    await wrapper.get('[data-test="nav-inbox"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inbox'))
+    await flushPromises()
+    expect(expanded(wrapper)).toEqual([])
+    // Again on the front page, a panel opened by hand closes too.
+    await wrapper.get('[data-test="inbox-item-window-9"] .v-expansion-panel-title').trigger('click')
+    await flushPromises()
+    expect(expanded(wrapper)).toEqual(['inbox-item-window-9'])
+    await wrapper.get('[data-test="nav-inbox"]').trigger('click')
+    // The page already open is visited again once its own guards agree, a few ticks later.
+    await vi.waitFor(() => expect(expanded(wrapper)).toEqual([]))
+    wrapper.unmount()
+  })
+})
