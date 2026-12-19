@@ -179,20 +179,25 @@ function fakeApi(role: string, options: FakeOptions = {}) {
   })
 }
 
-async function mountAt(role: string, options: FakeOptions = {}) {
+// Opens the project page, after `from` when given (the page the person came from).
+async function mountAt(role: string, options: FakeOptions = {}, from?: string) {
   const fetchMock = fakeApi(role, options)
   vi.stubGlobal('fetch', fetchMock)
   const pinia = createPinia()
   setActivePinia(pinia)
   const router = makeRouter(true)
-  router.push('/projects/5')
+  router.push(from ?? '/projects/5')
   await router.isReady()
   mount({ template: '<v-layout><App /></v-layout>', components: { App } }, {
     global: { plugins: [pinia, router, makeVuetify()] },
     attachTo: document.body,
   })
   await flushPromises()
-  return { fetchMock }
+  if (from) {
+    await router.push('/projects/5')
+    await flushPromises()
+  }
+  return { fetchMock, router }
 }
 
 function decisions(fetchMock: Awaited<ReturnType<typeof mountAt>>['fetchMock']) {
@@ -416,5 +421,24 @@ describe('the Gate section on the project page', () => {
     })
     expect(find('baseline')?.textContent).toContain('Baseline 1')
     expect(find('gate-actions')).toBeNull()
+  })
+})
+
+// The demo's path through a gate decision (item 11.8): Back still leads where the person came from.
+describe('Back after a gate decision', () => {
+  it('returns to the page before the project, not the project again', async () => {
+    const { router } = await mountAt('sponsor', {}, '/board?show_stopped=true')
+    await tickAll()
+    await click('gate-pass')
+    await type(find('gate-reason'), REASON)
+    await click('gate-confirm')
+    expect(find('gate-decision')?.textContent).toContain('Passed by Test User')
+    expect(router.currentRoute.value.fullPath).toBe('/projects/5')
+    await click('back')
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/board?show_stopped=true'),
+    )
+    await flushPromises()
+    expect(find('back')).toBeNull()
   })
 })

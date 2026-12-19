@@ -3,7 +3,8 @@
 // name and params: a change to its own query (`?report=`, `?project=`) updates the page's entry
 // rather than adding one, so Back always leaves the page. Only a step back shortens the trail: a
 // real history pop backwards (`router.back()` or the browser's Back, told apart by the history's
-// navigation information) or this app's Back button. Reaching the page before by a link or the
+// navigation information), this app's Back button, or Back to Inbox when the Inbox is the page
+// before (item 11.8). Reaching the page before by a link or the
 // menu is a new step, so Board, Project 5, then Board by the menu leads Back to Project 5.
 // Signing in starts the trail again, so Back never leads to the sign-in page or out of the app.
 

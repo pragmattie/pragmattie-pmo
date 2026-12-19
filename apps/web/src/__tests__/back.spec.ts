@@ -30,11 +30,32 @@ const USER = {
   actions: ['project:read', 'standards:read', 'gate:decide', 'proposal:approve', 'risk:accept'],
 }
 
+const PROJECT = {
+  id: 6,
+  client_id: null,
+  client_name: null,
+  name: 'Warehouse demand forecast',
+  stage: 'planning',
+  status: 'on_track',
+  sponsor: 'Sam Sponsor',
+  sponsor_user_id: 2,
+  pm: 'Pat Manager',
+  pm_user_id: 3,
+  request_id: null,
+  high_impact: false,
+  created_at: '2026-11-03T09:00:00',
+}
+
 function signedIn() {
   return vi.fn(async (path: string) => {
     if (path === '/api/v1/auth/me') return json(USER)
     if (path === '/api/v1/health') return json({ status: 'ok', version: '0.1.0' })
     if (path === '/api/v1/inbox/count') return json({ count: 0 })
+    // Project 6, so its page shows its Back (a page that failed to load shows only the error).
+    if (path === '/api/v1/projects/6') return json(PROJECT)
+    if (path === '/api/v1/projects/6/stakeholders' || path === '/api/v1/projects/6/assumptions') {
+      return json({ items: [], total: 0, limit: 100, offset: 0 })
+    }
     return json({ detail: 'not found' }, 404)
   })
 }
@@ -182,5 +203,102 @@ describe('Back', () => {
     await go(router, '/intake/1')
     expect(wrapper.find('[data-test="back"]').text()).toBe('Back to Intake')
     wrapper.unmount()
+  })
+
+  // The demo's paths, walked one person per browser profile (item 11.8).
+  describe("the demo's paths", () => {
+    async function back(wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) {
+      await wrapper.get('[data-test="back"]').trigger('click')
+      await flushPromises()
+    }
+
+    it('Inbox, a project, its Risks, the drawer open, then Back and Back to Inbox', async () => {
+      vi.stubGlobal('fetch', signedIn())
+      const { wrapper, router } = await mountAt('/board')
+      await go(router, '/inbox')
+      await go(router, '/projects/6?from=inbox&item=item-2')
+      await go(router, '/risks?project=5')
+      // The drawer open in the address: the same page, so not a step of its own.
+      await router.replace('/risks?project=5&risk=9')
+      await flushPromises()
+      await back(wrapper)
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/projects/6?from=inbox&item=item-2'),
+      )
+      await flushPromises()
+      await wrapper.get('[data-test="back-to-inbox"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inbox?open=item-2'))
+      await flushPromises()
+      // Failed before the fix: Back on the Inbox led to the project again, round and round.
+      // Back to Inbox is a step back, so Back now leads to where the person was before.
+      await back(wrapper)
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+      wrapper.unmount()
+    })
+
+    it("Inbox, a project, its Risks, then the browser's Back twice", async () => {
+      vi.stubGlobal('fetch', signedIn())
+      const { wrapper, router } = await mountAt('/inbox')
+      await go(router, '/projects/6?from=inbox&item=item-2')
+      await go(router, '/risks?project=5')
+      await router.replace('/risks?project=5&risk=9')
+      router.back()
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/projects/6?from=inbox&item=item-2'),
+      )
+      router.back()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inbox'))
+      await flushPromises()
+      expect(wrapper.find('[data-test="back"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('Board, a project, Board by the menu, then Back and Back', async () => {
+      vi.stubGlobal('fetch', signedIn())
+      const { wrapper, router } = await mountAt('/board')
+      await go(router, '/projects/6')
+      await wrapper.get('[data-test="nav-board"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+      await flushPromises()
+      await back(wrapper)
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/projects/6'))
+      await flushPromises()
+      await back(wrapper)
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+      await flushPromises()
+      expect(wrapper.find('[data-test="back"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('an Inbox item linking to a status report, then Back to Inbox', async () => {
+      vi.stubGlobal('fetch', signedIn())
+      const { wrapper, router } = await mountAt('/inbox')
+      await go(router, '/projects/6/status-reports?report=2&from=inbox&item=report-2')
+      expect(wrapper.find('[data-test="back"]').exists()).toBe(false)
+      await wrapper.get('[data-test="back-to-inbox"]').trigger('click')
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/inbox?open=report-2'),
+      )
+      await flushPromises()
+      // Failed before the fix: the Inbox showed Back, leading to the status report again.
+      // The Inbox the person started on has no earlier page, so no Back.
+      expect(wrapper.find('[data-test="back"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('Back to Inbox on a page opened straight from a link is a new visit to the Inbox', async () => {
+      vi.stubGlobal('fetch', signedIn())
+      const { wrapper, router } = await mountAt('/projects/6/status-reports?from=inbox&item=r-2')
+      await wrapper.get('[data-test="back-to-inbox"]').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inbox?open=r-2'))
+      await flushPromises()
+      await back(wrapper)
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe(
+          '/projects/6/status-reports?from=inbox&item=r-2',
+        ),
+      )
+      wrapper.unmount()
+    })
   })
 })
