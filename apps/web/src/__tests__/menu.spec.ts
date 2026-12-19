@@ -146,6 +146,53 @@ describe('the menu', () => {
     wrapper.unmount()
   })
 
+  it('rebuilds once for a menu click, not again for a row link or Back after it', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/board?show_stopped=true')
+    const view = (): Component => router.currentRoute.value.matched[0].components!.default
+    const before = wrapper.findComponent(view()).vm.$.uid
+    await wrapper.get('[data-test="nav-board"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+    await flushPromises()
+    const fresh = wrapper.findComponent(view()).vm.$.uid
+    expect(fresh).not.toBe(before)
+    // A link on the page that stays in the section, then Back: the page follows its address.
+    await router.push('/board?waiting=sponsor')
+    await flushPromises()
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(fresh)
+    router.back()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/board'))
+    await flushPromises()
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(fresh)
+    wrapper.unmount()
+  })
+
+  it('does not rebuild for a navigation that overtakes a menu click', async () => {
+    vi.stubGlobal('fetch', signedIn())
+    const { wrapper, router } = await mountAt('/board?show_stopped=true')
+    const view = (): Component => router.currentRoute.value.matched[0].components!.default
+    const before = wrapper.findComponent(view()).vm.$.uid
+    // The menu's navigation waits on a guard (a slow check) while a row link goes first.
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const stop = router.beforeEach(async (to) => {
+      if (to.fullPath === '/board') await held
+    })
+    await wrapper.get('[data-test="nav-board"]').trigger('click')
+    await router.push('/board?waiting=sponsor')
+    await flushPromises()
+    release()
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/board?waiting=sponsor')
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(before)
+    stop()
+    // Once the click has ended, a later navigation is just a navigation.
+    await router.push('/board?show_stopped=true')
+    await flushPromises()
+    expect(wrapper.findComponent(view()).vm.$.uid).toBe(before)
+    wrapper.unmount()
+  })
+
   it('leaves the page as it is for a click that opens a new tab', async () => {
     vi.stubGlobal('fetch', signedIn())
     const { wrapper, router } = await mountAt('/board?show_stopped=true')

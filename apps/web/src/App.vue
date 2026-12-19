@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
+import {
+  isNavigationFailure,
+  NavigationFailureType,
+  type RouteLocationRaw,
+  useRoute,
+  useRouter,
+} from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import { waitingText } from './lib/inbox'
@@ -32,25 +38,36 @@ const waiting = computed(() => inbox.count ?? 0)
 // once the navigation goes through, even when it is the page already open, so no filter, drawer or
 // expanded item stays. The count changes in the same tick as the route, so the page builds once.
 const menuVisits = ref(0)
-let menuClicked = false
-function menuClick(event: MouseEvent | KeyboardEvent) {
+// The address the menu click is going to, while that one navigation is under way: only its own
+// arrival counts, so a row link, Back or a navigation that overtakes the click never rebuilds.
+let menuTarget: string | null = null
+function menuClick(event: MouseEvent | KeyboardEvent, to: RouteLocationRaw) {
   // A click that opens a new tab or window leaves this page as it is.
   const button = 'button' in event ? event.button : 0
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || button !== 0) return
-  menuClicked = true
+  // The menu makes the navigation itself, so it knows when that navigation has ended.
+  event.preventDefault()
+  menuVisit(to)
+}
+async function menuVisit(to: RouteLocationRaw) {
+  try {
+    menuTarget = router.resolve(to).fullPath
+    const failure = await router.push(to)
+    if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+      // The page already open: no guard ran, so visit it again with its own guards asked first
+      // (unsaved edits), and that forced visit decides.
+      const here = router.currentRoute.value
+      menuTarget = here.fullPath
+      await router.replace({ path: here.path, query: here.query, hash: here.hash, force: true })
+    }
+  } finally {
+    menuTarget = null
+  }
 }
 const stopMenuVisits = router.afterEach((to, _from, failure) => {
-  if (!menuClicked) return
-  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
-    // The page already open: no guard ran, so visit it again with its own guards asked first
-    // (unsaved edits); this pass ends here and the forced visit decides.
-    router.replace({ path: to.path, query: to.query, hash: to.hash, force: true })
-    return
-  }
-  menuClicked = false
   // Only a navigation that went through rebuilds the page: one a guard cancelled (Cancel in
   // "Save your edits first?") or another navigation overtook leaves the page and its edits.
-  if (!failure) menuVisits.value += 1
+  if (!failure && menuTarget !== null && to.fullPath === menuTarget) menuVisits.value += 1
 })
 onUnmounted(stopMenuVisits)
 // The offer page prints as one slide, without the header, menu or footer (item 10.3).
@@ -127,7 +144,7 @@ async function logout() {
           title="Home"
           exact
           data-test="nav-home"
-          @click="menuClick"
+          @click="menuClick($event, { name: 'home' })"
         />
         <v-list-item
           v-for="item in navItems"
@@ -136,7 +153,7 @@ async function logout() {
           :title="item.title"
           :active="current === item.name"
           :data-test="`nav-${item.name}`"
-          @click="menuClick"
+          @click="menuClick($event, { name: item.name })"
         >
           <template v-if="item.name === 'inbox' && waiting > 0" #append>
             <span
