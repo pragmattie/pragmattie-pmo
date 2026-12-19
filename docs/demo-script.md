@@ -6,13 +6,17 @@ record. It ends with the record of how this app itself was built, and with the o
 
 Everything shown is invented: the clients, the people and the projects. Say so once, at the start.
 
-This is a draft for rehearsal (roadmap item 10.4). Timings are targets; the first rehearsal will
-correct them. Lines marked **Check in rehearsal** are things nobody has seen work yet.
+Updated after the first rehearsal (2026-12-16/17) and the changes it led to, so it describes the
+app as it is now. Timings are targets; the second, timed rehearsal will correct them. Lines marked
+**Check in rehearsal** are things still to confirm on stage.
 
 ## Before the audience arrives (30 minutes ahead)
 
-1. In `.env`, set `AGENT_MODE=enforce` and `ORCHESTRATOR_MODE=enforce`, with `ANTHROPIC_API_KEY`
-   set. Leave the daily cap at its default unless you have changed it on purpose.
+1. In the `.env` at the repository root (Docker Compose reads only that one, not `apps/api/.env`),
+   change the existing `AGENT_MODE` and `ORCHESTRATOR_MODE` lines to `enforce`, with
+   `ANTHROPIC_API_KEY` set. Change the lines that are there rather than adding new ones: when a key
+   appears twice, the later line wins. Leave the daily cap at its default unless you have changed
+   it on purpose.
 2. Start the stack and reset it:
 
    ```powershell
@@ -24,15 +28,24 @@ correct them. Lines marked **Check in rehearsal** are things nobody has seen wor
    The check must end with no failures. A warning about modes means the agents won't act live:
    fix `.env` and run `up` again.
 3. Open `.demo\passwords.txt` on your own screen only. Never show it.
-4. Let the agents run for at least **ten minutes** before you start. In that time they draft the
-   intake, the ethics review, a plan, a proposal and a status report, propose risks, and the
-   simulated client answers. Every inbox you show depends on this.
-5. Open four browser profiles (or private windows), each signed in at http://localhost:5173, so you
-   never type a password in front of the audience:
-   - **Demo Project Manager** (`demo.project.manager@pragmattie.example`)
-   - **Demo Sponsor** (`demo.sponsor@pragmattie.example`)
-   - **Demo Auditor** (`demo.auditor@pragmattie.example`)
-   - **Demo Admin** (`demo.admin@pragmattie.example`), for the Agents page only
+4. Time the warm-up. The agents start as soon as the reset is done. In the first minutes they
+   draft the intake, the ethics review, a plan, a proposal and a status report, propose risks, and
+   the simulated client answers. The risk agent's scoring then waits **15 minutes** in its holding
+   window before it happens on its own, and section 3 holds it live. So start the audience about
+   **5 minutes** after the reset: with the opening (sections 1 and 2, about 3 minutes) you reach
+   section 3 well inside the window. If you start late, show the Hold first in section 3.
+5. Sign in once per role, each in **its own Chrome profile** (or a separate browser), at
+   http://localhost:5173, so you never type a password in front of the audience. Never use two
+   windows or tabs of one profile, and not two private windows of one browser either: a profile
+   keeps one session cookie, so signing in as the Sponsor there signs the Project Manager out of
+   every window of it. The demo follows one Project Manager:
+   - **Alex Morgan (Project Manager)** (`demo.project.manager@pragmattie.example`)
+   - **Priya Calloway (Sponsor)** (`demo.sponsor@pragmattie.example`)
+   - **Casey Whitlock (Auditor)** (`demo.auditor@pragmattie.example`)
+   - **Jordan Ellery (Admin)** (`demo.admin@pragmattie.example`), for the Agents page only
+
+   The other Project Manager, Sam Reyes (`demo.project.manager.2@pragmattie.example`), only raised
+   the seeded change request; you don't sign in as them.
 6. Close every other tab and notification. Zoom the browser to 125% so the back row can read it.
 
 Project ids change on every reset, so always open projects from **Projects** or **Portfolio**,
@@ -73,24 +86,29 @@ Still as the Project Manager, open **Inbox**.
 
 Show, in this order, whichever of these are present:
 
-- **A status report to publish** for Depot Routing. Open it. The agent wrote the words; every
-  number comes from the project's own records. Publish it.
-
-  > The agent drafts, but only a person publishes. That's not a setting I can switch off; it's in
-  > the code.
-
-- **A change request** on Depot Routing: "Move the pilot three days for the depot's stock count".
-  Read the cost, then decide it (approve or reject; say why out loud).
-- **A risk waiting in a holding window**: "happens at HH:MM unless you hold it". Explain the
-  window:
+- **A risk waiting in a holding window**: "happens at HH:MM unless you hold it". Show it first,
+  while its window is still open. Explain the window:
 
   > Low-stakes steps happen on their own, but only after fifteen minutes, and anyone with the role
   > can stop them. Holding needs a written reason, and the reason goes in the record.
 
   Press **Hold** on one and type a short reason.
 
-**Check in rehearsal:** which of these items are in the inbox after ten minutes, and whether the
-status report draft has arrived (it depends on the daily cap and the order of agent calls).
+- **A status report to publish** for Depot Routing. Open it. The agent wrote the words; every
+  number comes from the project's own records. Point out **Steps to publish**: review each
+  section, save your edits, clear the flags. Confirm each section, or edit one sentence and press
+  **Save edited text** (text is saved only on purpose; leaving with an unsaved edit asks first).
+  Then **Publish**.
+
+  > The agent drafts, but only a person publishes. That's not a setting I can switch off; it's in
+  > the code.
+
+- **A change request** on Depot Routing: "Move the pilot three days for the depot's stock count",
+  raised by the other Project Manager, Sam Reyes. Read the cost, then decide it (approve or reject;
+  say why out loud).
+
+**Check in rehearsal:** which of these items are in the inbox after a 5-minute warm-up, and whether
+the status report draft has arrived (it depends on the daily cap and the order of agent calls).
 
 ## 4. Intake and the approval gate (3 minutes)
 
@@ -110,13 +128,22 @@ Switch to **the Sponsor**. Open the Inbox and the **approval gate** for Branch Q
 
 - Show the checks the code has already verified (value case, readiness, yellow areas with owners)
   and the two that only a person can tick (the value justifies the cost; the people are available).
-- Tick them and pass the gate. Back on the Board, the request moves to Planning.
+- Tick them and press **Pass**. The dialog asks for the **Project manager** (choose Alex Morgan)
+  and a reason. Back on the Board, the request moves to Planning.
 
 > The sponsor can't pass a gate on a request they raised themselves. Gates are always a person's
 > call: the agents can't pass one, whatever their settings say.
 
-**Check in rehearsal:** that the ethics review is clear by the time you get here. If it raised an
-objection, it sits in the Project Manager's inbox: show that instead, as the system working.
+If the ethics reviewer still has open objections after its re-review, the sponsor can approve past
+them in the same step: the Pass dialog shows **Approve despite open objections**, with a **Reason
+to overrule** box for each objection, above the gate's own reason. Type one short reason each and
+pass. Every overrule and the decision are recorded together, with the sponsor's name.
+
+> The sponsor can overrule the reviewer, but only in writing, one reason per objection, and that
+> record sits next to the decision.
+
+If the objections are still with the Project Manager, show their answer instead: the request's
+ethics review says what to answer (change the work, or explain why it should stand).
 
 ## 5. Planning, the proposal and the simulated client (3 minutes)
 
@@ -142,8 +169,10 @@ Open **Member Onboarding Portal**: the client accepted its proposal and its plan
 > that does to the gate.
 
 - Open **Risks** for this project. Show the agent's proposed risks.
-- Review them: open the ones that matter, reject one that doesn't. Each decision is yours, and
-  each one is logged.
+- Review them, **rejecting one first**: pick one that doesn't matter, press **Reject**, give a
+  reason and press **Reject risk**. Then **Open** the others. Do it in that order because opening is
+  final: an open risk can be closed later, but never rejected. Each decision is yours, and each one
+  is logged with your name.
 
 Switch to **the Sponsor**. Open the **go-ahead gate** for Member Onboarding Portal. All the checks
 are green now. Tick the two person checks and pass it. The project moves to Delivery.
@@ -160,8 +189,8 @@ As **the Project Manager**, open **Depot Routing Modernization**.
 
 - Milestones: two of four reached, "Route data ready" a few days late.
 - Spend against the plan and its contingency.
-- **Status reports**: the report you published in section 3, and its **one-page executive
-  version**.
+- **Status reports**: the report you published in section 3, and its **One-page executive
+  view**.
 
 Open **Risks** for Depot Routing.
 
@@ -187,10 +216,14 @@ Switch to **the Auditor**. Open **Decisions**.
 > Everything you just watched is here: every decision by a person, by an agent, and by the
 > simulated client and reviewer, each labeled. I can filter it, and export it.
 
-- Filter to **Agent**, then to **Simulated**, to show they're labeled apart from people.
+- Filter to **An agent**, then to **Simulated client or reviewer**, to show they're labeled apart
+  from people. A person is named with their role.
 - Filter to **v1 governance**.
 
-Open **Portfolio**, then the **PragMattie Sync** project, with its read-only banner.
+Open **Portfolio**, then the **PragMattie Sync** project, with its read-only banner. Its plan says
+what is **Not recorded in the v1 import** (shown as what the earlier system never kept, not as
+gaps), and its gates show v1's own decision ("Decided by v1 governance") rather than criteria run
+today.
 
 > One last thing. This application, and the CRM it was demonstrated with before it, were built by
 > AI agents. Every change they made was risk-scored, tiered, reviewed and gated by an earlier
@@ -232,16 +265,31 @@ take questions.
 - Delete `.demo\passwords.txt`.
 - Set `AGENT_MODE` and `ORCHESTRATOR_MODE` back to `off` in `.env` unless you are rehearsing again.
 
+## After each rehearsal
+
+Reset before the next run, even if nothing went wrong:
+
+```powershell
+.\scripts\demo.ps1 reset -Apply
+.\scripts\demo.ps1 check
+```
+
+Passing gates moves the seeded projects to new stages, so the next run would start in the wrong
+place; until you reset, `check` warns that "seeded projects have moved stage". The reset also
+gives the demo users new passwords: a profile that is still signed in stays signed in, but sign any
+other in with the new password from `.demo\passwords.txt`.
+
 ## Rehearsal checklist
 
-First rehearsal (untimed), on local MySQL after `reset -Apply` and `check`:
+First rehearsal (untimed): run on 2026-12-16/17. Its findings are folded into this script.
 
-- [ ] `demo.ps1 up`, `reset -Apply`, `check` and `down` all work on Windows.
+Second rehearsal (timed), on local MySQL after `reset -Apply` and `check`:
+
+- [ ] Each role signed in in its own browser profile, and none signed out by another.
 - [ ] The pre-demo check reaches the web app inside Docker (the web check passes).
-- [ ] After ten minutes of agents, the inboxes in sections 3 to 6 hold what the script says.
-- [ ] The offer page prints on one landscape page (print preview).
+- [ ] After a 5-minute warm-up, the inboxes in sections 3 to 6 hold what the script says, and the
+      risk in its holding window can still be held in section 3.
 - [ ] Every section's steps work as written; record anything that doesn't as an issue.
-
-Second rehearsal (timed): note the time of each section and adjust the targets above.
+- [ ] Note the time of each section and adjust the targets above.
 
 Recorded backup: a screen recording of the whole script, kept outside the repository.
