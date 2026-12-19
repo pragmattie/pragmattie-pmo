@@ -1244,3 +1244,85 @@ def test_the_approval_gate_refuses_overrules_from_a_non_sponsor(
     assert refused.actor_user_id == reviewer_user.id
     assert _seat(db, rid).status == ethics.WITH_SPONSOR
     assert _status(db, rid) == "submitted"
+
+
+def test_the_go_ahead_gate_refuses_overrules_from_a_sponsor_who_raised_the_request(
+    web, db, pm, sign_in
+):
+    sponsor, sponsor_user = _as(db, sign_in, "sponsor")
+    reviewer, _ = _as(db, sign_in, "ethics_reviewer")
+    pid = _ai_project(web, db, pm, sponsor_user)
+    _with_sponsor(reviewer, web, f"{PROJECTS}/{pid}/ethics-review")
+    # The project's sponsor raised the request it came from (a plain UPDATE: versions stay).
+    db.execute(
+        update(ProjectRequest)
+        .where(ProjectRequest.project_id == pid)
+        .values(requested_by=sponsor_user.id)
+    )
+    db.commit()
+    response = _go_ahead(sponsor, pid, overrules=BOTH)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "you cannot review or overrule on a request you raised"
+    assert _counts(db, "project", pid) == (0, 0, 0, 1)
+    refused = _last_gate_refusal(db, pid, "project")
+    assert refused.action_taken["refusal"] == "overrule_own_submission"
+    assert _project_seat(db, pid).status == ethics.WITH_SPONSOR
+
+
+@pytest.fixture
+def refusal_watch(monkeypatch) -> dict:
+    """What the session held when a gate refusal row was written: whether the transaction that
+    locked the subject was still the one in progress, and whether a savepoint was open."""
+    from app.api import gates
+
+    seen: dict = {}
+    locked = gates._locked
+    record = gates._record_refused
+
+    def watch_lock(subject, db, subject_id):
+        found = locked(subject, db, subject_id)
+        seen["locked_in"] = db.get_transaction()
+        return found
+
+    def watch_refusal(db, *args, **kwargs):
+        seen["same_transaction"] = db.get_transaction() is seen.get("locked_in")
+        seen["nested"] = db.in_nested_transaction()
+        seen["overrules_seen"] = len(
+            db.scalars(select(EthicsReview).where(EthicsReview.kind == "overrule")).all()
+        )
+        return record(db, *args, **kwargs)
+
+    monkeypatch.setattr(gates, "_locked", watch_lock)
+    monkeypatch.setattr(gates, "_record_refused", watch_refusal)
+    return seen
+
+
+def test_a_refused_pass_with_overrules_keeps_the_lock_and_only_the_refusal(
+    web, db, sponsor, request_with_sponsor, refusal_watch
+):
+    """The overrules are rolled back to their savepoint, not with the whole transaction, so the
+    subject stays locked while the refusal row is written."""
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid, overrules=BOTH, criteria=[])  # person criteria unticked
+    assert response.status_code == 409
+    assert refusal_watch == {
+        "locked_in": refusal_watch["locked_in"],
+        "same_transaction": True,
+        "nested": False,
+        "overrules_seen": 0,
+    }
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR
+
+
+def test_an_ordinary_refusal_without_overrules_is_unchanged(
+    web, db, sponsor, request_with_sponsor, refusal_watch
+):
+    rid = request_with_sponsor
+    response = _decide(sponsor, rid)  # the objections are still open: ethics_review unmet
+    assert response.status_code == 409
+    assert "ethics_review" in _unmet(response)
+    assert (refusal_watch["same_transaction"], refusal_watch["nested"]) == (True, False)
+    assert _counts(db, "request", rid) == (0, 0, 0, 1)
+    assert _last_gate_refusal(db, rid).action_taken["refusal"] == "unmet_criteria"
+    assert _seat(db, rid).status == ethics.WITH_SPONSOR

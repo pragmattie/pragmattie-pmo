@@ -577,9 +577,11 @@ def _refuse(
     detail: Any,
     unmet: list[dict[str, Any]] | None = None,
 ) -> HTTPException:
-    """Record and commit a refused attempt, and give the error to raise. Anything the decision
-    had flushed (a pass's overrules, item 11.6) is rolled back first: only the refusal is kept."""
-    db.rollback()
+    """Record and commit a refused attempt, and give the error to raise. A pass's overrules (item
+    11.6) are made inside a savepoint: that savepoint alone is rolled back first, so only the
+    refusal is kept and the subject's lock (`_locked`) is still held while it is written."""
+    if db.in_nested_transaction():
+        db.get_nested_transaction().rollback()
     _record_refused(db, subject, user, refusal=refusal, outcome=outcome, unmet=unmet)
     _commit(db)
     return HTTPException(code, detail)
@@ -591,8 +593,8 @@ def _apply_overrules(
     """Overrule, as part of this pass, every ethics objection open with the sponsor (item 11.6),
     with the overrule endpoint's checks: the subject's sponsor, not their own request, the seat
     with the sponsor, exactly its open objections, and a reason of `ethics.MIN_OVERRULE`
-    characters. Each is its own `ethics_reviews` row and audit row, flushed but not committed: a
-    refusal from here on rolls them back with the rest of the decision."""
+    characters. Each is its own `ethics_reviews` row and audit row, flushed inside the caller's
+    savepoint: a refusal from here on rolls that savepoint back (`_refuse`)."""
 
     def refuse(refusal: str, code: int, message: str, keys: list[str]) -> HTTPException:
         detail = f"{message}: {', '.join(keys)}" if keys else message
@@ -708,6 +710,9 @@ def _decide(
                 detail=message,
             )
 
+    # A pass's overrules and the criteria read after them sit in a savepoint, so a refusal rolls
+    # back the overrules alone and keeps the subject locked while its refusal row is written.
+    savepoint = db.begin_nested() if body.overrules else None
     if body.overrules:
         _apply_overrules(db, subject, body, user)
     criteria = _evaluate(db, gate, subject, _ticks(gate, body.criteria))
@@ -738,6 +743,8 @@ def _decide(
                     code=status.HTTP_409_CONFLICT,
                     detail=message,
                 )
+    if savepoint is not None:
+        savepoint.commit()
 
     before = subject.snapshot()
     subject_id = subject.row.id
