@@ -1136,3 +1136,92 @@ describe('ways back from the register', () => {
     expect(back.attributes('href')).toBe('/inbox?open=item-5')
   })
 })
+
+// Whether the register's drawer is open (its content stays rendered once closed).
+function drawerOpen(wrapper: Wrapper): boolean {
+  const drawer = wrapper
+    .findAllComponents({ name: 'VNavigationDrawer' })
+    .find((c) => c.vm.$attrs['data-test'] === 'drawer')
+  return drawer?.props('modelValue') === true
+}
+
+// The page follows its address (item 11.8): Back, Forward or a link changes what it shows.
+describe('the register following its address', () => {
+  const opened = (wrapper: Wrapper) => drawerOpen(wrapper)
+
+  it('opens the risk a new ?risk= names, and closes it when the address drops it', async () => {
+    const { wrapper, router } = await mountRisks('project_manager', {}, '/risks?project=3')
+    expect(opened(wrapper)).toBe(false)
+    await router.push('/risks?project=3&risk=2')
+    await settle()
+    expect(wrapper.get('[data-test="drawer-title"]').text()).toBe('Risk 2')
+    router.back()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe('/risks?project=3')
+    expect(opened(wrapper)).toBe(false)
+  })
+
+  it('shows the project a new ?project= names, and the one before on Back', async () => {
+    const projects = [
+      { id: 3, name: 'Harbour Analytics' },
+      { id: 4, name: 'Tidal Planning' },
+    ]
+    const { router, fetchMock } = await mountRisks('project_manager', { projects }, '/risks?project=3')
+    const calls = () =>
+      fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname)
+    await router.push('/risks?project=4')
+    await settle()
+    expect(calls()).toContain('/api/v1/projects/4/risks')
+    const before = calls().filter((p) => p === '/api/v1/projects/3/risks').length
+    router.back()
+    await settle()
+    expect(router.currentRoute.value.query.project).toBe('3')
+    expect(calls().filter((p) => p === '/api/v1/projects/3/risks').length).toBe(before + 1)
+  })
+
+  it('goes to the front page for an address with no project', async () => {
+    const { wrapper, router, fetchMock } = await mountRisks(
+      'project_manager',
+      {},
+      '/risks?project=3&risk=2',
+    )
+    await wrapper.get('[data-test="heat-cell-2-4"]').trigger('click')
+    await settle()
+    expect(lastList(fetchMock).probability).toBe('2')
+    await router.push('/risks')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/risks?project=3'))
+    await settle()
+    expect(opened(wrapper)).toBe(false)
+    expect(lastList(fetchMock).probability).toBeUndefined()
+  })
+})
+
+describe('the Risks menu item (item 11.8)', () => {
+  it('opens the front page from a risk in the address, a filter and the drawer', async () => {
+    const { wrapper, router, fetchMock } = await mountRisks(
+      'project_manager',
+      {},
+      '/risks?project=3&risk=2&from=inbox&item=item-5',
+    )
+    await wrapper.get('[data-test="heat-cell-2-4"]').trigger('click')
+    await settle()
+    expect(lastList(fetchMock).probability).toBe('2')
+    await wrapper.get('[data-test="nav-risks"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/risks?project=3'))
+    await settle()
+    expect(drawerOpen(wrapper)).toBe(false)
+    expect(lastList(fetchMock).probability).toBeUndefined()
+  })
+
+  it('closes a drawer opened from the table, with nothing in the address', async () => {
+    const { wrapper, router } = await mountRisks('project_manager')
+    await wrapper.get('[data-test="risk-table"] tbody tr').trigger('click')
+    await flushPromises()
+    expect(drawerOpen(wrapper)).toBe(true)
+    await wrapper.get('[data-test="nav-risks"]').trigger('click')
+    // The page is built again and puts its first project in the address.
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/risks?project=3'))
+    await settle()
+    expect(drawerOpen(wrapper)).toBe(false)
+  })
+})
