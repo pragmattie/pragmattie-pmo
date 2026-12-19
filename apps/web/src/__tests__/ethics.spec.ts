@@ -190,6 +190,23 @@ describe('the ethics review section on a gate', () => {
     )
   })
 
+  it('shows an answer already given with the new wording, from the stored values', async () => {
+    const given = { ...review().objections[0], state: 'answered' as const }
+    const answered = review({
+      objections: [
+        { ...given, answer: 'changed', answer_text: 'Added a test for each age band' },
+        { ...given, key: 'o2', answer: 'stands', answer_text: 'Already in the contract' },
+      ],
+    })
+    const wrapper = await mountSeat('auditor', seat({ status: 're_review', reviews: [answered] }))
+    const lines = wrapper.findAll('[data-test="answer-line"]').map((l) => l.text())
+    expect(lines).toEqual([
+      'Answer (I changed the work): Added a test for each age band',
+      "Answer (No change: here's why): Already in the contract",
+    ])
+    expect(wrapper.text()).not.toContain('change made')
+  })
+
   it('explains to the project manager what each objection needs, with the new labels', async () => {
     const wrapper = await mountSeat('project_manager')
     expect(wrapper.get('[data-test="ethics-answer-explain"]').text()).toBe(

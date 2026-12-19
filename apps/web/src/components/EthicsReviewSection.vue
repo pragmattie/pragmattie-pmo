@@ -38,6 +38,10 @@ const ANSWER_CHOICES = [
 ]
 const TEXT_LABEL = { changed: 'What I changed', stands: 'Why it stands' } as const
 
+function answerTitle(answer: 'changed' | 'stands') {
+  return ANSWER_CHOICES.find((c) => c.value === answer)?.title ?? answer
+}
+
 const canReview = computed(() => mayReview(props.seat, role.value))
 const canAnswer = computed(() => mayAnswer(props.seat, role.value))
 const canOverrule = computed(() => mayOverrule(props.seat, role.value))
@@ -123,8 +127,8 @@ const answer = (key: string) =>
       <ul class="ml-4">
         <li v-for="o in r.objections" :key="o.key" class="text-body-2" :data-test="`objection-${o.key}`">
           {{ o.point }} <em>Change: {{ o.change }}</em>
-          <span v-if="o.answer" class="text-medium-emphasis">
-            Answer ({{ o.answer === 'changed' ? 'change made' : 'it stands' }}): {{ o.answer_text }}
+          <span v-if="o.answer" class="text-medium-emphasis" data-test="answer-line">
+            Answer ({{ answerTitle(o.answer) }}): {{ o.answer_text }}
           </span>
           <span v-if="o.overrule_reason" class="text-medium-emphasis" data-test="overrule-line">
             Overruled by {{ o.overrule_actor_name ?? 'a person' }} (sponsor): {{ o.overrule_reason }}
