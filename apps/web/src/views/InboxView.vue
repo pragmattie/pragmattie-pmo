@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import BackButton from '../components/BackButton.vue'
@@ -40,7 +40,15 @@ const loading = ref(false)
 const error = ref('')
 const message = ref('')
 // Back to Inbox from a page opened here returns with that item expanded (`?open=<key>`).
-const open = ref<string[]>(typeof route.query.open === 'string' ? [route.query.open] : [])
+const openFrom = (value: unknown) => (typeof value === 'string' ? [value] : [])
+const open = ref<string[]>(openFrom(route.query.open))
+// The page follows its address (item 11.8): another `?open=`, or none, expands that item or none.
+watch(
+  () => route.query.open,
+  (value) => {
+    if (route.name === 'inbox') open.value = openFrom(value)
+  },
+)
 
 const decides = computed(() => decidesAnything(auth.can))
 const receives = computed(() => receivesItems(auth.can, auth.user?.role))

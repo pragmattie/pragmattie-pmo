@@ -252,14 +252,18 @@ watch(projectId, async (id) => {
   }
   page.value = 1
   await refresh()
-  if (wanted === null) return
+  if (wanted !== null) await openWanted(id, wanted)
+})
+
+// Opens the risk the address asks for, if it is this project's.
+async function openWanted(id: number, wanted: number) {
   try {
     const found = await riskApi.get(id, wanted)
     if (found.project_id === id && projectId.value === id) await openRisk(found)
   } catch {
     // Not found, or not this project's: the register shows with no drawer.
   }
-})
+}
 
 // A change of filter goes back to the first page.
 watch(
@@ -293,6 +297,40 @@ function selectCell(cell: HeatCell) {
 function clearFilters() {
   cellSet.value = null
   Object.assign(filters, NO_FILTERS)
+}
+
+// The page follows its address (item 11.8). Back, Forward or a link to another project or risk
+// opens it; a risk gone from the address closes the drawer; an address with no known project is
+// the front page: the first project, no filters and no drawer, as a fresh visit lands.
+watch(
+  () => route.query,
+  (query, before) => {
+    if (route.name !== 'risks' || !projects.value.length) return
+    const fromRoute = Number(query.project)
+    const riskId = Number(query.risk)
+    const wanted = Number.isInteger(riskId) && riskId > 0 ? riskId : null
+    if (!projects.value.some((p) => p.id === fromRoute)) {
+      frontPage()
+    } else if (fromRoute !== projectId.value) {
+      wantedRisk = wanted
+      projectId.value = fromRoute
+    } else if (wanted !== null && wanted !== Number(before.risk)) {
+      openWanted(fromRoute, wanted)
+    } else if (wanted === null && before.risk !== undefined) {
+      drawerOpen.value = false
+    }
+  },
+)
+
+function frontPage() {
+  clearFilters()
+  heatKind.value = null
+  drawerOpen.value = false
+  selected.value = null
+  const first = projects.value[0].id
+  // The project watch puts the project in the address; on the same project, this does.
+  if (projectId.value !== first) projectId.value = first
+  else router.replace({ query: { project: first } })
 }
 
 async function loadHistory(riskId: number, more = false) {
