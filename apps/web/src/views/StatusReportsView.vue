@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 
 import PageTrail from '../components/PageTrail.vue'
 import StandardsLens from '../components/StandardsLens.vue'
@@ -37,7 +37,9 @@ import { useAuthStore } from '../stores/auth'
 // drafts from other roles. A section the status report agent drafted (item 7.4) shows "Agent
 // draft, not reviewed" with Confirm until a person confirms or edits it; publishing waits for
 // every one. A project imported from PragMattie Sync's record (item 8.5) is read-only for
-// everyone: no actions.
+// everyone: no actions. Item 11.7: text is saved on purpose with Save edited text, and leaving,
+// switching report, Read figures again, Confirm or Publish with unsaved edits asks first; a short
+// checklist names the steps to publish.
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -60,6 +62,62 @@ const busy = ref(false)
 const isDraft = computed(() => report.value?.status === 'draft')
 const editable = computed(() => canWrite.value && isDraft.value)
 
+// The sections whose box differs from the saved text, and whether any does.
+const edited = computed(() =>
+  editable.value && report.value ? changedSections(report.value, draftText.value) : {},
+)
+const dirty = computed(() => Object.keys(edited.value).length > 0)
+
+// "Save your edits first?": the dialog answers with save, discard or cancel.
+type Answer = 'save' | 'discard' | 'cancel'
+const asking = ref<((answer: Answer) => void) | null>(null)
+
+function ask(): Promise<Answer> {
+  return new Promise((resolve) => {
+    asking.value = (answer) => {
+      asking.value = null
+      resolve(answer)
+    }
+  })
+}
+
+// Put every box back to the saved text.
+function discard() {
+  draftText.value = Object.fromEntries(
+    SECTIONS.map((s) => [s.name, report.value?.sections[s.name] ?? '']),
+  ) as Record<SectionName, string>
+}
+
+// Settle any unsaved edits first; true when the caller may go on.
+async function settled(): Promise<boolean> {
+  if (!dirty.value) return true
+  const answer = await ask()
+  if (answer === 'cancel') return false
+  if (answer === 'discard') {
+    discard()
+    return true
+  }
+  return await save()
+}
+
+// Run an action once unsaved edits are settled; with none it runs at once.
+function guard(action: () => unknown) {
+  if (!dirty.value) return action()
+  return settled().then((ok) => (ok ? action() : undefined))
+}
+
+onBeforeRouteLeave(() => (dirty.value ? settled() : true))
+onBeforeRouteUpdate(() => (dirty.value ? settled() : true))
+
+// Reloading or closing the tab with unsaved edits gets the browser's own leave warning.
+function warnUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+window.addEventListener('beforeunload', warnUnload)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
+
 function fail(e: unknown) {
   error.value = (e as Error).message
   errorItems.value = e instanceof ApiError ? e.missing : []
@@ -71,12 +129,21 @@ function clearMessages() {
   notice.value = ''
 }
 
+// The sections each report's agent drafted, kept for the visit: an edit makes a section the
+// person's, but it still counts as one of the agent's to review.
+const agentNames = ref<Record<number, SectionName[]>>({})
+
 function showReport(found: StatusReport | null) {
   report.value = found
+  if (found) {
+    const seen = new Set(agentNames.value[found.id] ?? [])
+    for (const s of SECTIONS) {
+      if (found.section_states?.[s.name]?.source === 'agent') seen.add(s.name)
+    }
+    agentNames.value[found.id] = SECTIONS.map((s) => s.name).filter((n) => seen.has(n))
+  }
   reason.value = ''
-  draftText.value = Object.fromEntries(
-    SECTIONS.map((s) => [s.name, found?.sections[s.name] ?? '']),
-  ) as Record<SectionName, string>
+  discard()
 }
 
 async function loadPeriods() {
@@ -119,64 +186,98 @@ watch(reportId, () => {
 })
 
 function open(id: number) {
-  router.push({ query: { report: String(id) } })
+  router.push({ query: { report: String(id) } }).catch(() => undefined)
 }
 
 // A sponsor lands on a published report's one-page view (item 7.5); everyone else on this page.
 function openReport(item: ReportSummary) {
   if (auth.user?.role === 'sponsor' && item.status === 'published') {
-    router.push(reportLink(projectId.value, item.id, auth.user.role, item.status))
+    router
+      .push(reportLink(projectId.value, item.id, auth.user.role, item.status))
+      .catch(() => undefined)
   } else {
     open(item.id)
   }
 }
 
-// Run one write; on success show the report it returns and read the periods again.
-async function write(step: () => Promise<StatusReport>, done: string) {
+// Run one write; on success show the report it returns and read the periods again. True when it
+// worked.
+async function write(step: () => Promise<StatusReport>, done: string): Promise<boolean> {
   clearMessages()
   busy.value = true
   try {
     const result = await step()
     await loadPeriods()
+    showReport(result)
     if (result.id !== reportId.value) {
-      showReport(result)
       await router.push({ query: { report: String(result.id) } })
-    } else {
-      showReport(result)
     }
     notice.value = done
+    return true
   } catch (e) {
     fail(e)
+    return false
   } finally {
     busy.value = false
   }
 }
 
 function startDraft(period: Period) {
-  write(() => statusReportApi.create(projectId.value, period.end), 'Draft started.')
+  guard(() => write(() => statusReportApi.create(projectId.value, period.end), 'Draft started.'))
 }
 
-function save() {
+function save(): Promise<boolean> {
   const current = report.value!
   const changed = changedSections(current, draftText.value)
-  write(() => statusReportApi.edit(projectId.value, current, changed), 'Text saved.')
+  return write(() => statusReportApi.edit(projectId.value, current, changed), 'Text saved.')
 }
 
 function confirmSection(section: SectionName) {
-  write(
-    () => statusReportApi.confirm(projectId.value, report.value!, section),
-    'Section confirmed.',
+  guard(() =>
+    write(
+      () => statusReportApi.confirm(projectId.value, report.value!, section),
+      'Section confirmed.',
+    ),
   )
 }
 
 const unreviewed = computed(() => (report.value ? unreviewedSections(report.value) : []))
 
+// Steps to publish: 1. every agent section confirmed or edited (an unsaved edit counts here, and
+// step 2 asks for it to be saved), 2. nothing unsaved, 3. no flags.
+const agentSections = computed(() => (report.value ? agentNames.value[report.value.id] ?? [] : []))
+const reviewedCount = computed(
+  () =>
+    agentSections.value.filter((n) => !unreviewed.value.includes(n) || n in edited.value).length,
+)
+const steps = computed(() => {
+  const flags = report.value?.flags.length ?? 0
+  const agent = agentSections.value.length
+  return [
+    {
+      key: 'review',
+      name: '1. Review each section',
+      count: `${reviewedCount.value} of ${agent} confirmed or edited`,
+      done: reviewedCount.value === agent,
+    },
+    { key: 'save', name: '2. Save your edits', count: '', done: !dirty.value },
+    { key: 'flags', name: '3. Clear the flags', count: String(flags), done: flags === 0 },
+  ]
+})
+// Publish stays off while a step other than saving is missing; with only unsaved edits left it
+// is on, and asks to save them first.
+const missingStep = computed(() => steps.value.find((s) => !s.done && s.key !== 'save') ?? null)
+
 function refresh() {
-  write(() => statusReportApi.refresh(projectId.value, report.value!), 'Figures read again.')
+  guard(() =>
+    write(() => statusReportApi.refresh(projectId.value, report.value!), 'Figures read again.'),
+  )
 }
 
 function publish() {
-  write(() => statusReportApi.publish(projectId.value, report.value!), 'Report published.')
+  guard(() =>
+    write(() => statusReportApi.publish(projectId.value, report.value!), 'Report published.'),
+  )
 }
 
 function withdraw() {
@@ -286,7 +387,7 @@ const flagsBySection = computed(() => {
                 :color="item.status === 'withdrawn' ? undefined : RATING_COLOR[item.overall]"
                 :variant="item.id === reportId ? 'flat' : 'tonal'"
                 data-test="period-report"
-                @click="openReport(item)"
+                @click="guard(() => openReport(item))"
               >
                 {{ STATUS_TEXT[item.status] }}, {{ RATING_TEXT[item.overall] }}
               </v-chip>
@@ -324,7 +425,7 @@ const flagsBySection = computed(() => {
           }"
           data-test="executive-link"
         >
-          One-page view
+          One-page executive view
         </v-btn>
       </div>
       <p class="text-caption text-medium-emphasis mb-2" data-test="report-meta">
@@ -398,13 +499,30 @@ const flagsBySection = computed(() => {
         </tbody>
       </v-table>
 
+      <section v-if="editable" class="mt-4" data-test="steps">
+        <h3 class="text-subtitle-1 mb-1">Steps to publish</h3>
+        <ul class="text-body-2 pl-0" style="list-style: none">
+          <li
+            v-for="step in steps"
+            :key="step.key"
+            :class="step.done ? 'text-success' : ''"
+            :data-test="`step-${step.key}`"
+            :data-done="step.done"
+          >
+            <v-icon size="small" :icon="step.done ? '$success' : '$checkboxOff'" />
+            {{ step.name }}<span v-if="step.count"> ({{ step.count }})</span>
+          </li>
+        </ul>
+      </section>
+
       <h3 class="text-subtitle-1 mt-4 mb-2">Text</h3>
       <div v-for="section in SECTIONS" :key="section.name" class="mb-3">
         <div
-          v-if="report.section_states?.[section.name]?.unreviewed"
+          v-if="report.section_states?.[section.name]?.unreviewed || section.name in edited"
           class="d-flex align-center ga-2 mb-1"
         >
           <v-chip
+            v-if="report.section_states?.[section.name]?.unreviewed"
             size="small"
             color="warning"
             variant="tonal"
@@ -413,7 +531,7 @@ const flagsBySection = computed(() => {
             Agent draft, not reviewed
           </v-chip>
           <v-btn
-            v-if="editable"
+            v-if="editable && report.section_states?.[section.name]?.unreviewed"
             size="small"
             variant="text"
             :disabled="busy"
@@ -422,6 +540,15 @@ const flagsBySection = computed(() => {
           >
             Confirm
           </v-btn>
+          <v-chip
+            v-if="section.name in edited"
+            size="small"
+            color="info"
+            variant="tonal"
+            :data-test="`edited-${section.name}`"
+          >
+            Edited, not saved
+          </v-chip>
         </div>
         <template v-if="editable">
           <v-textarea
@@ -454,21 +581,26 @@ const flagsBySection = computed(() => {
 
       <div v-if="canWrite && report.status !== 'withdrawn'" class="mt-4" data-test="actions">
         <div v-if="editable" class="d-flex flex-wrap ga-2 mb-3">
-          <v-btn color="primary" :disabled="busy" data-test="save" @click="save">Save text</v-btn>
+          <v-btn v-if="dirty" color="primary" :disabled="busy" data-test="save" @click="save">
+            Save edited text
+          </v-btn>
           <v-btn variant="outlined" :disabled="busy" data-test="refresh" @click="refresh">
             Read figures again
           </v-btn>
           <v-btn
             color="secondary"
-            :disabled="busy || report.flags.length > 0 || unreviewed.length > 0"
+            :disabled="busy || missingStep !== null"
             data-test="publish"
             @click="publish"
           >
             Publish
           </v-btn>
         </div>
-        <p v-if="editable && unreviewed.length" class="text-caption mb-3" data-test="unreviewed">
-          Confirm or edit each of the agent's sections before publishing.
+        <p v-if="editable && missingStep" class="text-caption mb-3" data-test="publish-hint">
+          Publish needs: step {{ missingStep.name }}
+        </p>
+        <p v-else-if="editable && dirty" class="text-caption mb-3" data-test="publish-hint">
+          Publish asks to save your edits first.
         </p>
         <v-text-field
           v-model="reason"
@@ -501,5 +633,28 @@ const flagsBySection = computed(() => {
         </div>
       </div>
     </section>
+
+    <!-- Mounted only while asking: an open overlay holds navigation back by a tick. -->
+    <v-dialog
+      v-if="asking"
+      :model-value="true"
+      max-width="480"
+      @update:model-value="asking?.('cancel')"
+    >
+      <v-card data-test="unsaved-dialog">
+        <v-card-title>Save your edits first?</v-card-title>
+        <v-card-text>Some sections have text that isn't saved yet.</v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" data-test="unsaved-cancel" @click="asking?.('cancel')">Cancel</v-btn>
+          <v-btn variant="text" data-test="unsaved-discard" @click="asking?.('discard')">
+            Discard
+          </v-btn>
+          <v-btn color="primary" variant="flat" data-test="unsaved-save" @click="asking?.('save')">
+            Save
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>

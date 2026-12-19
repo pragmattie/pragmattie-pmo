@@ -157,6 +157,9 @@ interface Fake {
   answer?: (method: string, path: string) => Response | null
 }
 
+// Every mounted page, unmounted after each test so its window listeners go with it.
+const mounted: { unmount: () => void }[] = []
+
 async function mountAt(path: string, fake: Fake = {}) {
   const role = fake.role ?? 'project_manager'
   const found = fake.found === undefined ? report() : fake.found
@@ -189,10 +192,12 @@ async function mountAt(path: string, fake: Fake = {}) {
   const router = makeRouter(true)
   router.push(path)
   await router.isReady()
-  mount({ template: '<v-layout><App /></v-layout>', components: { App } }, {
-    global: { plugins: [pinia, router, makeVuetify()] },
-    attachTo: document.body,
-  })
+  mounted.push(
+    mount({ template: '<v-layout><App /></v-layout>', components: { App } }, {
+      global: { plugins: [pinia, router, makeVuetify()] },
+      attachTo: document.body,
+    }),
+  )
   await flushPromises()
   return { router, sent }
 }
@@ -218,6 +223,7 @@ async function type(testId: string, value: string) {
 }
 
 afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
   vi.stubGlobal('visualViewport', new EventTarget())
@@ -375,6 +381,11 @@ describe('the Status reports page', () => {
     expect(sent[0].body).toMatchObject({ version: 2, sections: { summary: 'Ran 7 workshops.' } })
     expect(find('flags-summary')?.textContent).toContain("7 isn't one of the report's figures")
     expect((find('publish') as HTMLButtonElement).disabled).toBe(true)
+    expect(find('step-flags')?.textContent).toContain('3. Clear the flags (1)')
+    expect(find('step-flags')?.getAttribute('data-done')).toBe('false')
+    expect(find('publish-hint')?.textContent).toContain('Publish needs: step 3. Clear the flags')
+    // Saved: nothing is unsaved, so the save button goes again.
+    expect(find('save')).toBeNull()
   })
 
   it('shows a refused publish with its flags', async () => {
@@ -462,7 +473,10 @@ describe('the Status reports page', () => {
     expect(find('agent-chip-done')).toBeNull()
     expect(find('confirm-done')).toBeNull()
     expect((find('publish') as HTMLButtonElement).disabled).toBe(true)
-    expect(find('unreviewed')?.textContent).toContain('Confirm or edit each')
+    expect(find('step-review')?.textContent).toContain(
+      '1. Review each section (0 of 2 confirmed or edited)',
+    )
+    expect(find('publish-hint')?.textContent).toContain('Publish needs: step 1. Review each section')
     await click('confirm-summary')
     expect(sent[0]).toEqual({
       method: 'POST',
@@ -472,6 +486,7 @@ describe('the Status reports page', () => {
     expect(find('notice')?.textContent).toContain('Section confirmed.')
     expect(find('agent-chip-summary')).toBeNull()
     expect(find('agent-chip-next')).not.toBeNull()
+    expect(find('step-review')?.textContent).toContain('(1 of 2 confirmed or edited)')
     expect((find('publish') as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -655,6 +670,7 @@ describe('the executive view', () => {
       found: report({ status: 'published', published_at: '2027-03-10T10:00:00' }),
     })
     expect(find('executive-link')?.getAttribute('href')).toBe(EXECUTIVE_PATH)
+    expect(find('executive-link')?.textContent?.trim()).toBe('One-page executive view')
     document.body.innerHTML = ''
     await mountAt('/projects/5/status-reports?report=31')
     expect(find('executive-link')).toBeNull()
@@ -669,5 +685,155 @@ describe('the executive view', () => {
     expect(milestoneText(next)).toBe('Due next period, on 2027-03-12')
     expect(milestonesNotShown(EXECUTIVE)).toBe(0)
     expect(milestonesNotShown({ ...EXECUTIVE, milestones_late: 3, milestones_due_next: 2 })).toBe(3)
+  })
+})
+
+// --- Saving edited text and the steps to publish (item 11.7)
+
+function boxText(section: string) {
+  return (find(`section-input-${section}`)?.querySelector('textarea') as HTMLTextAreaElement).value
+}
+
+describe('editing a status report (item 11.7)', () => {
+  it('shows Save edited text and "Edited, not saved" only once a section differs', async () => {
+    await mountAt('/projects/5/status-reports?report=31', { found: agentDraft() })
+    expect(find('save')).toBeNull()
+    expect(find('edited-next')).toBeNull()
+    expect(find('step-save')?.getAttribute('data-done')).toBe('true')
+    await type('section-input-next', 'The team hands over in the next period.')
+    expect(find('save')?.textContent).toContain('Save edited text')
+    expect(find('edited-next')?.textContent).toContain('Edited, not saved')
+    expect(find('edited-summary')).toBeNull()
+    expect(find('step-save')?.getAttribute('data-done')).toBe('false')
+    // Typing the saved text back counts as no change.
+    await type('section-input-next', 'From 8 March 2027 the team prepares the handover.')
+    expect(find('save')).toBeNull()
+    expect(find('edited-next')).toBeNull()
+  })
+
+  it('counts an edited agent section as reviewed and names the missing step on Publish', async () => {
+    await mountAt('/projects/5/status-reports?report=31', {
+      found: agentDraft({ flags: [{ rule: 'stray_number', section: 'done', text: '7' }] }),
+    })
+    expect(find('step-review')?.textContent).toContain('(0 of 2 confirmed or edited)')
+    expect(find('step-flags')?.textContent).toContain('3. Clear the flags (1)')
+    await type('section-input-summary', 'Spend to date is 400.00, as planned.')
+    expect(find('step-review')?.textContent).toContain('(1 of 2 confirmed or edited)')
+    await type('section-input-next', 'The team hands over.')
+    expect(find('step-review')?.textContent).toContain('(2 of 2 confirmed or edited)')
+    expect(find('step-review')?.getAttribute('data-done')).toBe('true')
+    expect((find('publish') as HTMLButtonElement).disabled).toBe(true)
+    expect(find('publish-hint')?.textContent).toContain('Publish needs: step 3. Clear the flags')
+  })
+
+  it('asks before Read figures again: Cancel stays, Discard restores the saved text', async () => {
+    const { sent } = await mountAt('/projects/5/status-reports?report=31')
+    await type('section-input-summary', 'Pilot live is late.')
+    await click('refresh')
+    expect(find('unsaved-dialog')?.textContent).toContain('Save your edits first?')
+    await click('unsaved-cancel')
+    expect(find('unsaved-dialog')).toBeNull()
+    expect(sent).toEqual([])
+    expect(boxText('summary')).toBe('Pilot live is late.')
+
+    await click('refresh')
+    await click('unsaved-discard')
+    expect(boxText('summary')).toBe('Pilot live is 4 working days late.')
+    expect(find('save')).toBeNull()
+    expect(sent.map((s) => s.path)).toEqual(['/api/v1/projects/5/status-reports/31/refresh'])
+  })
+
+  it('asks before Confirm, and Save saves the edits and then confirms', async () => {
+    const saved = agentDraft({
+      version: 3,
+      sections: { ...agentDraft().sections, next: 'The team hands over.' },
+      section_states: { summary: AGENT_STATE, done: PERSON_STATE, next: PERSON_STATE },
+    })
+    const { sent } = await mountAt('/projects/5/status-reports?report=31', {
+      found: agentDraft(),
+      answer: (method, path) => {
+        if (method === 'PATCH') return json(saved)
+        if (path.endsWith('/confirm')) return json({ ...saved, version: 4, section_states: { ...saved.section_states, summary: PERSON_STATE } })
+        return null
+      },
+    })
+    await type('section-input-next', 'The team hands over.')
+    await click('confirm-summary')
+    expect(sent).toEqual([])
+    await click('unsaved-save')
+    expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual([
+      'PATCH /api/v1/projects/5/status-reports/31',
+      'POST /api/v1/projects/5/status-reports/31/sections/summary/confirm',
+    ])
+    expect(sent[0].body).toEqual({ version: 2, sections: { next: 'The team hands over.' } })
+    expect(sent[1].body).toEqual({ version: 3 })
+    // The edited section still counts as one of the agent's two.
+    expect(find('step-review')?.textContent).toContain('(2 of 2 confirmed or edited)')
+  })
+
+  it("stops when Save fails inside the question, and shows the error", async () => {
+    const { sent } = await mountAt('/projects/5/status-reports?report=31', {
+      found: agentDraft(),
+      answer: (method) =>
+        method === 'PATCH' ? json({ detail: 'the report changed since you opened it' }, 409) : null,
+    })
+    await type('section-input-next', 'The team hands over.')
+    await click('confirm-summary')
+    await click('unsaved-save')
+    expect(sent.map((s) => s.method)).toEqual(['PATCH'])
+    expect(find('error')?.textContent).toContain('the report changed since you opened it')
+    expect(boxText('next')).toBe('The team hands over.')
+  })
+
+  it('keeps Publish on with only unsaved edits left, and asks before publishing', async () => {
+    const { sent } = await mountAt('/projects/5/status-reports?report=31', {
+      answer: (method) => (method === 'POST' ? json(report({ status: 'published', version: 3 })) : null),
+    })
+    await type('section-input-summary', 'Pilot live is late.')
+    expect((find('publish') as HTMLButtonElement).disabled).toBe(false)
+    expect(find('publish-hint')?.textContent).toContain('Publish asks to save your edits first.')
+    await click('publish')
+    expect(find('unsaved-dialog')).not.toBeNull()
+    await click('unsaved-discard')
+    expect(sent.map((s) => s.path)).toEqual(['/api/v1/projects/5/status-reports/31/publish'])
+    expect(find('notice')?.textContent).toContain('Report published.')
+  })
+
+  it('asks before leaving the page or switching report', async () => {
+    const { router } = await mountAt('/projects/5/status-reports?report=31')
+    await type('section-input-summary', 'Pilot live is late.')
+
+    const leaving = router.push('/projects/5')
+    await flushPromises()
+    expect(find('unsaved-dialog')).not.toBeNull()
+    await click('unsaved-cancel')
+    await leaving
+    expect(router.currentRoute.value.name).toBe('status-reports')
+    expect(boxText('summary')).toBe('Pilot live is late.')
+
+    const switching = router.push({ query: { report: '30' } })
+    await flushPromises()
+    expect(find('unsaved-dialog')).not.toBeNull()
+    await click('unsaved-cancel')
+    await switching
+    expect(router.currentRoute.value.query.report).toBe('31')
+
+    const again = router.push('/projects/5')
+    await flushPromises()
+    await click('unsaved-discard')
+    await again
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('project')
+  })
+
+  it("asks the browser's own leave warning on reload with unsaved edits", async () => {
+    await mountAt('/projects/5/status-reports?report=31')
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+    await type('section-input-summary', 'Pilot live is late.')
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(true)
   })
 })

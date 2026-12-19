@@ -398,3 +398,8 @@ features:
     rules: [R1, R2, R3, R5, R9]
     screens: [request, project]
     notes: Pass carries a reason per open objection; each overrule and the decision are audited in one transaction, refused together. The PM side says what to answer.
+  - id: P11-status-report-review-steps
+    title: Status report review and publish steps
+    rules: [R1, R2]
+    screens: [status-reports]
+    notes: Text is saved on purpose; leaving or acting with unsaved edits asks first. A checklist names each step to publish (review, save, clear flags).
