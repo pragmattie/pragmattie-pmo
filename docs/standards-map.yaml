@@ -412,3 +412,7 @@ features:
     title: American English throughout
     rules: [R12]
     notes: Seed data, web text, API messages and docs use American spelling; each agent prompt ends with one shared spelling line. Identifiers and the v1 import are unchanged.
+  - id: P11-demo-setup-and-script
+    title: Demo setup and script after P11
+    rules: [R6, R12]
+    notes: Docs and one default. Inside Compose in dev, check asks the web service; the script uses one browser profile per role and the P11 screens. Nothing is decided.

@@ -51,6 +51,7 @@ CONTAINER_DEMO_DIR = Path("/app/.demo")
 MYSQL_VERSION = "8.4"
 DEFAULT_API_URL = "http://localhost:8000"
 DEFAULT_WEB_URL = "http://localhost:5173"
+COMPOSE_WEB_URL = "http://web:5173"
 HEALTH_PATH = "/api/v1/health"
 HTTP_TIMEOUT_SECONDS = 5
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
@@ -449,6 +450,19 @@ def run_checks(ctx: Context) -> list[Line]:
     return lines
 
 
+def default_web_url(settings: Settings) -> str:
+    """The web app's URL for `check` when `--web-url` is not given: `http://web:5173` when
+    `APP_ENV` is dev and the database host is `db` (so `check` runs inside Docker Compose, where
+    localhost is the API's own container), and `http://localhost:5173` otherwise (item 11.10)."""
+    if settings.app_env != "dev":
+        return DEFAULT_WEB_URL
+    try:
+        host = make_url(settings.database_url or "").host
+    except ArgumentError:
+        return DEFAULT_WEB_URL
+    return COMPOSE_WEB_URL if host == "db" else DEFAULT_WEB_URL
+
+
 def run_check(settings: Settings, api_url: str, web_url: str) -> int:
     from app.db import SessionLocal
 
@@ -476,7 +490,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     check = commands.add_parser("check", help="say whether the demo is ready to run")
     check.add_argument("--api-url", default=DEFAULT_API_URL, help="the API's base URL")
-    check.add_argument("--web-url", default=DEFAULT_WEB_URL, help="the web app's URL")
+    check.add_argument(
+        "--web-url",
+        help=(
+            f"the web app's URL (default: {COMPOSE_WEB_URL} when APP_ENV is dev and the database "
+            f"host is db, as inside Docker Compose; otherwise {DEFAULT_WEB_URL})"
+        ),
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -487,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "reset":
         return run_reset(settings, apply=args.apply, password_file=args.password_file)
-    return run_check(settings, args.api_url, args.web_url)
+    return run_check(settings, args.api_url, args.web_url or default_web_url(settings))
 
 
 if __name__ == "__main__":

@@ -520,6 +520,66 @@ def test_a_check_that_raises_any_error_prints_one_fail_line_naming_its_type_only
     assert next(line for line in lines if line.name == "web app").status == demo.PASS
 
 
+# --- check: the web URL it defaults to (item 11.10)
+
+COMPOSE_URL = f"mysql+pymysql://pmo:{FAKE_DB_SECRET}@db:3306/pragmattie_pmo"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"database_url": COMPOSE_URL}, "http://web:5173"),
+        ({}, "http://localhost:5173"),  # localhost: run on the host
+        ({"database_url": COMPOSE_URL, "app_env": "test"}, "http://localhost:5173"),
+        ({"database_url": "not a url"}, "http://localhost:5173"),
+    ],
+)
+def test_check_defaults_the_web_url_to_web_only_in_dev_inside_compose(overrides, expected):
+    assert demo.default_web_url(_settings(**overrides)) == expected
+
+
+def test_web_url_default_reads_the_db_parts_compose_gives():
+    settings = Settings(
+        _env_file=None,
+        app_env="dev",
+        db_host="db",
+        db_user="pmo",
+        db_password="p@ss:word/#",
+        jwt_secret=JWT,
+        database_url=None,
+        database_ca_cert=None,
+    )
+    assert demo.default_web_url(settings) == demo.COMPOSE_WEB_URL
+
+
+@pytest.mark.parametrize(
+    ("database_url", "argv", "expected"),
+    [
+        (COMPOSE_URL, [], "http://web:5173"),
+        (LOCAL_URL, [], "http://localhost:5173"),
+        (COMPOSE_URL, ["--web-url", "http://elsewhere:5173"], "http://elsewhere:5173"),
+    ],
+)
+def test_check_command_passes_the_default_or_the_given_web_url(
+    monkeypatch, database_url, argv, expected
+):
+    seen = {}
+    monkeypatch.setattr(demo, "get_settings", lambda: _settings(database_url=database_url))
+    monkeypatch.setattr(
+        demo, "run_check", lambda settings, api_url, web_url: seen.update(web_url=web_url) or 0
+    )
+    assert demo.main(["check", *argv]) == 0
+    assert seen["web_url"] == expected
+
+
+def test_check_help_names_both_web_url_defaults(capsys):
+    with pytest.raises(SystemExit):
+        demo.main(["check", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "http://web:5173 when APP_ENV is dev and the database host is db" in out
+    assert "otherwise http://localhost:5173" in out
+
+
 # --- check: the command and its output
 
 
@@ -689,3 +749,14 @@ def test_demo_script_stops_the_orchestrator_around_an_applied_reset_only():
     # The dry run returns before the orchestrator is touched.
     dry = reset[: reset.index("stop orchestrator")]
     assert "if (-not $Apply)" in dry and dry.index("exit") < dry.index("--apply")
+
+
+def test_demo_script_has_no_em_dashes_and_names_the_seeded_demo_users():
+    script = (REPO_ROOT / "docs" / "demo-script.md").read_text(encoding="utf-8")
+    assert "—" not in script
+    users = {u["key"]: u for u in seed.demo_users()}
+    for key in ("project_manager", "sponsor", "auditor", "admin"):
+        assert users[key]["display_name"] in script
+        assert users[key]["email"] in script
+    # One Chrome profile per role, never tabs of one profile (item 11.10).
+    assert "own Chrome profile" in script
