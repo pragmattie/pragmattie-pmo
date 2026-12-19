@@ -408,3 +408,7 @@ features:
     rules: [R1, R6]
     screens: [inbox, risks]
     notes: Navigation only. A menu click rebuilds its page; Risks and Inbox follow the address; Back to Inbox steps back. No decision is re-sent; the API checks every request.
+  - id: P11-american-english
+    title: American English throughout
+    rules: [R12]
+    notes: Seed data, web text, API messages and docs use American spelling; each agent prompt ends with one shared spelling line. Identifiers and the v1 import are unchanged.
